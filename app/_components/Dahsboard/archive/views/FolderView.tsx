@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
+import { AddEntityModal } from "@/app/_components/Dahsboard/archive/AddEntityModal";
 import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSearchBar";
 import { CopyUrlButton } from "@/app/_components/Dahsboard/archive/CopyUrlButton";
 import { EntityPill, PillFieldsHeader, type EntityPillMode, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
@@ -41,9 +42,12 @@ type ArchiveFolderPathEntry =
 // /dashboard/archive/shared/... instead of the folder's own absolute code.
 type ArchiveLinkMode = { kind: "code" } | { kind: "sharedId" };
 
-// Pure browsing view: no create/upload/delete/permissions controls here —
-// every mutation lives on this folder's settings page or on an item's own
-// settings page, matching the otman-archive prototype's view/settings split.
+// Browsing view: no upload/delete/permissions controls here — those still
+// live on this folder's settings page or on an item's own settings page,
+// matching the otman-archive prototype's view/settings split. The one
+// exception is the admin-only quick-add row at the bottom of the listing
+// (see AddEntityModal) — a lighter-weight way to drop a folder/item straight
+// into this folder without leaving the page it's normally browsed from.
 // `codePath` is this folder's own code (e.g. "1.2F.3F") split on "." — the
 // exact URL segments that got us here, used to build every link on this
 // page instead of the folder's opaque id. Ignored when `linkMode` is
@@ -71,6 +75,7 @@ export function FolderView({
   const [locatedInName, setLocatedInName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [addModalOpen, setAddModalOpen] = useState(false);
 
   async function loadFolderAndItems() {
     try {
@@ -236,6 +241,82 @@ export function FolderView({
     return childHref("item", item.id, item.code);
   }
 
+  async function handleCreateFolder(name: string, description: string | null, sectionId: string | null) {
+    try {
+      const res = await fetch("/api/archive/folders", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, description, parentFolderId: folderId, sectionId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) return { ok: false, reason: data?.reason || "Failed to create subfolder" };
+      return { ok: true, id: data.folder?.id as string | undefined };
+    } catch {
+      return { ok: false, reason: "Failed to create subfolder" };
+    }
+  }
+
+  async function handleCreateItem(name: string, description: string | null, sectionId: string | null) {
+    try {
+      const res = await fetch(`/api/archive/folders/${folderId}/items`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, description, sectionId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) return { ok: false, reason: data?.reason || "Failed to create item" };
+      return { ok: true, id: data.item?.id as string | undefined };
+    } catch {
+      return { ok: false, reason: "Failed to create item" };
+    }
+  }
+
+  async function handleCreateSection(name: string) {
+    try {
+      const res = await fetch(`/api/archive/folders/${folderId}/sections`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, description: null }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok || !data.section?.id) {
+        return { ok: false, reason: data?.reason || "Failed to create section" };
+      }
+      return { ok: true, sectionId: data.section.id as string };
+    } catch {
+      return { ok: false, reason: "Failed to create section" };
+    }
+  }
+
+  async function handleLoadCoworkers() {
+    try {
+      const res = await fetch("/api/archive/coworkers", { credentials: "include", cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) return [];
+      return data.coworkers ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function handleGrantAccess(kind: "folder" | "item", entityId: string, userId: string) {
+    try {
+      const base = kind === "folder" ? `/api/archive/folders/${entityId}` : `/api/archive/items/${entityId}`;
+      const res = await fetch(`${base}/permissions`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subjectType: "user", subjectId: userId }),
+      });
+      return { ok: res.ok };
+    } catch {
+      return { ok: false };
+    }
+  }
+
   return (
     <div className="w-full">
       <nav className="mb-4 flex flex-wrap items-center gap-1 text-xs sm:text-sm text-textColorThird">
@@ -380,6 +461,31 @@ export function FolderView({
             </div>
           ))}
         </div>
+      )}
+
+      {!loading && pillMode === "admin" && (
+        <button
+          type="button"
+          className="mt-6 flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-lineSecondary py-6 text-textColorThird opacity-20 transition hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue hover:opacity-100"
+          onClick={() => setAddModalOpen(true)}
+        >
+          <span className="text-3xl font-light leading-none">+</span>
+          <span className="text-sm font-medium">{locale === "nb" ? "Legg til" : "Add new"}</span>
+        </button>
+      )}
+
+      {addModalOpen && (
+        <AddEntityModal
+          locale={locale}
+          sections={sections}
+          onClose={() => setAddModalOpen(false)}
+          onCreateFolder={handleCreateFolder}
+          onCreateItem={handleCreateItem}
+          onCreateSection={handleCreateSection}
+          onLoadCoworkers={handleLoadCoworkers}
+          onGrantAccess={handleGrantAccess}
+          onCreated={loadFolderAndItems}
+        />
       )}
     </div>
   );

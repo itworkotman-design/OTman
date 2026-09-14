@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
+import { AddEntityModal } from "@/app/_components/Dahsboard/archive/AddEntityModal";
 import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSearchBar";
 import { EntityPill, PillFieldsHeader, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
 import { PinnedFoldersSection } from "@/app/_components/Dahsboard/archive/PinnedFoldersSection";
@@ -52,6 +53,7 @@ export default function ArchivePage() {
   const [error, setError] = useState("");
   const [runningReminders, setRunningReminders] = useState(false);
   const [pinRefreshKey, setPinRefreshKey] = useState(0);
+  const [addModalOpen, setAddModalOpen] = useState(false);
 
   function handlePinChanged() {
     setPinRefreshKey((key) => key + 1);
@@ -111,7 +113,50 @@ export default function ArchivePage() {
     }
 
     await loadFolders();
-    return { ok: true };
+    return { ok: true, id: data.folder?.id as string | undefined };
+  }
+
+  function handleCreateRootFolder(name: string, description: string | null, sectionId: string | null) {
+    return handleCreateFolder(sectionId, name, description);
+  }
+
+  async function handleCreateRootSection(name: string) {
+    const res = await fetch("/api/archive/sections", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, description: null }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok || !data.section?.id) {
+      return { ok: false, reason: data?.reason || "Failed to create section" };
+    }
+    return { ok: true, sectionId: data.section.id as string };
+  }
+
+  async function handleLoadCoworkers() {
+    try {
+      const res = await fetch("/api/archive/coworkers", { credentials: "include", cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) return [];
+      return data.coworkers ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function handleGrantAccess(_kind: "folder" | "item", folderIdToGrant: string, userId: string) {
+    try {
+      const res = await fetch(`/api/archive/folders/${folderIdToGrant}/permissions`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subjectType: "user", subjectId: userId }),
+      });
+      return { ok: res.ok };
+    } catch {
+      return { ok: false };
+    }
   }
 
   async function handleRunRemindersCron() {
@@ -260,6 +305,30 @@ export default function ArchivePage() {
           </div>
         </div>
       </section>
+
+      {!loading && isArchiveAdmin && (
+        <button
+          type="button"
+          className="mt-6 flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-lineSecondary py-2 text-textColorThird opacity-20 transition hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue hover:opacity-100"
+          onClick={() => setAddModalOpen(true)}
+        >
+          <span className="text-3xl font-light leading-none">+</span>
+          <span className="text-sm font-medium">{locale === "nb" ? "Legg til" : "Add new"}</span>
+        </button>
+      )}
+
+      {addModalOpen && (
+        <AddEntityModal
+          locale={locale}
+          sections={sections}
+          onClose={() => setAddModalOpen(false)}
+          onCreateFolder={handleCreateRootFolder}
+          onCreateSection={handleCreateRootSection}
+          onLoadCoworkers={handleLoadCoworkers}
+          onGrantAccess={handleGrantAccess}
+          onCreated={loadFolders}
+        />
+      )}
     </div>
   );
 }
