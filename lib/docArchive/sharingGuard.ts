@@ -34,3 +34,12 @@ export function checkSharingChange(input: SharingChangeInput): SharingChangeDeci
   if (input.subjectLevel === "ADMIN") return { ok: false, reason: "ADMIN_PROTECTED" };
   return { ok: true };
 }
+
+// Only the current owner may hand ownership to someone else. Otherwise any
+// Admin could make themselves owner and then change other Admins' access,
+// which is exactly what checkSharingChange keeps owner-only. (Automatic
+// hand-over when an owner stops being an Admin — ownershipHandover.ts —
+// runs server-side and doesn't go through this.)
+export function checkOwnershipTransfer(input: { callerUserId: string; ownerUserId: string | null }): SharingChangeDecision {
+  return input.ownerUserId !== null && input.callerUserId === input.ownerUserId ? { ok: true } : { ok: false, reason: "OWNER_ONLY" };
+}

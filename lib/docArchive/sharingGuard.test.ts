@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { checkSharingChange } from "./sharingGuard";
+import { checkOwnershipTransfer, checkSharingChange } from "./sharingGuard";
+
+describe("checkOwnershipTransfer", () => {
+  it("lets the current owner hand ownership to someone else", () => {
+    expect(checkOwnershipTransfer({ callerUserId: "owner-1", ownerUserId: "owner-1" })).toEqual({ ok: true });
+  });
+
+  it("stops anyone else — taking ownership would let them override other admins", () => {
+    expect(checkOwnershipTransfer({ callerUserId: "admin-2", ownerUserId: "owner-1" })).toEqual({ ok: false, reason: "OWNER_ONLY" });
+  });
+
+  it("stops everyone when the owner is unknown", () => {
+    expect(checkOwnershipTransfer({ callerUserId: "admin-2", ownerUserId: null })).toEqual({ ok: false, reason: "OWNER_ONLY" });
+  });
+});
 
 const OWNER = "owner-1";
 const ADMIN = "admin-2";

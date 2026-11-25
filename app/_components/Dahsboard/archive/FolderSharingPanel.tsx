@@ -103,7 +103,7 @@ function withSharingLabel(base: GrantBase, locale: string) {
 
 // ---------- small presentational pieces ----------
 
-function Chip({ children, tone = "neutral", title }: { children: ReactNode; tone?: "neutral" | "blue" | "red" | "amber"; title?: string }) {
+export function Chip({ children, tone = "neutral", title }: { children: ReactNode; tone?: "neutral" | "blue" | "red" | "amber"; title?: string }) {
   const toneClass = {
     neutral: "bg-black/5 text-textColorSecond",
     blue: "bg-logoblue/10 text-logoblue",
@@ -120,7 +120,7 @@ function Chip({ children, tone = "neutral", title }: { children: ReactNode; tone
 // Profile picture when the person has one (the same image User Management
 // and the sidebar show), otherwise initials. object-contain on white, like
 // the sidebar, since many of these are logos rather than photos.
-function Avatar({
+export function Avatar({
   label,
   isGroup = false,
   imageUrl = null,
@@ -172,7 +172,7 @@ function GroupIcon({ className = "h-4 w-4" }: { className?: string }) {
   );
 }
 
-function LockIcon({ className = "h-4 w-4" }: { className?: string }) {
+export function LockIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
       <rect x="5" y="11" width="14" height="10" rx="2" />
@@ -256,7 +256,7 @@ type PickerOption = { id: string; label: string; sublabel?: string; imageUrl?: s
 
 // Search input with a filtered dropdown of matches — the mockup's "Search
 // coworkers by name or email" field.
-function SearchPicker({
+export function SearchPicker({
   options,
   selectedId,
   onSelect,
