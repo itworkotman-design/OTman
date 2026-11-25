@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ArchiveTagSummary } from "./types";
+import { TagPicker } from "./TagPicker";
 
 type TagsPanelProps = {
   kind: "item" | "folder";
@@ -19,7 +20,6 @@ export function TagsPanel({ kind, id, locale }: TagsPanelProps) {
   const [vocabulary, setVocabulary] = useState<ArchiveTagSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
-  const [newTagName, setNewTagName] = useState("");
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
@@ -46,8 +46,7 @@ export function TagsPanel({ kind, id, locale }: TagsPanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [basePath]);
 
-  async function handleAttach() {
-    const name = newTagName.trim();
+  async function handleAttach(name: string) {
     if (!name) return;
 
     setAdding(true);
@@ -64,8 +63,9 @@ export function TagsPanel({ kind, id, locale }: TagsPanelProps) {
         setError(data?.reason || "Failed to add tag");
         return;
       }
-      setNewTagName("");
       await loadTags();
+      // A newly created tag becomes a suggestion for the next one.
+      setVocabulary((prev) => (prev.some((t) => t.name.toLowerCase() === name.toLowerCase()) ? prev : [...prev, { ...data.tag, name }]));
     } finally {
       setAdding(false);
     }
@@ -114,35 +114,14 @@ export function TagsPanel({ kind, id, locale }: TagsPanelProps) {
         ))}
       </div>
 
-      <div className="flex items-center gap-2">
-        <input
-          className="customInput w-full max-w-[240]"
-          type="text"
-          list="archive-tag-vocabulary"
-          placeholder={locale === "nb" ? "Nytt stikkord" : "New tag"}
-          value={newTagName}
-          onChange={(e) => setNewTagName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              void handleAttach();
-            }
-          }}
+      <div className="max-w-md">
+        <TagPicker
+          vocabulary={vocabulary.map((tag) => tag.name)}
+          exclude={tags.map((tag) => tag.name)}
+          onAdd={(name) => void handleAttach(name)}
+          locale={locale}
           disabled={adding}
         />
-        <datalist id="archive-tag-vocabulary">
-          {vocabulary.map((tag) => (
-            <option key={tag.id} value={tag.name} />
-          ))}
-        </datalist>
-        <button
-          type="button"
-          className="customButtonDefault h-10 px-4 text-sm"
-          onClick={() => void handleAttach()}
-          disabled={adding || !newTagName.trim()}
-        >
-          {adding ? (locale === "nb" ? "Legger til..." : "Adding...") : locale === "nb" ? "Legg til" : "Add"}
-        </button>
       </div>
 
       {error && <p className="mt-2 text-sm font-medium text-red-600">{error}</p>}

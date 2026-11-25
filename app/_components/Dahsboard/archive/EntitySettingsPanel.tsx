@@ -26,13 +26,13 @@ function tr(locale: string, en: string, nb: string) {
 
 // Only "active" shows up in the archive lists (the root page and folder
 // views filter on it); the other three are hidden from browsing.
-const STATUS_META: Record<ArchiveBusinessStatus, { dot: string; en: [string, string]; nb: [string, string] }> = {
+export const STATUS_META: Record<ArchiveBusinessStatus, { dot: string; en: [string, string]; nb: [string, string] }> = {
   active: { dot: "bg-green-500", en: ["Active", "Shown in the archive"], nb: ["Aktiv", "Vises i arkivet"] },
   draft: { dot: "bg-amber-400", en: ["Draft", "Hidden while it's being set up"], nb: ["Utkast", "Skjult mens den settes opp"] },
   inactive: { dot: "bg-gray-400", en: ["Inactive", "Hidden, not in use right now"], nb: ["Inaktiv", "Skjult, ikke i bruk nå"] },
   archived: { dot: "bg-gray-600", en: ["Archived", "Hidden, kept for reference"], nb: ["Arkivert", "Skjult, beholdt for referanse"] },
 };
-const STATUS_OPTIONS: ArchiveBusinessStatus[] = ["active", "draft", "inactive", "archived"];
+export const STATUS_OPTIONS: ArchiveBusinessStatus[] = ["active", "draft", "inactive", "archived"];
 
 // Plain heading + content (no box around each part); consecutive sections
 // are separated by a thin divider instead.

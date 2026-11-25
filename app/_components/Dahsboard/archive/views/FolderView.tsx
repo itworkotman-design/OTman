@@ -286,32 +286,6 @@ export function FolderView({
     }
   }
 
-  async function handleLoadCoworkers() {
-    try {
-      const res = await fetch("/api/archive/coworkers", { credentials: "include", cache: "no-store" });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok) return [];
-      return data.coworkers ?? [];
-    } catch {
-      return [];
-    }
-  }
-
-  async function handleGrantAccess(kind: "folder" | "item", entityId: string, userId: string) {
-    try {
-      const base = kind === "folder" ? `/api/archive/folders/${entityId}` : `/api/archive/items/${entityId}`;
-      const res = await fetch(`${base}/permissions`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subjectType: "user", subjectId: userId }),
-      });
-      return { ok: res.ok };
-    } catch {
-      return { ok: false };
-    }
-  }
-
   return (
     <div className="w-full">
       <nav className="mb-4 flex flex-wrap items-center gap-1 text-xs sm:text-sm text-textColorThird">
@@ -473,8 +447,6 @@ export function FolderView({
           onCreateFolder={handleCreateFolder}
           onCreateItem={handleCreateItem}
           onCreateSection={handleCreateSection}
-          onLoadCoworkers={handleLoadCoworkers}
-          onGrantAccess={handleGrantAccess}
           onCreated={loadFolderAndItems}
         />
       )}

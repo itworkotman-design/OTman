@@ -132,31 +132,6 @@ export default function ArchivePage() {
     return { ok: true, sectionId: data.section.id as string };
   }
 
-  async function handleLoadCoworkers() {
-    try {
-      const res = await fetch("/api/archive/coworkers", { credentials: "include", cache: "no-store" });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok) return [];
-      return data.coworkers ?? [];
-    } catch {
-      return [];
-    }
-  }
-
-  async function handleGrantAccess(_kind: "folder" | "item", folderIdToGrant: string, userId: string) {
-    try {
-      const res = await fetch(`/api/archive/folders/${folderIdToGrant}/permissions`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subjectType: "user", subjectId: userId }),
-      });
-      return { ok: res.ok };
-    } catch {
-      return { ok: false };
-    }
-  }
-
   async function handleRunRemindersCron() {
     setRunningReminders(true);
     try {
@@ -314,8 +289,6 @@ export default function ArchivePage() {
           onClose={() => setAddModalOpen(false)}
           onCreateFolder={handleCreateRootFolder}
           onCreateSection={handleCreateRootSection}
-          onLoadCoworkers={handleLoadCoworkers}
-          onGrantAccess={handleGrantAccess}
           onCreated={loadFolders}
         />
       )}
