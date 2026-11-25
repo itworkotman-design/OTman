@@ -9,7 +9,6 @@ import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSea
 import { EntityPill, PillFieldsHeader, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
 import { PinnedFoldersSection } from "@/app/_components/Dahsboard/archive/PinnedFoldersSection";
 import { SharedWithYouSection } from "@/app/_components/Dahsboard/archive/SharedWithYouSection";
-import { ArchiveRootSettingsModal } from "@/app/_components/Dahsboard/archive/ArchiveRootSettingsModal";
 import {
   codeBadgeWidthCh,
   codeToUrlPath,
@@ -36,7 +35,7 @@ type SectionsApiResponse = {
 };
 
 // Matches the otman-archive prototype's root page (app/page.tsx) layout:
-// centered title + Settings button, pinned section, then a two-column
+// centered title, pinned section, then a two-column
 // name-filter/folder-list + reminders layout. No Search/Roles/View
 // deleted/UI lab links here — those pages still exist, just unlinked from
 // this page per explicit instruction.
@@ -204,14 +203,6 @@ export default function ArchivePage() {
       <section className="mb-2 flex w-full flex-col items-center gap-3">
         <div className="flex items-center gap-2">
           <h1 className="text-2xl font-bold text-logoblue sm:text-[2.5rem]">{locale === "nb" ? "Arkiv" : "Archive"}</h1>
-          {isArchiveAdmin && (
-            <ArchiveRootSettingsModal
-              folders={folders}
-              locale={locale}
-              onCreateFolder={handleCreateFolder}
-              onFoldersChanged={loadFolders}
-            />
-          )}
           {process.env.NODE_ENV === "development" && isArchiveAdmin && (
             <button
               type="button"
