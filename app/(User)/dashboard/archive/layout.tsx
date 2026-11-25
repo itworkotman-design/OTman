@@ -29,7 +29,7 @@ export default function ArchiveLayout({ children }: { children: ReactNode }) {
         className="content-shell min-h-screen overflow-y-auto overflow-x-clip"
         style={{ ["--sidebar-width" as string]: `${sidebarW}px`, ["--dash-sidebar-width" as string]: `${sidebarW}px` }}
       >
-        <div className="mx-auto w-full max-w-4xl px-6 pt-[70] lg:max-w-[1600] lg:px-0 lg:pt-10">{children}</div>
+        <div className="mx-auto w-full max-w-4xl px-6 pt-[70] lg:max-w-[1600] lg:px-10 lg:pt-10">{children}</div>
       </main>
 
       <style jsx>{`
