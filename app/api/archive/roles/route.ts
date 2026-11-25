@@ -3,6 +3,7 @@ import { archive } from "@/lib/docArchive/client";
 import { buildArchiveContext, ensureNamespaceManager } from "@/lib/docArchive/context";
 import { archiveErrorStatus, requireArchiveMembership } from "@/lib/docArchive/route";
 import { getArchiveFolderDefaultRoleIds, getArchiveTenantRoleIds } from "@/lib/docArchive/tenantRoles";
+import { getGroupLevelRoleMap } from "@/lib/docArchive/groupLevelRoles";
 
 export async function GET(req: Request) {
   const result = await requireArchiveMembership(req, { requireAdmin: true });
@@ -26,14 +27,18 @@ export async function GET(req: Request) {
   // so they're all excluded from every user-facing roles list (this GET
   // backs both the Roles management UI and the folder Sharing panel's
   // "Gruppe" picker).
-  const [systemRoleIds, folderDefaultRoleIds] = await Promise.all([
+  // Also excluded: each group's two hidden live-sharing halves (see
+  // lib/docArchive/groupLevelRoles.ts).
+  const [systemRoleIds, folderDefaultRoleIds, groupLevelRoles] = await Promise.all([
     getArchiveTenantRoleIds(result.membership.companyId),
     getArchiveFolderDefaultRoleIds(result.membership.companyId),
+    getGroupLevelRoleMap(result.membership.companyId),
   ]);
   const roles = listResult.value.filter(
     (role) =>
       !(systemRoleIds && (role.id === systemRoleIds.adminRoleId || role.id === systemRoleIds.viewerRoleId)) &&
-      !folderDefaultRoleIds.has(role.id),
+      !folderDefaultRoleIds.has(role.id) &&
+      !groupLevelRoles.has(role.id),
   );
 
   return NextResponse.json({ ok: true, roles });

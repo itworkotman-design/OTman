@@ -8,7 +8,7 @@ export function SettingsTabIcon({ id }: { id: string }) {
     strokeWidth: 1.8,
     strokeLinecap: "round" as const,
     strokeLinejoin: "round" as const,
-    className: "h-[18px] w-[18px] shrink-0",
+    className: "h-4.5 w-4.5 shrink-0",
     "aria-hidden": true,
   };
 

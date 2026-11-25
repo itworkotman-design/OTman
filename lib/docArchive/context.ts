@@ -8,12 +8,7 @@ import type { AuthenticatedSession } from "@/lib/auth/session";
 import type { ActiveMembership } from "@/lib/auth/membership";
 import { canAccessArchive, hasFullAccess } from "@/lib/users/access";
 import { archive, archivePrisma } from "@/lib/docArchive/client";
-import {
-  createFolderDefaultAccessRole,
-  ensureArchiveTenantRoles,
-  getActiveArchiveAdminUserIds,
-  setArchiveRoleAssignment,
-} from "@/lib/docArchive/tenantRoles";
+import { ensureArchiveTenantRoles, getArchiveFolderDefaultRoleIds, getArchiveTenantRoleIds } from "@/lib/docArchive/tenantRoles";
 
 export function buildArchiveContext(
   session: AuthenticatedSession,
@@ -131,14 +126,10 @@ export async function grantFolderCreatorCapabilities(
   }
 }
 
-// Everything an Archive-Admin gets by default — deliberately NOT
-// manage_permissions, so only a folder/item's owner (or someone they
-// explicitly co-share full access with) can change who's allowed on it. If
-// Admin also got manage_permissions here, any company admin could undo
-// another admin's override, and "the owner decides" wouldn't actually be
-// true. Exported so lib/docArchive/groupShareExpansion.ts can grant the same
-// bundle to a group's individual Admin members (never a single role-level
-// row for a mixed group — see that file's header comment).
+// The content bundle an Archive-Admin gets: everything except
+// manage_permissions. Used for explicit grants to an Admin (single or via a
+// group — see groupShareExpansion.ts), where sharing rights stay an explicit
+// owner choice ("Can edit & manage sharing").
 export const ARCHIVE_ADMIN_ACTIONS: ArchivePermissionAction[] = [
   "view",
   "create",
@@ -153,64 +144,48 @@ export const ARCHIVE_ADMIN_ACTIONS: ArchivePermissionAction[] = [
 
 export const ARCHIVE_VIEWER_ACTIONS: ArchivePermissionAction[] = ["view"];
 
-// Grants default access on a newly created ROOT folder to every company
-// Archive-Admin who exists AT THIS MOMENT — a one-time snapshot, not a live
-// view of the company-wide Admin role. Deliberately NOT granted to
-// ensureArchiveTenantRoles' shared adminRoleId: that role's membership
-// changes live (roleSync.ts, on every ARCHIVE access change), so a rule
-// written against it would silently hand a brand-new Admin access to every
-// root folder ever created, forcing whoever set up per-folder access
-// beforehand to redo it each time someone's promoted. Instead this creates
-// one dedicated role per folder (see ArchiveFolderDefaultRole in
-// schema.prisma / createFolderDefaultAccessRole in tenantRoles.ts),
-// assigns it to today's Admins, and grants THAT role here — a newly
-// promoted Admin only ever lands in the snapshot for folders created after
-// their promotion. Demoting/disabling an Admin still revokes them from
-// every snapshot they're in (reconcileArchiveRoleAssignment in
-// tenantRoles.ts), so access doesn't outlive their Admin status.
+// What the live company Admin role gets on every root folder: the admin
+// bundle PLUS manage_permissions, so every Admin can manage sharing by
+// default. "Only the owner can affect other Admins" is enforced on top of
+// this in the permissions routes (lib/docArchive/sharingGuard.ts), not by
+// withholding manage_permissions.
+export const ARCHIVE_DEFAULT_ADMIN_ACTIONS: ArchivePermissionAction[] = [...ARCHIVE_ADMIN_ACTIONS, "manage_permissions"];
+
+// Grants default access on a newly created ROOT folder to the company-wide,
+// LIVE Admin role (ensureArchiveTenantRoles' adminRoleId, whose membership
+// roleSync.ts keeps in sync with User Management) — so every current AND
+// future Archive-Admin gets the whole tree, including people made Admin
+// after the archive was built. Subfolders inherit it through the package's
+// nearest-wins ancestor walk (copyParentFolderPermissions deliberately
+// doesn't copy it down, so a freeze/removal higher up still cascades).
 //
-// Viewers get NO automatic access anywhere; they only ever gain access
-// through an explicit share (individual or group), same as any other
-// company member — see FolderSharingPanel.tsx. Subfolders need no grant of
-// their own to inherit this default — the package's nearest-wins
-// ancestor-chain resolver falls through to whatever rule an ancestor has
-// when a descendant has none of its own (verified against
-// effective-authorization.js), so this one row cascades to the whole tree
-// beneath this folder automatically. There is no "remove this person"
-// override for it: access here is purely additive (you either have a rule
-// granting you in somewhere on the chain, or you don't) — if a specific
-// Admin shouldn't see a given root folder's contents, that's the "Access
-// via company default" deny flow (FolderSettingsView.tsx), not a User
-// Management role change.
+// Removing an Admin from a folder freezes that folder's Admin list — see
+// lib/docArchive/adminDefaultAccess.ts. Viewers get NO automatic access;
+// they only gain access through an explicit share (individual or group).
+//
+// Replaces the earlier per-folder snapshot model (ArchiveFolderDefaultRole,
+// one fixed role per root folder holding whoever was Admin at creation);
+// existing folders are moved over by the archive-migrate-live-admin-default
+// cron route.
 export async function grantDefaultRoleAccessOnRootFolder(
   ctx: ArchiveContextInput,
   rootFolderId: string,
 ): Promise<void> {
-  // Still needed: the company-wide Admin/Viewer roles back other things
-  // unrelated to folder defaults (the namespace `create` permission that
-  // lets Admins make root folders at all, and share-bundle derivation for
-  // explicit grants — see groupShareExpansion.ts).
-  await ensureArchiveTenantRoles(ctx);
+  const { adminRoleId } = await ensureArchiveTenantRoles(ctx);
 
-  const roleId = await createFolderDefaultAccessRole(ctx.companyId, ctx.tenantId, rootFolderId, ctx.userId);
-  const adminUserIds = await getActiveArchiveAdminUserIds(ctx.companyId);
-  for (const userId of adminUserIds) {
-    await setArchiveRoleAssignment(ctx.companyId, ctx.tenantId, roleId, userId, true);
-  }
-
-  for (const action of ARCHIVE_ADMIN_ACTIONS) {
+  for (const action of ARCHIVE_DEFAULT_ADMIN_ACTIONS) {
     const result = await archive.setPermissionRule(ctx, {
       targetType: "folder",
       targetId: rootFolderId,
       subjectType: "role",
-      subjectId: roleId,
+      subjectId: adminRoleId,
       action,
       effect: "allow",
     });
 
     if (!result.ok) {
       throw new Error(
-        `Failed to grant default-access role "${action}" on root folder: ${result.error.message}`,
+        `Failed to grant default Admin "${action}" on root folder: ${result.error.message}`,
       );
     }
   }
@@ -255,7 +230,23 @@ export async function copyParentFolderPermissions(
     parentFolderId,
   );
 
+  // The company Admin/Viewer roles and the old per-folder default roles are
+  // NOT copied: the subfolder inherits them from its ancestors instead, so
+  // the live Admin default — and any freeze/removal higher up — keeps
+  // cascading (a copied role allow on the subfolder would win over an
+  // ancestor's deny). See adminDefaultAccess.ts.
+  const [systemRoleIds, folderDefaultRoleIds] = await Promise.all([
+    getArchiveTenantRoleIds(ctx.companyId),
+    getArchiveFolderDefaultRoleIds(ctx.companyId),
+  ]);
+  const inheritedOnly = new Set<string>(folderDefaultRoleIds);
+  if (systemRoleIds) {
+    inheritedOnly.add(systemRoleIds.adminRoleId);
+    inheritedOnly.add(systemRoleIds.viewerRoleId);
+  }
+
   for (const row of rows) {
+    if (row.subjectType === "role" && inheritedOnly.has(row.subjectId)) continue;
     const result = await archive.setPermissionRule(ctx, {
       targetType: "folder",
       targetId: newFolderId,

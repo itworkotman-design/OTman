@@ -56,20 +56,27 @@ type FolderSharingPanelProps = {
   permissionRules: ArchivePermissionRule[];
   defaultAccess?: FolderDefaultAccessRow[];
   coworkers: ArchiveCoworker[];
-  // Shareable groups (ArchiveRoles — see ArchiveRolesPanel.tsx). Sharing
-  // with one fans out server-side into a direct grant per current member,
-  // each derived from that member's own Archive role.
+  // Shareable groups (ArchiveRoles — see ArchiveRolesPanel.tsx). Sharing is
+  // live: members get access from their own Archive role, and people added
+  // to the group later get it too (lib/docArchive/groupLevelRoles.ts).
   roles: ArchiveRoleOption[];
+  // True once an Admin has been removed here (or on an ancestor): the Admin
+  // list is fixed and Admins added to the app later don't get access
+  // automatically (lib/docArchive/adminDefaultAccess.ts).
+  adminDefaultFrozen?: boolean;
   sharing: boolean;
   shareError: string;
   revokingSubject: string | null;
   // No `actions` param — capability is never chosen on the client; only
   // `alsoManageSharing` is an explicit owner choice.
-  onGrant: (subjectType: ArchivePermissionSubjectType, subjectId: string, alsoManageSharing: boolean) => Promise<boolean>;
-  onRevoke: (subjectType: ArchivePermissionSubjectType, subjectId: string, actions: ArchivePermissionAction[]) => void;
-  // Adds/removes just `manage_permissions` on an existing grant — backs the
-  // per-row access dropdown. Omitted → the row shows a static badge.
-  onSetManageSharing?: (subjectType: ArchivePermissionSubjectType, subjectId: string, enabled: boolean) => Promise<boolean>;
+  onGrant: (subjectType: ArchivePermissionSubjectType, subjectId: string) => Promise<boolean>;
+  // `restore` lifts a block (server re-adds an Admin to a frozen list).
+  onRevoke: (
+    subjectType: ArchivePermissionSubjectType,
+    subjectId: string,
+    actions: ArchivePermissionAction[],
+    options?: { restore?: boolean },
+  ) => void;
   onRemoveDefaultAccess?: (userId: string) => Promise<boolean>;
 };
 
@@ -151,7 +158,7 @@ function SearchIcon() {
 
 function DotsIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className="h-[18px] w-[18px]" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="currentColor" className="h-4.5 w-4.5" aria-hidden="true">
       <circle cx="12" cy="5" r="1.75" />
       <circle cx="12" cy="12" r="1.75" />
       <circle cx="12" cy="19" r="1.75" />
@@ -357,44 +364,38 @@ export function FolderSharingPanel({
   defaultAccess,
   coworkers,
   roles,
+  adminDefaultFrozen = false,
   sharing,
   shareError,
   revokingSubject,
   onGrant,
   onRevoke,
-  onSetManageSharing,
   onRemoveDefaultAccess,
 }: FolderSharingPanelProps) {
   const [showGrant, setShowGrant] = useState(false);
   const [shareTargetType, setShareTargetType] = useState<ArchivePermissionSubjectType>("user");
   const [shareUserId, setShareUserId] = useState("");
   const [shareRoleId, setShareRoleId] = useState("");
-  const [shareCanManageSharing, setShareCanManageSharing] = useState(false);
   const [busySubject, setBusySubject] = useState<string | null>(null);
 
   async function handleSubmitGrant() {
     const subjectId = shareTargetType === "role" ? shareRoleId : shareUserId;
     if (!subjectId) return;
-    const ok = await onGrant(shareTargetType, subjectId, shareCanManageSharing);
+    const ok = await onGrant(shareTargetType, subjectId);
     if (ok) {
       setShareUserId("");
       setShareRoleId("");
-      setShareCanManageSharing(false);
-    }
-  }
-
-  async function handleSetManageSharing(subject: SharedSubject, enabled: boolean) {
-    if (!onSetManageSharing) return;
-    try {
-      setBusySubject(subject.subjectId);
-      await onSetManageSharing(subject.subjectType, subject.subjectId, enabled);
-    } finally {
-      setBusySubject(null);
     }
   }
 
   async function handleRemoveDefaultAccess(userId: string) {
     if (!onRemoveDefaultAccess) return;
+    const message = adminDefaultFrozen
+      ? tr(locale, "Remove this admin's access?", "Fjerne denne administratorens tilgang?")
+      : entityKind === "item"
+        ? tr(locale, "Remove this admin's access?\n\nThis item's admin list will then be fixed: admins added to the app later won't get access to it automatically.", "Fjerne denne administratorens tilgang?\n\nAdministratorlisten for dette elementet blir da låst: administratorer som legges til senere får ikke tilgang automatisk.")
+        : tr(locale, "Remove this admin's access?\n\nThis folder's admin list will then be fixed: admins added to the app later won't get access to it (or anything inside it) automatically.", "Fjerne denne administratorens tilgang?\n\nAdministratorlisten for denne mappen blir da låst: administratorer som legges til senere får ikke tilgang til den (eller innholdet) automatisk.");
+    if (!confirm(message)) return;
     try {
       setBusySubject(userId);
       await onRemoveDefaultAccess(userId);
@@ -415,8 +416,29 @@ export function FolderSharingPanel({
   const coworkerById = new Map(coworkers.map((c) => [c.userId, c]));
   const roleById = new Map(roles.map((r) => [r.id, r]));
 
+  // Every Admin can manage sharing, but only the owner may affect another
+  // Admin (or a whole group, which can contain Admins) — mirrored from the
+  // server rule in lib/docArchive/sharingGuard.ts so those rows show a lock
+  // instead of controls that would just 403.
+  const isOwner = Boolean(ownerUserId) && currentUserId === ownerUserId;
+  const isAdminUser = (userId: string) => coworkerById.get(userId)?.archiveLevel === "ADMIN";
+  const canAffect = (subjectType: ArchivePermissionSubjectType, subjectId: string) =>
+    isOwner || (subjectType === "user" && subjectId !== ownerUserId && !isAdminUser(subjectId));
+  const protectedTitle = tr(locale, "Only the owner can change an admin's access", "Bare eieren kan endre en administrators tilgang");
+  const protectedMark = (
+    <span className="grid h-8 w-8 place-items-center text-textColorThird" title={protectedTitle}>
+      <LockIcon className="h-4.5 w-4.5" />
+    </span>
+  );
+
   const subjects = Array.from(subjectMap.values());
-  const userSubjects = subjects.filter((s) => s.subjectType === "user");
+  // Admins' own rows live in the Company admins table, not People and
+  // groups: blocked Admins always, and — once the Admin list is frozen — the
+  // explicit grants that make up that fixed list.
+  const isAdminTableSubject = (s: SharedSubject) =>
+    s.subjectType === "user" && isAdminUser(s.subjectId) && (s.effect === "deny" || adminDefaultFrozen);
+  const userSubjects = subjects.filter((s) => s.subjectType === "user" && !isAdminTableSubject(s));
+  const adminTableSubjects = subjects.filter(isAdminTableSubject);
   const roleSubjects = subjects.filter((s) => s.subjectType === "role");
 
   // Excludes anyone who already has access however they got it (owner,
@@ -425,10 +447,13 @@ export function FolderSharingPanel({
   // door instead of "Restore access".
   const defaultAccessUserIds = new Set((defaultAccess ?? []).map((row) => row.userId));
   const shareableCoworkers = coworkers.filter(
-    (c) => c.userId !== ownerUserId && !subjectMap.has(`user:${c.userId}`) && !defaultAccessUserIds.has(c.userId),
+    (c) =>
+      c.userId !== ownerUserId &&
+      !subjectMap.has(`user:${c.userId}`) &&
+      !defaultAccessUserIds.has(c.userId) &&
+      (isOwner || c.archiveLevel !== "ADMIN"),
   );
   const shareableRoles = roles.filter((r) => !subjectMap.has(`role:${r.id}`));
-  const selectedCoworker = shareableCoworkers.find((c) => c.userId === shareUserId) ?? null;
 
   function labelForUser(userId: string) {
     if (userId === currentUserId) return tr(locale, "You", "Deg");
@@ -439,20 +464,6 @@ export function FolderSharingPanel({
   const defaultAccessRows = (defaultAccess ?? []).filter((row) => row.userId !== ownerUserId);
   const isItem = entityKind === "item";
 
-  // The grant form's access choice: the base level isn't selectable (it
-  // comes from the person's role), so the dropdown is base vs. base + sharing.
-  const grantBase: GrantBase | null = shareTargetType === "user" && selectedCoworker ? (selectedCoworker.archiveLevel === "ADMIN" ? "edit" : "view") : null;
-  const grantStandardLabel = grantBase ? baseLabel(grantBase, locale) : tr(locale, "Access from their role", "Tilgang fra rollen");
-  const grantSharingLabel = grantBase
-    ? withSharingLabel(grantBase, locale)
-    : tr(locale, "Role access & manage sharing (Admins only)", "Rolletilgang og deling (kun administratorer)");
-  // A Viewer can only ever view (the server ignores alsoManageSharing for
-  // them too — see actionsForArchiveLevel).
-  const grantSharingAllowed = grantBase !== "view";
-
-  useEffect(() => {
-    if (!grantSharingAllowed) setShareCanManageSharing(false);
-  }, [grantSharingAllowed]);
 
   function renderAccess(subject: SharedSubject) {
     if (subject.effect === "deny") {
@@ -462,26 +473,25 @@ export function FolderSharingPanel({
         </Chip>
       );
     }
-    const { base, canManageSharing } = describeGrant(subject.actions);
-    // Viewers are view-only: no "manage sharing" option to offer. (An older
-    // view grant that already has it keeps the dropdown so it can be removed.)
-    if (base === "custom" || !onSetManageSharing || (base === "view" && !canManageSharing)) {
-      return <Chip tone={base === "custom" ? "amber" : "neutral"}>{canManageSharing && base !== "custom" ? withSharingLabel(base, locale) : baseLabel(base, locale)}</Chip>;
-    }
+    const { base } = describeGrant(subject.actions);
+    if (subject.subjectType === "role" && base !== "custom") return renderGroupAccess(base);
+    // Admins always have sharing rights (from their role), Viewers never.
+    if (base === "custom") return <Chip tone="amber">{baseLabel(base, locale)}</Chip>;
+    return <Chip>{isAdminUser(subject.subjectId) ? withSharingLabel("edit", locale) : baseLabel(base, locale)}</Chip>;
+  }
+  // A live group: Admins in it get full access, Viewers can view. Only the
+  // owner shares the Admin half — a non-owner's share is Viewers-only (base view).
+  function renderGroupAccess(base: GrantBase) {
+    const title = tr(locale, "Admins in the group can edit and manage sharing, viewers can view. New members get access automatically.", "Administratorer i gruppen kan redigere og dele, seere kan se. Nye medlemmer får tilgang automatisk.");
     return (
-      <select
-        className="customInput h-9 w-full"
-        value={canManageSharing ? "sharing" : "standard"}
-        disabled={busySubject === subject.subjectId}
-        onChange={(e) => void handleSetManageSharing(subject, e.target.value === "sharing")}
-      >
-        <option value="standard">{baseLabel(base, locale)}</option>
-        <option value="sharing">{withSharingLabel(base, locale)}</option>
-      </select>
+      <Chip title={title}>
+        {base === "view" ? tr(locale, "Viewers in group", "Seere i gruppen") : tr(locale, "By member role", "Etter medlemsrolle")}
+      </Chip>
     );
   }
 
   function renderMenu(subject: SharedSubject) {
+    if (!canAffect(subject.subjectType, subject.subjectId)) return protectedMark;
     const blocked = subject.effect === "deny";
     return (
       <RowMenu
@@ -491,7 +501,23 @@ export function FolderSharingPanel({
             label: blocked ? tr(locale, "Restore access", "Gjenopprett tilgang") : tr(locale, "Remove access", "Fjern tilgang"),
             danger: !blocked,
             disabled: revokingSubject === subject.subjectId,
-            onSelect: () => onRevoke(subject.subjectType, subject.subjectId, subject.actions),
+            onSelect: () => onRevoke(subject.subjectType, subject.subjectId, subject.actions, { restore: blocked }),
+          },
+        ]}
+      />
+    );
+  }
+
+  function renderRemoveAdminMenu(userId: string) {
+    return (
+      <RowMenu
+        label={tr(locale, "More actions", "Flere handlinger")}
+        entries={[
+          {
+            label: isItem ? tr(locale, "Remove from this item", "Fjern fra dette elementet") : tr(locale, "Remove from this folder", "Fjern fra denne mappen"),
+            danger: true,
+            disabled: !onRemoveDefaultAccess || busySubject === userId,
+            onSelect: () => void handleRemoveDefaultAccess(userId),
           },
         ]}
       />
@@ -570,15 +596,6 @@ export function FolderSharingPanel({
               />
             )}
 
-            <select
-              className="customInput h-11 sm:w-64"
-              value={shareCanManageSharing ? "sharing" : "standard"}
-              onChange={(e) => setShareCanManageSharing(e.target.value === "sharing")}
-              disabled={sharing || !grantSharingAllowed}
-            >
-              <option value="standard">{grantStandardLabel}</option>
-              {grantSharingAllowed && <option value="sharing">{grantSharingLabel}</option>}
-            </select>
 
             <button
               type="button"
@@ -592,7 +609,9 @@ export function FolderSharingPanel({
 
           <p className="text-xs text-textColorThird">
             {shareTargetType === "role"
-              ? tr(locale, "Each member gets their own access level from their Archive role (Admin → can edit, Viewer → can view).", "Hvert medlem får sitt eget tilgangsnivå fra arkivrollen (administrator → kan redigere, seer → kan se).")
+              ? isOwner
+                ? tr(locale, "Each member gets access from their Archive role (Admin → can edit, Viewer → can view). People added to the group later get access automatically.", "Hvert medlem får tilgang fra arkivrollen (administrator → kan redigere, seer → kan se). Personer som legges til i gruppen senere får tilgang automatisk.")
+                : tr(locale, "Viewers in the group get view access, including people added later. Admins in the group are skipped — they already have access, and only the owner can change an admin's access.", "Seere i gruppen får lesetilgang, også de som legges til senere. Administratorer i gruppen hoppes over — de har allerede tilgang, og bare eieren kan endre en administrators tilgang.")
               : tr(locale, "The access level comes from the coworker's Archive role (Admin → can edit, Viewer → can view).", "Tilgangsnivået kommer fra kollegaens arkivrolle (administrator → kan redigere, seer → kan se).")}
           </p>
 
@@ -617,7 +636,7 @@ export function FolderSharingPanel({
               }
               menu={
                 <span className="grid h-8 w-8 place-items-center text-textColorSecond" title={tr(locale, "The owner's access can't be changed", "Eierens tilgang kan ikke endres")}>
-                  <LockIcon className="h-[18px] w-[18px]" />
+                  <LockIcon className="h-4.5 w-4.5" />
                 </span>
               }
             />
@@ -652,13 +671,18 @@ export function FolderSharingPanel({
         </AccessTable>
       </section>
 
-      {defaultAccessRows.length > 0 && (
+      {(defaultAccessRows.length > 0 || adminTableSubjects.length > 0 || adminDefaultFrozen) && (
         <section>
-          <h3 className="text-lg font-bold text-textcolor">{tr(locale, "Company admins", "Firmaets administratorer")}</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-lg font-bold text-textcolor">{tr(locale, "Company admins", "Firmaets administratorer")}</h3>
+            {adminDefaultFrozen && <Chip tone="amber">{tr(locale, "Fixed list", "Låst liste")}</Chip>}
+          </div>
           <p className="mb-3 text-sm text-textColorSecond">
-            {isItem
-              ? tr(locale, "Admins have access by default (inherited from the folder). Remove someone to exclude them from just this item.", "Administratorer har tilgang som standard (arvet fra mappen). Fjern noen for å utelukke dem fra kun dette elementet.")
-              : tr(locale, "Admins have access by default. Remove someone to exclude them from this folder and everything inside it.", "Administratorer har tilgang som standard. Fjern noen for å utelukke dem fra denne mappen og alt inni den.")}
+            {adminDefaultFrozen
+              ? isItem
+                ? tr(locale, "An admin was removed here, so this item's admin list is fixed: admins added to the app later don't get access automatically.", "En administrator ble fjernet her, så administratorlisten er låst: administratorer som legges til senere får ikke tilgang automatisk.")
+                : tr(locale, "An admin was removed here, so this folder's admin list is fixed: admins added to the app later don't get access to it automatically.", "En administrator ble fjernet her, så administratorlisten er låst: administratorer som legges til senere får ikke tilgang automatisk.")
+              : tr(locale, "All admins have access by default, including admins added to the app later. Removing one fixes the admin list here.", "Alle administratorer har tilgang som standard, også de som legges til senere. Fjerner du én, blir administratorlisten her låst.")}
           </p>
           <AccessTable>
             <AccessTableHeader locale={locale} />
@@ -668,21 +692,23 @@ export function FolderSharingPanel({
                 avatar={<Avatar label={labelForUser(row.userId)} />}
                 name={labelForUser(row.userId)}
                 access={<Chip>{row.source === "admin-role" ? tr(locale, "Default access", "Standardtilgang") : tr(locale, "Default view access", "Standard lesetilgang")}</Chip>}
-                menu={
-                  <RowMenu
-                    label={tr(locale, "More actions", "Flere handlinger")}
-                    entries={[
-                      {
-                        label: isItem ? tr(locale, "Remove from this item", "Fjern fra dette elementet") : tr(locale, "Remove from this folder", "Fjern fra denne mappen"),
-                        danger: true,
-                        disabled: !onRemoveDefaultAccess || busySubject === row.userId,
-                        onSelect: () => void handleRemoveDefaultAccess(row.userId),
-                      },
-                    ]}
-                  />
-                }
+                menu={!isOwner ? protectedMark : renderRemoveAdminMenu(row.userId)}
               />
             ))}
+            {adminTableSubjects.map((subject) => (
+              <AccessRow
+                key={subject.subjectId}
+                avatar={<Avatar label={labelForUser(subject.subjectId)} />}
+                name={labelForUser(subject.subjectId)}
+                access={subject.effect === "deny" ? renderAccess(subject) : <Chip>{tr(locale, "On fixed list", "På låst liste")}</Chip>}
+                menu={!isOwner ? protectedMark : subject.effect === "deny" ? renderMenu(subject) : renderRemoveAdminMenu(subject.subjectId)}
+              />
+            ))}
+            {defaultAccessRows.length === 0 && adminTableSubjects.length === 0 && (
+              <p className="border-t border-lineSecondary px-4 py-4 text-sm text-textColorThird">
+                {tr(locale, "No admins have access here.", "Ingen administratorer har tilgang her.")}
+              </p>
+            )}
           </AccessTable>
         </section>
       )}

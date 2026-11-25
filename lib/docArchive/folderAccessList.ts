@@ -50,11 +50,9 @@ function buildAccessEntries(
       folderDefaultRoleIds.has(viewer.decidedBySubjectId) ||
       (systemRoleIds && viewer.decidedBySubjectId === systemRoleIds.adminRoleId)
     ) {
-      // Either a folder's own dedicated default-access role (the current
-      // model — see ArchiveFolderDefaultRole/grantDefaultRoleAccessOnRootFolder
-      // in context.ts) or, for a folder created before that model existed,
-      // the legacy company-wide adminRoleId row it still carries until a
-      // backfill converts it (see runArchiveFolderDefaultRoleBackfill.ts).
+      // The live company Admin role (the default — see
+      // adminDefaultAccess.ts) or, until the live-default migration has run,
+      // an old per-folder snapshot role (ArchiveFolderDefaultRole).
       source = "admin-role";
     } else if (systemRoleIds && viewer.decidedBySubjectId === systemRoleIds.viewerRoleId) {
       source = "viewer-role";

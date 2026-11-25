@@ -20,24 +20,6 @@ import type {
 } from "@/app/_components/Dahsboard/archive/FolderSharingPanel";
 import type { ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
 
-// Denies a person's default (Admin/Viewer role) access on this exact item —
-// the only way to exclude someone whose access comes from the company
-// default (see grantDefaultRoleAccessOnRootFolder in
-// lib/docArchive/context.ts, inherited down through the item's containing
-// folder) rather than a local grant. Mirrors FolderSettingsView.tsx's own
-// DEFAULT_ACCESS_DENY_ACTIONS exactly.
-const DEFAULT_ACCESS_DENY_ACTIONS: ArchivePermissionAction[] = [
-  "view",
-  "create",
-  "upload",
-  "edit",
-  "delete",
-  "restore",
-  "move",
-  "manage_metadata",
-  "manage_status",
-];
-
 type ArchiveItemDetail = ArchiveItemSummary & {
   reminderDescription: string | null;
   reminderRecurrenceType: RecurrenceType | null;
@@ -80,6 +62,7 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
   const [defaultAccess, setDefaultAccess] = useState<FolderDefaultAccessRow[]>([]);
   const [coworkers, setCoworkers] = useState<ArchiveCoworker[]>([]);
   const [roles, setRoles] = useState<ArchiveRoleOption[]>([]);
+  const [adminDefaultFrozen, setAdminDefaultFrozen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState("");
   const [revokingSubject, setRevokingSubject] = useState<string | null>(null);
@@ -135,6 +118,7 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
 
       setCanManageSharing(true);
       setPermissionRules(rulesData.rules ?? []);
+      setAdminDefaultFrozen(rulesData.adminDefaultFrozen === true);
       setDefaultAccess(
         ((rulesData.effectiveAccess ?? []) as { userId: string; source: string }[])
           .filter((row): row is { userId: string; source: "admin-role" | "viewer-role" } =>
@@ -168,7 +152,6 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
   async function handleGrantShare(
     subjectType: ArchivePermissionSubjectType,
     subjectId: string,
-    alsoManageSharing: boolean,
   ): Promise<boolean> {
     try {
       setSharing(true);
@@ -178,7 +161,7 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subjectType, subjectId, alsoManageSharing }),
+        body: JSON.stringify({ subjectType, subjectId }),
       });
 
       const data = await res.json().catch(() => null);
@@ -202,8 +185,13 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
     subjectType: ArchivePermissionSubjectType,
     subjectId: string,
     actions: ArchivePermissionAction[],
+    options?: { restore?: boolean },
   ) {
-    if (!confirm(locale === "nb" ? "Fjerne denne tilgangen?" : "Remove this access?")) return;
+    const restore = options?.restore === true;
+    const question = restore
+      ? locale === "nb" ? "Gjenopprette denne tilgangen?" : "Restore this access?"
+      : locale === "nb" ? "Fjerne denne tilgangen?" : "Remove this access?";
+    if (!confirm(question)) return;
 
     try {
       setRevokingSubject(subjectId);
@@ -213,7 +201,7 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
         method: "DELETE",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subjectType, subjectId, actions }),
+        body: JSON.stringify({ subjectType, subjectId, actions, restore }),
       });
 
       const data = await res.json().catch(() => null);
@@ -231,37 +219,7 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
     }
   }
 
-  // Backs the per-row access dropdown: adds/removes only manage_permissions,
-  // leaving the role-derived base bundle untouched.
-  async function handleSetManageSharing(
-    subjectType: ArchivePermissionSubjectType,
-    subjectId: string,
-    enabled: boolean,
-  ): Promise<boolean> {
-    try {
-      setShareError("");
-      const res = await fetch(`/api/archive/items/${itemId}/permissions`, {
-        method: enabled ? "POST" : "DELETE",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subjectType, subjectId, actions: ["manage_permissions"] }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok) {
-        setShareError(data?.reason || "Failed to update access");
-        return false;
-      }
-      await loadSharing();
-      return true;
-    } catch {
-      setShareError("Failed to update access");
-      return false;
-    }
-  }
-
   async function handleRemoveDefaultAccess(userId: string): Promise<boolean> {
-    if (!confirm(locale === "nb" ? "Fjerne denne tilgangen?" : "Remove this access?")) return false;
-
     try {
       setShareError("");
 
@@ -272,8 +230,7 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
         body: JSON.stringify({
           subjectType: "user",
           subjectId: userId,
-          actions: DEFAULT_ACCESS_DENY_ACTIONS,
-          effect: "deny",
+          removeDefaultAccess: true,
         }),
       });
 
@@ -321,8 +278,8 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
       shareError={shareError}
       revokingSubject={revokingSubject}
       onGrant={handleGrantShare}
-      onRevoke={(subjectType, subjectId, actions) => void handleRevokeShare(subjectType, subjectId, actions)}
-      onSetManageSharing={handleSetManageSharing}
+      onRevoke={(subjectType, subjectId, actions, options) => void handleRevokeShare(subjectType, subjectId, actions, options)}
+      adminDefaultFrozen={adminDefaultFrozen}
       onRemoveDefaultAccess={handleRemoveDefaultAccess}
     />
   );

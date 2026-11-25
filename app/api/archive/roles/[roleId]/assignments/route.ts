@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { archive } from "@/lib/docArchive/client";
 import { buildArchiveContext, ensureNamespaceManager } from "@/lib/docArchive/context";
 import { archiveErrorStatus, requireArchiveMembership } from "@/lib/docArchive/route";
+import { syncUserGroupLevelRoles } from "@/lib/docArchive/groupLevelRoles";
 
 export async function GET(
   req: Request,
@@ -51,6 +52,10 @@ export async function POST(
     );
   }
 
+  // Live group sharing: put them in the group's Admin/Viewer half so they
+  // get everything the group is shared with right away.
+  await syncUserGroupLevelRoles(ctx.companyId, ctx.tenantId, platformUserId);
+
   return NextResponse.json({ ok: true, assignment: assignResult.value }, { status: 201 });
 }
 
@@ -79,6 +84,9 @@ export async function DELETE(
       { status: archiveErrorStatus(unassignResult.error.category) },
     );
   }
+
+  // ...and take them out of its halves, so access via the group ends now.
+  await syncUserGroupLevelRoles(ctx.companyId, ctx.tenantId, platformUserId);
 
   return NextResponse.json({ ok: true, assignment: unassignResult.value });
 }

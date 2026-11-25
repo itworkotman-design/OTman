@@ -1507,15 +1507,12 @@ model ArchiveTenantRoles {
   createdAt    DateTime @default(now())
 }
 
-// One dedicated Archive role per folder that has ever had default access
-// granted on it (currently only root folders, via
-// grantDefaultRoleAccessOnRootFolder in lib/docArchive/context.ts) — its
-// membership is a one-time snapshot of who was an Archive-Admin when the
-// grant was made, not a live view of ArchiveTenantRoles' company-wide Admin
-// role. This is what stops a newly-promoted Admin from retroactively
-// inheriting access to every folder that already existed before them. See
-// tenantRoles.ts's createFolderDefaultAccessRole/
-// getArchiveFolderDefaultRoleIds/revokeAllFolderDefaultRoleAssignments.
+// LEGACY: the old per-folder snapshot Admin default (one role per root
+// folder holding whoever was Admin when it was created). Replaced by the
+// live company Admin role (lib/docArchive/adminDefaultAccess.ts); the
+// archive-migrate-live-admin-default cron route revokes these roles' rules.
+// Rows are kept so the role ids stay recognisable as system roles
+// (getArchiveFolderDefaultRoleIds) and never show up as user groups.
 model ArchiveFolderDefaultRole {
   id        String   @id @default(cuid())
   companyId String
@@ -1524,6 +1521,25 @@ model ArchiveFolderDefaultRole {
   roleId    String
   createdAt DateTime @default(now())
 
+  @@index([companyId])
+}
+
+// Live group sharing: each sharing group (a user-created ArchiveRole) gets
+// two hidden archive roles — its ADMIN members and its VIEWER members — kept
+// in sync with the group's membership and each member's Archive level (see
+// lib/docArchive/groupLevelRoles.ts). A folder/item shared with the group
+// grants the edit bundle to the ADMIN half and view to the VIEWER half, so
+// people added to the group later get access immediately.
+model ArchiveGroupLevelRole {
+  id          String   @id @default(cuid())
+  companyId   String
+  tenantId    String
+  groupRoleId String
+  level       String // "ADMIN" | "VIEWER"
+  roleId      String   @unique
+  createdAt   DateTime @default(now())
+
+  @@unique([groupRoleId, level])
   @@index([companyId])
 }
 
