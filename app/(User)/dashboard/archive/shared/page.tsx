@@ -5,7 +5,7 @@ import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
 import { EntityPill, type PillField } from "@/app/_components/Dahsboard/archive/EntityPill";
-import { codeBadgeWidthCh, formatLastModified } from "@/app/_components/Dahsboard/archive/types";
+import { formatLastModified } from "@/app/_components/Dahsboard/archive/types";
 import type { ArchiveFolderSummary, ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
 
 // Google-Drive-style "Shared with me": folders/items the current user has a
@@ -76,7 +76,6 @@ export default function SharedWithMePage() {
 
   const activeFolders = folders.filter((folder) => folder.status === "active");
   const activeItems = items.filter((item) => item.status === "active");
-  const codeWidthCh = codeBadgeWidthCh([...activeFolders.map((f) => f.code), ...activeItems.map((i) => i.code)]);
 
   return (
     <div className="w-full">
@@ -114,7 +113,6 @@ export default function SharedWithMePage() {
               code={folder.code}
               mode="viewer"
               fields={[{ key: "updated", value: formatLastModified(folder.updatedAt) }] satisfies PillField[]}
-              codeWidthCh={codeWidthCh}
             />
           ))}
           {activeItems.map((item) => (
@@ -131,7 +129,6 @@ export default function SharedWithMePage() {
               code={item.code}
               mode="viewer"
               fields={[{ key: "updated", value: formatLastModified(item.updatedAt) }] satisfies PillField[]}
-              codeWidthCh={codeWidthCh}
             />
           ))}
         </div>

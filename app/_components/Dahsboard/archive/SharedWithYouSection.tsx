@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { EntityPill, type PillField } from "./EntityPill";
-import { codeBadgeWidthCh, formatLastModified } from "./types";
+import { formatLastModified } from "./types";
 import type { ArchiveFolderSummary, ArchiveItemSummary } from "./types";
 
 type SharedListResponse = {
@@ -77,7 +77,6 @@ export function SharedWithYouSection({ locale }: { locale: string }) {
 
   const activeFolders = (expanded ? fullFolders : previewFolders).filter((folder) => folder.status === "active");
   const activeItems = (expanded ? fullItems : previewItems).filter((item) => item.status === "active");
-  const codeWidthCh = codeBadgeWidthCh([...activeFolders.map((f) => f.code), ...activeItems.map((i) => i.code)]);
 
   const showEmptyMessage = expanded ? fullLoaded && !fullLoading && activeFolders.length === 0 && activeItems.length === 0 : false;
 
@@ -130,7 +129,6 @@ export function SharedWithYouSection({ locale }: { locale: string }) {
               code={folder.code}
               mode="viewer"
               fields={[{ key: "updated", value: formatLastModified(folder.updatedAt) }] satisfies PillField[]}
-              codeWidthCh={codeWidthCh}
             />
           ))}
           {activeItems.map((item) => (
@@ -147,7 +145,6 @@ export function SharedWithYouSection({ locale }: { locale: string }) {
               code={item.code}
               mode="viewer"
               fields={[{ key: "updated", value: formatLastModified(item.updatedAt) }] satisfies PillField[]}
-              codeWidthCh={codeWidthCh}
             />
           ))}
         </div>

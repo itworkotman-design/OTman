@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ConditionBadge } from "./ConditionBadge";
+import { ENTITY_ICON_SIZE_CLASS, EntityIcon } from "./EntityIcon";
 import { PillActions } from "./PillActions";
 import { SHORTCUT_STRIPE_BG, ShortcutBadge } from "./ShortcutBadge";
 import type { ArchiveBusinessStatus, ArchiveConditionFlags } from "./types";
@@ -34,12 +35,10 @@ type EntityPillProps = {
   // root gets its own local number suffixed "F" ("1.2F"); items get their
   // containing folder's code plus a local sequence number ("1.2F.3"),
   // assigned once at creation and never recomputed from list position — so
-  // deleting a sibling never renumbers the ones around it.
+  // deleting a sibling never renumbers the ones around it. No longer shown in
+  // the row (EntityIcon is the visual marker now) — only passed through to
+  // PillActions.
   code: string;
-  // Fixed width (in `ch`) for the leading code/badge, shared across every
-  // pill in the same list — see codeBadgeWidthCh in types.ts. Falls back to
-  // shrink-wrapping the code's own text when omitted.
-  codeWidthCh?: number;
   showDescription?: boolean;
   mode: EntityPillMode;
   fields?: PillField[];
@@ -70,7 +69,7 @@ type EntityPillProps = {
 // this. Flush list row, Google Drive-style (top/bottom border only, no side
 // borders, no rounding) — the caller wraps a group of these in one divide-y
 // container so adjacent rows share a single border line instead of each
-// carrying its own box. The blue badge background + blue name are the only
+// carrying its own box. The folder/file icon + blue name are the only
 // deliberate visual differences for folders vs items, so folders stay easy
 // to pick out at a glance in a mixed folder/item list. Status itself isn't
 // its own column — visible via the archive/unarchive action's state in admin
@@ -85,7 +84,6 @@ export function EntityPill({
   href,
   locale,
   code,
-  codeWidthCh,
   showDescription = true,
   mode,
   fields = [],
@@ -132,41 +130,14 @@ export function EntityPill({
     <div className={`group/pill flex w-full items-stretch ${isArchived ? "opacity-50 grayscale" : ""}`}>
       <Link
         href={href}
-        className={
-          isFolder
-            ? "flex min-w-0 grow items-stretch transition-colors hover:bg-linePrimary"
-            : "flex min-w-0 grow items-center gap-2 sm:gap-3 px-2 py-2 sm:py-3 transition-colors hover:bg-linePrimary"
-        }
+        className="flex min-w-0 grow items-center gap-2 sm:gap-3 px-2 py-2 sm:py-3 transition-colors hover:bg-linePrimary"
         style={isShortcut ? SHORTCUT_STRIPE_BG : undefined}
       >
-        {isFolder ? (
-          <>
-            <span
-              className={`flex shrink-0 items-center justify-center px-1.5 sm:px-2 text-xs sm:text-sm font-semibold tabular-nums text-white ${
-                isArchived ? "bg-textColorThird" : "bg-logoblue"
-              }`}
-              style={codeWidthCh ? { minWidth: `${codeWidthCh}ch` } : undefined}
-            >
-              {code}
-            </span>
-            <div className="flex min-w-0 grow items-center gap-2 sm:gap-3 px-2 py-2 sm:py-3">{rowContent}</div>
-          </>
-        ) : (
-          <>
-            <span
-              className={`relative shrink-0 text-center text-xs sm:text-sm font-semibold tabular-nums ${
-                isArchived ? "text-textColorThird" : "text-logoblue"
-              }`}
-              style={codeWidthCh ? { minWidth: `${codeWidthCh}ch` } : undefined}
-            >
-              {code}
-              {isShortcut && (
-                <ShortcutBadge className="pointer-events-none absolute -bottom-1 -right-1.5 h-2.5 w-2.5" />
-              )}
-            </span>
-            {rowContent}
-          </>
-        )}
+        <span className="relative shrink-0">
+          <EntityIcon kind={kind} muted={isArchived} />
+          {isShortcut && <ShortcutBadge className="pointer-events-none absolute -bottom-1 -right-1.5 h-2.5 w-2.5" />}
+        </span>
+        {rowContent}
       </Link>
 
       {mode === "admin" && (
@@ -195,7 +166,6 @@ type PillFieldsHeaderProps = {
   kind: "folder" | "item";
   mode: EntityPillMode;
   fields: PillHeaderField[];
-  codeWidthCh?: number;
   // Mirrors the row props that decide which actions PillActions renders
   // (see its own "which actions are offered" comment) — a row with
   // onChanged offers rename/archive/move/delete plus the settings kebab, a
@@ -212,47 +182,25 @@ type PillFieldsHeaderProps = {
 function noop() {}
 
 // A label row for the fields EntityPill renders (see PillField) — same kind/
-// codeWidthCh/mode as the rows beneath it, empty name/description/condition
+// mode as the rows beneath it, an icon-sized spacer, empty name/description/condition
 // slots (fields already sit flush against the row's right edge via the
 // condition badge's `ml-auto`, so nothing before them needs to match), and
 // an invisible PillActions clone reserving the same trailing width the real
 // hover bar/kebab occupies on every row. Not itself a PillField consumer —
 // callers pass `{key, label}` pairs lined up 1:1 with the PillField `key`s
 // used on the rows below, in the same order.
-export function PillFieldsHeader({ kind, mode, fields, codeWidthCh, hasManageActions = false, hasPin = false, locale }: PillFieldsHeaderProps) {
+export function PillFieldsHeader({ kind, mode, fields, hasManageActions = false, hasPin = false, locale }: PillFieldsHeaderProps) {
   return (
     <div className="flex w-full items-stretch text-xs font-semibold uppercase tracking-wide text-textColorThird">
-      {kind === "folder" ? (
-        <>
-          <span
-            className="flex shrink-0 items-center justify-center px-1.5 sm:px-2 text-xs sm:text-sm font-semibold"
-            style={codeWidthCh ? { minWidth: `${codeWidthCh}ch` } : undefined}
-            aria-hidden="true"
-          />
-          <div className="flex min-w-0 grow items-center gap-2 sm:gap-3 px-2 py-2 sm:py-3">
-            <span className="ml-auto hidden shrink-0 sm:block" aria-hidden="true" />
-            {fields.map((field) => (
-              <span key={field.key} className="hidden w-full max-w-[100] shrink-0 text-center sm:block">
-                {field.label}
-              </span>
-            ))}
-          </div>
-        </>
-      ) : (
-        <div className="flex min-w-0 grow items-center gap-2 sm:gap-3 px-2 py-2 sm:py-3">
-          <span
-            className="shrink-0 text-center text-xs sm:text-sm font-semibold tabular-nums"
-            style={codeWidthCh ? { minWidth: `${codeWidthCh}ch` } : undefined}
-            aria-hidden="true"
-          />
-          <span className="ml-auto hidden shrink-0 sm:block" aria-hidden="true" />
-          {fields.map((field) => (
-            <span key={field.key} className="hidden w-full max-w-[100] shrink-0 text-center sm:block">
-              {field.label}
-            </span>
-          ))}
-        </div>
-      )}
+      <div className="flex min-w-0 grow items-center gap-2 sm:gap-3 px-2 py-2 sm:py-3">
+        <span className={`${ENTITY_ICON_SIZE_CLASS} shrink-0`} aria-hidden="true" />
+        <span className="ml-auto hidden shrink-0 sm:block" aria-hidden="true" />
+        {fields.map((field) => (
+          <span key={field.key} className="hidden w-full max-w-[100] shrink-0 text-center sm:block">
+            {field.label}
+          </span>
+        ))}
+      </div>
 
       {mode === "admin" && (
         <div className="invisible" aria-hidden="true">

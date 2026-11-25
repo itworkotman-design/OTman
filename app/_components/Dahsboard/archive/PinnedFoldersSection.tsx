@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { EntityPill, type PillField } from "./EntityPill";
-import { codeBadgeWidthCh, codeToUrlPath, formatLastModified } from "./types";
+import { codeToUrlPath, formatLastModified } from "./types";
 import type { ArchiveFolderSummary } from "./types";
 
 type PinnedFoldersResponse = {
@@ -64,7 +64,6 @@ export function PinnedFoldersSection({
   if (loading) return null;
   if (folders.length === 0) return null;
 
-  const codeWidthCh = codeBadgeWidthCh(folders.map((f) => f.code), 5);
 
   return (
     <section className="my-6">
@@ -96,7 +95,6 @@ export function PinnedFoldersSection({
               showFavorite
               isPinned
               onPinChanged={onPinChanged}
-              codeWidthCh={codeWidthCh}
             />
           );
         })}

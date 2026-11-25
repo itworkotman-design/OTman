@@ -9,7 +9,6 @@ import { CopyUrlButton } from "@/app/_components/Dahsboard/archive/CopyUrlButton
 import { EntityPill, PillFieldsHeader, type EntityPillMode, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
 import { SettingsIcon, settingsIconButtonClass } from "@/app/_components/Dahsboard/archive/SettingsIcon";
 import {
-  codeBadgeWidthCh,
   codeToUrlPath,
   formatLastModified,
   groupMixedBySection,
@@ -179,10 +178,6 @@ export function FolderView({
   const activeChildFolders = childFolders.filter((childFolder) => childFolder.status === "active");
   const activeItems = items.filter((item) => item.status === "active");
   const sectionGroups = groupMixedBySection(activeChildFolders, activeItems, sections, locale);
-  const codeWidthCh = codeBadgeWidthCh([
-    ...activeChildFolders.map((f) => f.code),
-    ...activeItems.map((i) => i.code),
-  ]);
 
   const settingsHref = linkMode.kind === "code" ? `/dashboard/archive/${codePath.join("/")}/settings` : null;
 
@@ -399,7 +394,6 @@ export function FolderView({
                 kind="folder"
                 mode={pillMode}
                 locale={locale}
-                codeWidthCh={codeWidthCh}
                 hasManageActions
                 fields={headerFields}
               />
@@ -424,7 +418,6 @@ export function FolderView({
                       mode={pillMode}
                       fields={folderFields}
                       onChanged={loadFolderAndItems}
-                      codeWidthCh={codeWidthCh}
                     />
                   );
                 })}
@@ -452,7 +445,6 @@ export function FolderView({
                       mode={pillMode}
                       fields={itemFields}
                       onChanged={loadFolderAndItems}
-                      codeWidthCh={codeWidthCh}
                       isShortcut={item.isShortcut}
                     />
                   );

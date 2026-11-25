@@ -10,7 +10,6 @@ import { EntityPill, PillFieldsHeader, type PillField, type PillHeaderField } fr
 import { PinnedFoldersSection } from "@/app/_components/Dahsboard/archive/PinnedFoldersSection";
 import { SharedWithYouSection } from "@/app/_components/Dahsboard/archive/SharedWithYouSection";
 import {
-  codeBadgeWidthCh,
   codeToUrlPath,
   formatLastModified,
   groupBySection,
@@ -179,7 +178,6 @@ export default function ArchivePage() {
   }
 
   const visibleFolders = useMemo(() => folders.filter((folder) => folder.status === "active"), [folders]);
-  const codeWidthCh = useMemo(() => codeBadgeWidthCh(visibleFolders.map((f) => f.code), 5), [visibleFolders]);
   const sectionGroups = useMemo(
     () => groupBySection(visibleFolders, sections, locale),
     [visibleFolders, sections, locale],
@@ -284,7 +282,6 @@ export default function ArchivePage() {
                             showFavorite={isArchiveAdmin}
                             isPinned={folder.isPinned}
                             onPinChanged={handlePinChanged}
-                            codeWidthCh={codeWidthCh}
                           />
                         );
                       })}
