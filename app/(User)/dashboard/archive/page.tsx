@@ -9,7 +9,7 @@ import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSea
 import { EntityPill, PillFieldsHeader, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
 import { PinnedFoldersSection } from "@/app/_components/Dahsboard/archive/PinnedFoldersSection";
 import { SharedWithYouSection } from "@/app/_components/Dahsboard/archive/SharedWithYouSection";
-import { ROOT_FOLDER_KEY, useArchivePinChanges, useSeedArchiveTree } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
+import { ROOT_FOLDER_KEY, useArchiveContentsChanged, useArchivePinChanges, useSeedArchiveTree } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 import { applyPinChange } from "@/app/_components/Dahsboard/archive/explorer/pins";
 import {
   codeToUrlPath,
@@ -58,6 +58,11 @@ export default function ArchivePage() {
 
   // A pin toggle only refreshes the pinned section and flips the star on the
   // matching row — the main folder list is not reloaded.
+  // A top-level folder was dragged into another folder in the tree.
+  useArchiveContentsChanged((folderKeys) => {
+    if (folderKeys.includes(ROOT_FOLDER_KEY)) void loadFolders(true);
+  });
+
   useArchivePinChanges((change) => {
     setPinRefreshKey((key) => key + 1);
     if (change.kind === "folder") setFolders((prev) => applyPinChange(prev, change.id, change.pinned));
@@ -73,9 +78,10 @@ export default function ArchivePage() {
     void loadFolders();
   }
 
-  async function loadFolders() {
+  // `silent` = refetch without the "Loading..." state (after a tree move).
+  async function loadFolders(silent?: boolean) {
     try {
-      setLoading(true);
+      if (silent !== true) setLoading(true);
       setError("");
 
       const [res, sectionsRes] = await Promise.all([

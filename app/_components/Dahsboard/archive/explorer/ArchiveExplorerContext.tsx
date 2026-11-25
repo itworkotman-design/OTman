@@ -6,9 +6,8 @@ import type { ArchiveFolderSummary, ArchiveItemSummary } from "@/app/_components
 import type { ArchiveLocation } from "./location";
 import type { ArchivePinChange } from "./pins";
 
-// Cache key for the archive root's own listing (root folders), alongside
-// real folder ids.
-export const ROOT_FOLDER_KEY = "__root__";
+export { ROOT_FOLDER_KEY } from "./location";
+import { ROOT_FOLDER_KEY } from "./location";
 
 // Window event fired after something changes a pin (see PillActions), so the
 // tree's Quick access node can reload without being wired into every row.
@@ -39,6 +38,33 @@ export function useArchivePinChanges(onChange: (change: ArchivePinChange) => voi
   }, []);
 }
 
+// Window event fired after the tree moves something (drag & drop), naming
+// the listings whose contents changed (folder ids / ROOT_FOLDER_KEY), so the
+// open page can quietly refetch if it is one of them.
+export const ARCHIVE_CONTENTS_CHANGED_EVENT = "archive:contents-changed";
+
+export function notifyArchiveContentsChanged(folderKeys: string[]) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent<string[]>(ARCHIVE_CONTENTS_CHANGED_EVENT, { detail: folderKeys }));
+  }
+}
+
+export function useArchiveContentsChanged(onChange: (folderKeys: string[]) => void) {
+  const handlerRef = useRef(onChange);
+  useEffect(() => {
+    handlerRef.current = onChange;
+  }, [onChange]);
+
+  useEffect(() => {
+    function listener(event: Event) {
+      const detail = (event as CustomEvent<string[]>).detail;
+      if (Array.isArray(detail)) handlerRef.current(detail);
+    }
+    window.addEventListener(ARCHIVE_CONTENTS_CHANGED_EVENT, listener);
+    return () => window.removeEventListener(ARCHIVE_CONTENTS_CHANGED_EVENT, listener);
+  }, []);
+}
+
 export type FolderChildren = {
   status: "loading" | "loaded" | "error";
   folders: ArchiveFolderSummary[];
@@ -52,7 +78,7 @@ type ArchiveExplorerContextValue = {
   publishLocation: (pathname: string, location: ArchiveLocation | null) => void;
 
   children: Record<string, FolderChildren>;
-  loadChildren: (folderKey: string, options?: { force?: boolean }) => void;
+  loadChildren: (folderKey: string, options?: { force?: boolean }) => Promise<FolderChildren | null>;
   seedChildren: (folderKey: string, folders: ArchiveFolderSummary[], items: ArchiveItemSummary[]) => void;
   nameForCode: (code: string) => string | null;
 
@@ -107,42 +133,35 @@ export function ArchiveExplorerProvider({ children: content }: { children: React
     }));
   }, []);
 
-  const loadChildren = useCallback((folderKey: string, options?: { force?: boolean }) => {
+  // Resolves with the freshly loaded listing (null if skipped or failed) —
+  // a forced reload keeps showing the old rows until the new ones arrive.
+  const loadChildren = useCallback(async (folderKey: string, options?: { force?: boolean }): Promise<FolderChildren | null> => {
     const existing = childrenRef.current[folderKey];
-    if (!options?.force && existing && existing.status !== "error") return;
+    if (!options?.force && existing && existing.status !== "error") return null;
 
     setChildren((prev) => ({
       ...prev,
       [folderKey]: { status: "loading", folders: prev[folderKey]?.folders ?? [], items: prev[folderKey]?.items ?? [] },
     }));
 
-    void (async () => {
-      try {
-        if (folderKey === ROOT_FOLDER_KEY) {
-          const data = await fetchJson("/api/archive/folders");
-          setChildren((prev) => ({
-            ...prev,
-            [folderKey]: { status: "loaded", folders: activeOnly(data.folders ?? []), items: [] },
-          }));
-          return;
-        }
-
+    try {
+      let loaded: FolderChildren;
+      if (folderKey === ROOT_FOLDER_KEY) {
+        const data = await fetchJson("/api/archive/folders");
+        loaded = { status: "loaded", folders: activeOnly(data.folders ?? []), items: [] };
+      } else {
         const [foldersData, itemsData] = await Promise.all([
           fetchJson(`/api/archive/folders/${folderKey}/children`),
           fetchJson(`/api/archive/folders/${folderKey}/items`),
         ]);
-        setChildren((prev) => ({
-          ...prev,
-          [folderKey]: {
-            status: "loaded",
-            folders: activeOnly(foldersData.folders ?? []),
-            items: activeOnly(itemsData.items ?? []),
-          },
-        }));
-      } catch {
-        setChildren((prev) => ({ ...prev, [folderKey]: { status: "error", folders: [], items: [] } }));
+        loaded = { status: "loaded", folders: activeOnly(foldersData.folders ?? []), items: activeOnly(itemsData.items ?? []) };
       }
-    })();
+      setChildren((prev) => ({ ...prev, [folderKey]: loaded }));
+      return loaded;
+    } catch {
+      setChildren((prev) => ({ ...prev, [folderKey]: { status: "error", folders: [], items: [] } }));
+      return null;
+    }
   }, []);
 
   const nameForCode = useCallback(

@@ -7,6 +7,10 @@
 
 export const ARCHIVE_BASE = "/dashboard/archive";
 
+// Cache key for the archive root's own listing (root folders), alongside
+// real folder ids.
+export const ROOT_FOLDER_KEY = "__root__";
+
 export type ArchiveFolderPathEntry =
   | { hidden: false; folderId: string; name: string | null }
   | { hidden: true };

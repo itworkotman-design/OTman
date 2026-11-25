@@ -265,7 +265,7 @@ function CrumbMenu({
   const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
 
   useEffect(() => {
-    if (folderKey) loadChildren?.(folderKey);
+    if (folderKey) void loadChildren?.(folderKey);
   }, [folderKey, loadChildren]);
 
   useLayoutEffect(() => {

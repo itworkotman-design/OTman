@@ -5,7 +5,7 @@ import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
 import { AddEntityModal } from "@/app/_components/Dahsboard/archive/AddEntityModal";
 import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSearchBar";
-import { useArchiveLocation, useArchivePinChanges, useSeedArchiveTree } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
+import { useArchiveContentsChanged, useArchiveLocation, useArchivePinChanges, useSeedArchiveTree } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 import { applyPinChange } from "@/app/_components/Dahsboard/archive/explorer/pins";
 import { buildCodeLocation, buildSharedLocation } from "@/app/_components/Dahsboard/archive/explorer/location";
 import { EntityPill, PillFieldsHeader, type EntityPillMode, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
@@ -84,6 +84,11 @@ export function FolderView({
   const seedArchiveTree = useSeedArchiveTree();
 
   // A pin toggle just flips that row's star — no reload of the listing.
+  // Something was dragged into or out of this folder in the tree.
+  useArchiveContentsChanged((folderKeys) => {
+    if (folderKeys.includes(folderId)) void loadFolderAndItems(true);
+  });
+
   useArchivePinChanges((change) => {
     if (change.kind === "folder") setChildFolders((prev) => applyPinChange(prev, change.id, change.pinned));
     else setItems((prev) => applyPinChange(prev, change.id, change.pinned));
@@ -102,9 +107,11 @@ export function FolderView({
           : null,
   );
 
-  async function loadFolderAndItems() {
+  // `silent` refetches without the "Loading..." state (used after a tree
+  // drag & drop changed this folder), so the list just updates in place.
+  async function loadFolderAndItems(silent?: boolean) {
     try {
-      setLoading(true);
+      if (silent !== true) setLoading(true);
       setError("");
 
       const [folderRes, itemsRes, childrenRes, pathRes, sectionsRes] = await Promise.all([
