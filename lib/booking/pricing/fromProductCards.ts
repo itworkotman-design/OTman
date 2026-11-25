@@ -297,6 +297,60 @@ function appendAutoDeliveryPrice(
   });
 }
 
+// Extra services (utpakking etc.), size brackets and demontering. Shared by
+// PHYSICAL and LABOR products so the checkboxes the card shows always price.
+function appendExtraServiceItems(
+  items: ProductCardLineItem[],
+  card: SavedProductCard,
+  product: CatalogProduct,
+  amount: number,
+  gates: {
+    showExtras: boolean;
+    showDemont: boolean;
+    installSelected: boolean;
+    demontOption: ReturnType<typeof findDemontOption>;
+  },
+) {
+  // Size brackets (volume / weight) ride along in selectedExtraOptionIds but
+  // are priced independently of the extras gate, and only the pricier of the
+  // two is charged — see lib/booking/pricing/sizeBrackets.ts.
+  const { sizeIds, otherIds } = splitSizeBracketOptionIds(product, card.selectedExtraOptionIds);
+
+  if (gates.showExtras) {
+    for (const id of otherIds) {
+      // TV setup names the customer's TV provider.
+      const option = product.options.find((o) => o.id === id);
+      const label = option ? tvSetupLabel(option.label, option.code, card.tvSetup) : undefined;
+      items.push({
+        kind: "productOption",
+        productOptionId: id,
+        qty: amount,
+        ...(option && label !== option.label ? { label } : {}),
+      });
+    }
+  }
+
+  const { chargeableId } = resolveSizeBracketCharge(product, sizeIds);
+  for (const id of sizeIds) {
+    items.push({
+      kind: "productOption",
+      productOptionId: id,
+      qty: amount,
+      // The waived bracket stays on the order (staff/drivers need the real
+      // weight and volume) but carries no price.
+      ...(id === chargeableId ? {} : { priceOverride: 0, subcontractorPriceOverride: 0 }),
+    });
+  }
+
+  if (gates.showDemont && !gates.installSelected && card.demontEnabled && gates.demontOption) {
+    items.push({
+      kind: "productOption",
+      productOptionId: gates.demontOption.id,
+      qty: amount,
+    });
+  }
+}
+
 function buildItemsForCard(
   card: SavedProductCard,
   product: CatalogProduct,
@@ -526,6 +580,8 @@ function buildItemsForCard(
       });
     }
 
+    appendExtraServiceItems(items, card, product, amount, { showExtras, showDemont, installSelected, demontOption });
+
     if (showReturnOptions && card.selectedReturnOptionId) {
       const selectedReturn = findSelectedReturnOption(product, catalogSpecialOptions, card.selectedReturnOptionId);
 
@@ -576,6 +632,8 @@ function buildItemsForCard(
       });
     }
 
+    appendExtraServiceItems(items, card, product, amount, { showExtras, showDemont, installSelected, demontOption });
+
     appendCustomSectionItems(items, card, product, amount, returnOnlySelectedReturnPriceOverride);
     return items;
   }
@@ -594,44 +652,7 @@ function buildItemsForCard(
     }
   }
 
-  // Size brackets (volume / weight) ride along in selectedExtraOptionIds but
-  // are priced independently of the extras gate, and only the pricier of the
-  // two is charged — see lib/booking/pricing/sizeBrackets.ts.
-  const { sizeIds, otherIds } = splitSizeBracketOptionIds(product, card.selectedExtraOptionIds);
-
-  if (showExtras) {
-    for (const id of otherIds) {
-      // TV setup names the customer's TV provider.
-      const option = product.options.find((o) => o.id === id);
-      const label = option ? tvSetupLabel(option.label, option.code, card.tvSetup) : undefined;
-      items.push({
-        kind: "productOption",
-        productOptionId: id,
-        qty: amount,
-        ...(option && label !== option.label ? { label } : {}),
-      });
-    }
-  }
-
-  const { chargeableId } = resolveSizeBracketCharge(product, sizeIds);
-  for (const id of sizeIds) {
-    items.push({
-      kind: "productOption",
-      productOptionId: id,
-      qty: amount,
-      // The waived bracket stays on the order (staff/drivers need the real
-      // weight and volume) but carries no price.
-      ...(id === chargeableId ? {} : { priceOverride: 0, subcontractorPriceOverride: 0 }),
-    });
-  }
-
-  if (showDemont && !installSelected && card.demontEnabled && demontOption) {
-    items.push({
-      kind: "productOption",
-      productOptionId: demontOption.id,
-      qty: amount,
-    });
-  }
+  appendExtraServiceItems(items, card, product, amount, { showExtras, showDemont, installSelected, demontOption });
 
   if (showReturnOptions && card.selectedReturnOptionId) {
     const selectedReturn = findSelectedReturnOption(product, catalogSpecialOptions, card.selectedReturnOptionId);

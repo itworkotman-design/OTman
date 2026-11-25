@@ -1462,6 +1462,102 @@ describe("buildProductBreakdowns", () => {
     expect(result[0]?.productModelNumber).toBe("AP-7");
   });
 
+  it("charges utpakking and demontering on a LABOR product", () => {
+    const product = buildProduct({
+      label: "Arbeid",
+      productType: "LABOR",
+      allowDeliveryTypes: false,
+      allowInstallOptions: false,
+      allowExtraServices: true,
+      allowDemont: true,
+      options: [
+        {
+          id: "unpack-1",
+          code: "UNPACKING",
+          label: "Utpakking",
+          description: "Utpakking",
+          category: "extra",
+          customerPrice: "150",
+          subcontractorPrice: "50",
+          effectiveCustomerPrice: "150",
+          active: true,
+        },
+        {
+          id: "demont-1",
+          code: "DEMONT",
+          label: "Demontering",
+          description: "Demontering",
+          category: "extra",
+          customerPrice: "200",
+          subcontractorPrice: "80",
+          effectiveCustomerPrice: "200",
+          active: true,
+        },
+      ],
+    });
+
+    const result = calculateProductCards(
+      [buildCard({ selectedExtraOptionIds: ["unpack-1"], demontEnabled: true })],
+      [product],
+      [],
+    );
+
+    expect(getProductLines(result, "Arbeid (1 h)")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "UNPACKING", lineTotal: 150 }),
+        expect.objectContaining({ code: "DEMONT", lineTotal: 200 }),
+      ]),
+    );
+  });
+
+  it("charges utpakking and demontering on a PALLET product", () => {
+    const product = buildProduct({
+      label: "Pall",
+      productType: "PALLET",
+      allowDeliveryTypes: false,
+      allowInstallOptions: false,
+      allowExtraServices: true,
+      allowDemont: true,
+      options: [
+        {
+          id: "unpack-1",
+          code: "UNPACKING",
+          label: "Utpakking",
+          description: "Utpakking",
+          category: "extra",
+          customerPrice: "150",
+          subcontractorPrice: "50",
+          effectiveCustomerPrice: "150",
+          active: true,
+        },
+        {
+          id: "demont-1",
+          code: "DEMONT",
+          label: "Demontering",
+          description: "Demontering",
+          category: "extra",
+          customerPrice: "200",
+          subcontractorPrice: "80",
+          effectiveCustomerPrice: "200",
+          active: true,
+        },
+      ],
+    });
+
+    const result = calculateProductCards(
+      [buildCard({ selectedExtraOptionIds: ["unpack-1"], demontEnabled: true })],
+      [product],
+      [],
+    );
+
+    expect(getProductLines(result, "Pall")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "UNPACKING", lineTotal: 150 }),
+        expect.objectContaining({ code: "DEMONT", lineTotal: 200 }),
+      ]),
+    );
+  });
+
   it("keeps free custom section selections in the calculator as 0 kr lines", () => {
     const product = buildProduct({
       allowDeliveryTypes: false,
