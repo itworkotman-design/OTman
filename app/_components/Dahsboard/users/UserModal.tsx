@@ -107,6 +107,7 @@ export default function UserModal({
   initialValueAppAccess,
   priceLists,
   initialPriceListIds,
+  initialValueIncludedKm,
 }: UserModalProps) {
   const isCreateMode = !initialValueEmail;
 
@@ -126,6 +127,7 @@ export default function UserModal({
       initialValueActive,
       initialValueAppAccess,
       initialPriceListIds,
+      initialValueIncludedKm,
     }),
   );
   useEffect(() => {
@@ -145,6 +147,7 @@ export default function UserModal({
         initialValueActive,
         initialValueAppAccess,
         initialPriceListIds,
+        initialValueIncludedKm,
       }),
     );
     setSection("GENERAL");
@@ -673,6 +676,29 @@ export default function UserModal({
                                 <span className="text-xs text-textColorThird">No price lists available</span>
                               )}
                             </div>
+
+                            {!isCreateMode && (
+                              <label className="mt-3 block">
+                                <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-textColorSecond">
+                                  Included km (free up to)
+                                </span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  value={form.includedKm}
+                                  onChange={(e) => setForm((prev) => ({ ...prev, includedKm: e.target.value }))}
+                                  disabled={!canEditTarget}
+                                  placeholder="Price list default"
+                                  className="w-32 rounded-lg border border-lineSecondary bg-white px-2.5 py-1.5 text-[12.5px] font-bold text-textcolor"
+                                />
+                                <span className="mt-1 block text-xs text-textColorThird">
+                                  Leave empty to use the price list&apos;s value (20 km unless changed there). Saved
+                                  orders keep the value they were priced with.
+                                </span>
+                              </label>
+                            )}
                           </div>
                         )}
 

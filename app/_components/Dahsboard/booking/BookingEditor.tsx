@@ -12,7 +12,7 @@ import BookingCalculatorPanel from "@/app/_components/Dahsboard/booking/create/B
 import { buildProductBreakdowns } from "@/lib/booking/pricing/fromProductCards";
 import { calculateBookingPricing } from "@/lib/booking/pricing/engine";
 import { diffCalculatorRows } from "@/lib/booking/pricing/priceChanges";
-import { usesFullDistanceKmPricing } from "@/lib/booking/pricing/distanceCharges";
+import { resolveIncludedKm, usesFullDistanceKmPricing } from "@/lib/booking/pricing/distanceCharges";
 import { CUSTOM_DEVIATION_CODE, normalizeDeviationLabel } from "@/lib/booking/pricing/deviationFees";
 import { buildPriceLookup } from "@/lib/booking/pricing/priceLookup";
 import type { CalculatedLine, ProductBreakdown } from "@/lib/booking/pricing/types";
@@ -1108,6 +1108,27 @@ export default function BookingEditor({
 
   const savedPricingSnapshot = useMemo(() => getSavedOrderPricingSnapshot(productCards), [productCards]);
 
+  // The order's store's free km today: its own override, else the price
+  // list's value, else 20 (resolveIncludedKm). Same customer lookup as
+  // selectedCustomerOption further down. A saved order keeps the value frozen
+  // on its snapshot (pricingSource.includedKm); a change shows up as a price
+  // change, like any other catalog price.
+  const currentIncludedKm = useMemo(() => {
+    // Order creators not loaded yet: keep a saved order's own value, so it
+    // doesn't flash a false "price changed" notice meanwhile.
+    if (changeCustomerOptions.length === 0 && typeof savedPricingSnapshot?.includedKm === "number") {
+      return savedPricingSnapshot.includedKm;
+    }
+
+    const customerOption = customerMembershipId
+      ? changeCustomerOptions.find((option) => option.id === customerMembershipId)
+      : currentUser?.email
+        ? changeCustomerOptions.find((option) => option.email === currentUser.email)
+        : undefined;
+
+    return resolveIncludedKm(customerOption?.includedKm, priceListSettings);
+  }, [changeCustomerOptions, currentUser?.email, customerMembershipId, priceListSettings, savedPricingSnapshot]);
+
   const currentPricingSnapshot = useMemo(
     () =>
       buildOrderPricingSnapshot({
@@ -1115,8 +1136,9 @@ export default function BookingEditor({
         catalogProducts,
         catalogSpecialOptions,
         priceListSettings,
+        includedKm: currentIncludedKm,
       }),
-    [productCards, catalogProducts, catalogSpecialOptions, priceListSettings],
+    [productCards, catalogProducts, catalogSpecialOptions, priceListSettings, currentIncludedKm],
   );
 
   const pricingSource = useMemo(
@@ -1126,8 +1148,9 @@ export default function BookingEditor({
         catalogSpecialOptions,
         priceListSettings,
         pricingSnapshot: savedPricingSnapshot,
+        includedKm: currentIncludedKm,
       }),
-    [catalogProducts, catalogSpecialOptions, priceListSettings, savedPricingSnapshot],
+    [catalogProducts, catalogSpecialOptions, priceListSettings, savedPricingSnapshot, currentIncludedKm],
   );
 
   const importedWordpressRouteChanged = useMemo(() => {
@@ -1193,6 +1216,7 @@ export default function BookingEditor({
         extraPickups,
         shouldUseNativeDistancePricing,
         useFullDistanceKmPricing,
+        includedKm: pricingSource.includedKm,
         nulledOrderExtraKeysForCustomer,
         nulledOrderExtraKeysForSubcontractor,
         customDeviationPrice,
@@ -1200,6 +1224,7 @@ export default function BookingEditor({
         customDeviationDescription,
       }),
     [
+    pricingSource.includedKm,
     deviation,
     drivingDistance,
     expressDelivery,
@@ -1256,6 +1281,7 @@ export default function BookingEditor({
         extraPickups,
         shouldUseNativeDistancePricing,
         useFullDistanceKmPricing,
+        includedKm: currentIncludedKm,
         nulledOrderExtraKeysForCustomer,
         nulledOrderExtraKeysForSubcontractor,
         customDeviationPrice,
@@ -1263,6 +1289,7 @@ export default function BookingEditor({
         customDeviationDescription,
       }),
     [
+      currentIncludedKm,
       currentCatalogProductBreakdowns,
       priceListSettings,
       deviation,
@@ -2103,6 +2130,7 @@ export default function BookingEditor({
       catalogProducts: pricingSource.catalogProducts,
       catalogSpecialOptions: pricingSource.catalogSpecialOptions,
       priceListSettings: pricingSource.priceListSettings,
+      includedKm: pricingSource.includedKm,
     });
     const productCardsForSubmit = productCards.map((card) => ({
       ...card,

@@ -7,6 +7,7 @@ import {
   normalizePriceListSettings,
   type PriceListSettings,
 } from "@/lib/products/priceListSettings";
+import { DEFAULT_INCLUDED_KM } from "@/lib/booking/pricing/distanceCharges";
 import {
   normalizeProductAutoDeliveryPrice,
   type ProductAutoDeliveryPrice,
@@ -37,7 +38,17 @@ export type OrderPricingSnapshot = {
   autoDeliveryPrices: Record<string, ProductAutoDeliveryPrice>;
   customSectionOptions: Record<string, CustomSectionOptionPriceSnapshot>;
   priceListSettings: PriceListSettings;
+  // Free km the order was priced with (user override / price-list default,
+  // see resolveIncludedKm). Missing on orders saved before this existed —
+  // those were priced with DEFAULT_INCLUDED_KM (20).
+  includedKm?: number;
 };
+
+function snapshotIncludedKm(snapshot: Pick<OrderPricingSnapshot, "includedKm">) {
+  return typeof snapshot.includedKm === "number" && Number.isFinite(snapshot.includedKm)
+    ? snapshot.includedKm
+    : DEFAULT_INCLUDED_KM;
+}
 
 export function deliveryTypeSnapshotKey(productId: string, deliveryTypeKey: string) {
   return `${productId}:${deliveryTypeKey}`;
@@ -171,6 +182,7 @@ function stableStringify(
     priceListSettings: normalizePriceListSettingsForCompare(
       value.priceListSettings,
     ),
+    includedKm: snapshotIncludedKm(value),
   });
 }
 
@@ -179,6 +191,9 @@ export function buildOrderPricingSnapshot(params: {
   catalogProducts: CatalogProduct[];
   catalogSpecialOptions: CatalogSpecialOption[];
   priceListSettings: PriceListSettings;
+  // The order's effective free km (resolveIncludedKm). Only the booking app
+  // passes it; left out, the snapshot has none and reads as 20 km.
+  includedKm?: number;
 }): OrderPricingSnapshot {
   const { productCards, catalogProducts, catalogSpecialOptions } = params;
   const selectedProductIds = new Set(
@@ -297,6 +312,7 @@ export function buildOrderPricingSnapshot(params: {
     autoDeliveryPrices,
     customSectionOptions,
     priceListSettings: normalizePriceListSettings(params.priceListSettings),
+    ...(params.includedKm === undefined ? {} : { includedKm: params.includedKm }),
   };
 }
 
@@ -305,6 +321,8 @@ export function applyOrderPricingSnapshot(params: {
   catalogSpecialOptions: CatalogSpecialOption[];
   priceListSettings: PriceListSettings;
   pricingSnapshot: OrderPricingSnapshot | null;
+  // The current effective free km, used when the order has no snapshot yet.
+  includedKm?: number;
 }) {
   const { catalogProducts, catalogSpecialOptions, priceListSettings, pricingSnapshot } = params;
 
@@ -313,6 +331,7 @@ export function applyOrderPricingSnapshot(params: {
       catalogProducts,
       catalogSpecialOptions,
       priceListSettings,
+      includedKm: params.includedKm ?? DEFAULT_INCLUDED_KM,
     };
   }
 
@@ -373,6 +392,7 @@ export function applyOrderPricingSnapshot(params: {
         : option;
     }),
     priceListSettings: normalizePriceListSettings(pricingSnapshot.priceListSettings),
+    includedKm: snapshotIncludedKm(pricingSnapshot),
   };
 }
 

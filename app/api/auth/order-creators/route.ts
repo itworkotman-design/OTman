@@ -62,6 +62,7 @@ export async function GET(req: Request) {
       role: true,
       legacyWordpressUserId: true,
       warehouseEmail: true,
+      includedKm: true,
       user: {
         select: {
           email: true,
@@ -134,6 +135,8 @@ export async function GET(req: Request) {
         name: getMembershipName(membership.user),
         email: membership.user.email,
         warehouseEmail: membership.warehouseEmail?.trim() || "",
+        // Free km override for this store's orders (see resolveIncludedKm).
+        includedKm: membership.includedKm ?? null,
         address: activeMainPickupAddress
           ? activeMainPickupAddress.address
           : membership.user.address?.trim() || "",

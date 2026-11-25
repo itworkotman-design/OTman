@@ -607,6 +607,8 @@ function useAdminCalculatorState(order: ReadOnlyOrder | null) {
         extraPickups: fullOrder.extraPickups,
         shouldUseNativeDistancePricing,
         useFullDistanceKmPricing: usesFullDistanceKmPricing(fullOrder.createdAt),
+        // Frozen on the order's snapshot; 20 for orders saved before it existed.
+        includedKm: pricingSource.includedKm,
         nulledOrderExtraKeysForCustomer: fullOrder.nulledOrderExtraKeysForCustomer,
         nulledOrderExtraKeysForSubcontractor: fullOrder.nulledOrderExtraKeysForSubcontractor,
         customDeviationPrice: fullOrder.customDeviationPrice,

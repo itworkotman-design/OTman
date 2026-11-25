@@ -43,6 +43,7 @@ export async function GET(req: Request) {
       status: true,
       createdAt: true,
       warehouseEmail: true,
+      includedKm: true,
       membershipPriceLists: {
         select: {
           priceListId: true,

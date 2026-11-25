@@ -24,3 +24,5 @@ Stores global price-list charges inside the `PriceList.description` settings blo
 | `createDefaultWeightClassPricing` | Zero-priced floor surcharge and return settings for each weight class (codes `FLOOR_SURCHARGE_<CLASS>` / `RETURN_<CLASS>`). Every floor class keeps the description "Floor surcharge per chargeable floor, no lift", since that text is the line's label and is translated by it. |
 
 `weightClassPricing` (`{ floorSurcharge, returnPrice }`, each a charge setting per `LIGHT`/`MEDIUM`/`HEAVY`) is `null` by default and on lists stored before it existed. `null` means the flat `floorSurcharge` and each return option's own price apply. See [website-weight-class.md](website-weight-class.md).
+
+`includedKm` (a whole number 0–100, default 20) is the free distance before the km rates apply. It is the default for every user on the list who has no `Membership.includedKm` override of their own, see [distance-charges.md](distance-charges.md). Lists stored before it existed read as 20.

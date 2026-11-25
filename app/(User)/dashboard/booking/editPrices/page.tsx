@@ -23,6 +23,7 @@ import {
   type PriceListSettings,
 } from "@/lib/products/priceListSettings";
 import { DEVIATION_FEE_OPTIONS } from "@/lib/booking/pricing/deviationFees";
+import { normalizeIncludedKm } from "@/lib/booking/pricing/distanceCharges";
 import { hasEnglishDescriptionColumn } from "@/lib/products/englishDescription";
 import WebsitePriceListMenu from "@/app/_components/Dahsboard/booking/WebsitePriceListMenu";
 import WeightClassPricingSettings from "@/app/_components/Dahsboard/booking/WeightClassPricingSettings";
@@ -403,6 +404,11 @@ export default function EditPricesPage() {
   const [editingPriceListSettings, setEditingPriceListSettings] = useState(false);
   const [priceListSettingsDraft, setPriceListSettingsDraft] =
     useState<PriceListSettings>(createDefaultPriceListSettings());
+  // Text of the "Included km" input, so it can be empty while typing; the
+  // draft only takes a valid whole number (see normalizeIncludedKm).
+  const [includedKmText, setIncludedKmText] = useState(
+    String(createDefaultPriceListSettings().includedKm),
+  );
   const [savingPriceListSettings, setSavingPriceListSettings] = useState(false);
   const [rows, setRows] = useState<EditableRow[]>([]);
   // Delivery-only products (no options, so no rows above) — see
@@ -1108,8 +1114,26 @@ export default function EditPricesPage() {
     setEditingPriceListSettings(false);
   }
 
+  // Keep the input text in step when the draft is (re)loaded.
+  useEffect(() => {
+    setIncludedKmText((current) =>
+      normalizeIncludedKm(current) === priceListSettingsDraft.includedKm
+        ? current
+        : String(priceListSettingsDraft.includedKm),
+    );
+  }, [priceListSettingsDraft.includedKm]);
+
+  function updatePriceListIncludedKm(value: string) {
+    setIncludedKmText(value);
+    const includedKm = normalizeIncludedKm(value);
+
+    if (includedKm !== null) {
+      setPriceListSettingsDraft((current) => ({ ...current, includedKm }));
+    }
+  }
+
   function updatePriceListChargeSetting(
-    key: Exclude<keyof PriceListSettings, "deviations" | "deliveryOnly" | "weightClassPricing">,
+    key: Exclude<keyof PriceListSettings, "deviations" | "deliveryOnly" | "weightClassPricing" | "includedKm">,
     field: "code" | "description" | "price" | "subcontractorPrice",
     value: string,
   ) {
@@ -3233,8 +3257,32 @@ export default function EditPricesPage() {
 
               <div className="space-y-3 rounded-lg border border-black/10 p-4">
                 <h3 className="text-sm font-semibold text-logoblue">
-                  KM from 21 km
+                  KM price (over included km, up to 100 km)
                 </h3>
+
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium text-black/80">
+                    Included km (free up to)
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={includedKmText}
+                    onChange={(e) => updatePriceListIncludedKm(e.target.value)}
+                    onBlur={() =>
+                      setIncludedKmText(String(priceListSettingsDraft.includedKm))
+                    }
+                    className="customInput w-full"
+                    placeholder="20"
+                  />
+                  <span className="mt-1 block text-xs text-black/60">
+                    Default for every user on this price list. A user can
+                    have their own value in User management. Saved orders keep
+                    the value they were priced with.
+                  </span>
+                </label>
 
                 <label className="block">
                   <span className="mb-1 block text-sm font-medium text-black/80">

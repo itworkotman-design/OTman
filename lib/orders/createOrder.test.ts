@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   countOrdersInDeliverySlotMock: vi.fn(),
   orderCreateMock: vi.fn(),
   orderItemCreateManyMock: vi.fn(),
+  membershipFindUniqueMock: vi.fn(),
 }));
 
 vi.mock("@/lib/booking/catalog/getBookingCatalog", () => ({
@@ -74,6 +75,7 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     order: { create: mocks.orderCreateMock },
     orderItem: { createMany: mocks.orderItemCreateManyMock },
+    membership: { findUnique: mocks.membershipFindUniqueMock },
   },
 }));
 
@@ -182,6 +184,57 @@ describe("createOrder pricing fallback", () => {
     const createCallData = mocks.orderCreateMock.mock.calls[0][0].data;
     expect(createCallData.priceExVat).toBe(2408);
     expect(createCallData.priceSubcontractor).toBe(1489);
+  });
+
+  it("prices a generated order with the customer store's included km override", async () => {
+    mocks.buildOrderItemsFromCardsMock.mockReturnValue([]);
+    mocks.computeFullOrderTotalMock.mockReturnValue({ totalExVat: 0, subcontractorTotal: 0 });
+    mocks.membershipFindUniqueMock.mockResolvedValue({ includedKm: 28 });
+
+    await createOrder({
+      companyId: "company-1",
+      membershipId: "membership-1",
+      orderNumber: null,
+      productCards: [],
+      priceListId: "price-list-1",
+      actor: { name: "Staff", email: "staff@example.com", source: "SYSTEM" },
+      companyOrderEmailsEnabled: false,
+      fields: baseFields(),
+    });
+
+    expect(mocks.membershipFindUniqueMock).toHaveBeenCalledWith({
+      where: { id: "membership-1" },
+      select: { includedKm: true },
+    });
+    expect(mocks.computeFullOrderTotalMock).toHaveBeenCalledWith(
+      expect.objectContaining({ includedKm: 28 }),
+    );
+  });
+
+  it("falls back to the price list's included km when the store has no override", async () => {
+    mocks.buildOrderItemsFromCardsMock.mockReturnValue([]);
+    mocks.computeFullOrderTotalMock.mockReturnValue({ totalExVat: 0, subcontractorTotal: 0 });
+    mocks.membershipFindUniqueMock.mockResolvedValue({ includedKm: null });
+    mocks.getBookingCatalogMock.mockResolvedValue({
+      products: [],
+      specialOptions: [],
+      priceListSettings: { includedKm: 25 },
+    });
+
+    await createOrder({
+      companyId: "company-1",
+      membershipId: "membership-1",
+      orderNumber: null,
+      productCards: [],
+      priceListId: "price-list-1",
+      actor: { name: "Staff", email: "staff@example.com", source: "SYSTEM" },
+      companyOrderEmailsEnabled: false,
+      fields: baseFields(),
+    });
+
+    expect(mocks.computeFullOrderTotalMock).toHaveBeenCalledWith(
+      expect.objectContaining({ includedKm: 25 }),
+    );
   });
 
   it("still allows an explicit fallback total to take priority (manual order behavior unchanged)", async () => {

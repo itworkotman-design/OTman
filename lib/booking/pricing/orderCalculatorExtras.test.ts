@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildCalculatorBreakdownsWithOrderExtras } from "./orderCalculatorExtras";
 import { createDefaultPriceListSettings } from "@/lib/products/priceListSettings";
 
-function buildKmItems(drivingDistance: string, useFullDistanceKmPricing?: boolean) {
+function buildKmItems(drivingDistance: string, useFullDistanceKmPricing?: boolean, includedKm?: number) {
   const priceListSettings = createDefaultPriceListSettings();
   priceListSettings.kmFrom21.price = "10";
   priceListSettings.kmFrom21.subcontractorPrice = "6";
@@ -22,6 +22,7 @@ function buildKmItems(drivingDistance: string, useFullDistanceKmPricing?: boolea
     extraPickups: [],
     shouldUseNativeDistancePricing: true,
     ...(useFullDistanceKmPricing === undefined ? {} : { useFullDistanceKmPricing }),
+    ...(includedKm === undefined ? {} : { includedKm }),
   });
 
   const extras = breakdowns.find((breakdown) => breakdown.isOrderExtras);
@@ -54,6 +55,22 @@ describe("buildCalculatorBreakdownsWithOrderExtras distance pricing", () => {
     ]);
     expect(buildKmItems("130 km", false)).toEqual([
       expect.objectContaining({ code: "KM_OVER_100", qty: 110 }),
+    ]);
+  });
+
+  it("uses a custom included km: free up to it, then the whole distance", () => {
+    expect(buildKmItems("28 km", undefined, 28)).toEqual([]);
+    expect(buildKmItems("29 km", undefined, 28)).toEqual([
+      expect.objectContaining({ code: "KM_FROM_21", qty: 29 }),
+    ]);
+    expect(buildKmItems("16 km", undefined, 15)).toEqual([
+      expect.objectContaining({ code: "KM_FROM_21", qty: 16 }),
+    ]);
+  });
+
+  it("keeps the 100 km tier boundary with a custom included km", () => {
+    expect(buildKmItems("130 km", undefined, 28)).toEqual([
+      expect.objectContaining({ code: "KM_OVER_100", qty: 130 }),
     ]);
   });
 });

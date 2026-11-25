@@ -31,6 +31,8 @@ export interface UserFormData {
   logoFile: File | null;
   usernameDisplayColor: string;
   priceListIds: string[];
+  // Free km override as typed; "" = use the price list's value.
+  includedKm: string;
   appAccess: AppAccessFormRow[];
   dashboardSections: DashboardSectionFormRow[];
   provisionMode: UserProvisionMode;
@@ -65,6 +67,7 @@ export interface UserModalProps {
   targetRole: Role;
   priceLists?: { id: string; name: string }[];
   initialPriceListIds?: string[];
+  initialValueIncludedKm?: number | null;
 }
 
 export type UserFormSource = Pick<
@@ -82,6 +85,7 @@ export type UserFormSource = Pick<
   | "initialValueAppAccess"
   | "initialValueDashboardSections"
   | "initialPriceListIds"
+  | "initialValueIncludedKm"
 >;
 
 // The saved rows, one per module in ALL_MODULES order. A module the user has no saved row for (one added after the
@@ -108,6 +112,8 @@ export function buildInitialForm(source: UserFormSource): UserFormData {
     role,
     active: source.initialValueActive,
     priceListIds: source.initialPriceListIds ?? [],
+    includedKm:
+      source.initialValueIncludedKm == null ? "" : String(source.initialValueIncludedKm),
     appAccess:
       source.initialValueAppAccess && source.initialValueAppAccess.length > 0
         ? completeAppAccess(source.initialValueAppAccess, role)

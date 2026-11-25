@@ -101,6 +101,23 @@ describe("priceListSettings", () => {
     expect(parsePriceListSettings(null).deliveryOnly).toBe(false);
   });
 
+  it("defaults included km to 20, also for lists stored before it existed", () => {
+    expect(createDefaultPriceListSettings().includedKm).toBe(20);
+    expect(normalizePriceListSettings({}).includedKm).toBe(20);
+    expect(parsePriceListSettings(null).includedKm).toBe(20);
+    expect(
+      normalizePriceListSettings({ includedKm: "abc" as unknown as number }).includedKm,
+    ).toBe(20);
+  });
+
+  it("round-trips included km through price-list description storage", () => {
+    const settings = createDefaultPriceListSettings();
+    settings.includedKm = 28;
+
+    expect(parsePriceListSettings(serializePriceListSettings(settings)).includedKm).toBe(28);
+    expect(normalizePriceListSettings({ includedKm: 150 }).includedKm).toBe(100);
+  });
+
   it("only treats a real boolean true as delivery-only", () => {
     expect(normalizePriceListSettings({ deliveryOnly: true }).deliveryOnly).toBe(true);
     expect(

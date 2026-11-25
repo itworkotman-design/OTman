@@ -24,6 +24,40 @@ describe("GET /api/auth/order-creators", () => {
     });
   });
 
+  it("exposes each order creator's included km override (null = price list)", async () => {
+    mocks.findManyMock.mockResolvedValue([
+      {
+        id: "membership-1",
+        role: "OWNER",
+        legacyWordpressUserId: null,
+        warehouseEmail: null,
+        includedKm: 28,
+        user: { email: "a@example.com", username: "A", address: "", mainPickupAddress: null },
+        permissions: [],
+      },
+      {
+        id: "membership-2",
+        role: "OWNER",
+        legacyWordpressUserId: null,
+        warehouseEmail: null,
+        includedKm: null,
+        user: { email: "b@example.com", username: "B", address: "", mainPickupAddress: null },
+        permissions: [],
+      },
+    ]);
+
+    const response = await GET(new Request("http://localhost/api/auth/order-creators"));
+    const json = await response.json();
+
+    expect(json.orderCreators).toEqual([
+      expect.objectContaining({ id: "membership-1", includedKm: 28 }),
+      expect.objectContaining({ id: "membership-2", includedKm: null }),
+    ]);
+    expect(mocks.findManyMock.mock.calls[0][0].select).toEqual(
+      expect.objectContaining({ includedKm: true }),
+    );
+  });
+
   it("uses the plain user address when no main pickup address is assigned", async () => {
     mocks.findManyMock.mockResolvedValue([
       {

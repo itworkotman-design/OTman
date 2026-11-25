@@ -659,6 +659,77 @@ describe("PATCH /api/auth/memberships/[membershipId]/update", () => {
     });
   });
 
+  describe("included km override", () => {
+    function asOwnerEditingUser() {
+      mocks.getAuthenticatedSessionMock.mockResolvedValue({
+        sessionId: "session-1",
+        userId: "u1",
+        email: "owner@example.com",
+        userStatus: "ACTIVE",
+        activeCompanyId: "c1",
+        expiresAt: new Date("2030-01-01T00:00:00.000Z"),
+      });
+      mocks.getActiveMembershipMock.mockResolvedValue({
+        userId: "u1",
+        companyId: "c1",
+        role: "OWNER",
+        status: "ACTIVE",
+        permissions: [],
+        appAccess: [{ module: "USER_MANAGEMENT", enabled: true, level: "ADMIN" }],
+      });
+      mocks.findUniqueMock.mockResolvedValue({
+        id: "m2",
+        role: "USER",
+        status: "ACTIVE",
+        companyId: "c1",
+        userId: "u2",
+      });
+    }
+
+    async function patchWith(extra: Record<string, unknown>) {
+      const req = new Request("http://localhost/api/auth/memberships/m2/update", {
+        method: "PATCH",
+        body: JSON.stringify({ email: "updated@example.com", ...extra }),
+      });
+      return PATCH(req, { params: Promise.resolve({ membershipId: "m2" }) });
+    }
+
+    it("saves a whole-number override", async () => {
+      asOwnerEditingUser();
+      const res = await patchWith({ includedKm: 28 });
+
+      expect(res.status).toBe(200);
+      expect(mocks.membershipUpdateMock).toHaveBeenCalledWith({
+        where: { id: "m2" },
+        data: { warehouseEmail: null, includedKm: 28 },
+      });
+    });
+
+    it("clears the override (back to the price list) on null or empty", async () => {
+      asOwnerEditingUser();
+      await patchWith({ includedKm: null });
+      expect(mocks.membershipUpdateMock).toHaveBeenLastCalledWith({
+        where: { id: "m2" },
+        data: { warehouseEmail: null, includedKm: null },
+      });
+
+      await patchWith({ includedKm: "" });
+      expect(mocks.membershipUpdateMock).toHaveBeenLastCalledWith({
+        where: { id: "m2" },
+        data: { warehouseEmail: null, includedKm: null },
+      });
+    });
+
+    it("rejects an invalid value", async () => {
+      asOwnerEditingUser();
+      const res = await patchWith({ includedKm: "abc" });
+
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toEqual({ ok: false, reason: "INVALID_INCLUDED_KM" });
+      expect(mocks.membershipUpdateMock).not.toHaveBeenCalled();
+    });
+  });
+
   it("replaces membershipPriceLists when priceListIds are provided", async () => {
     mocks.getAuthenticatedSessionMock.mockResolvedValue({
       sessionId: "session-1",

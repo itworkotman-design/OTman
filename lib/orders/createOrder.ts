@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { Order } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { resolveIncludedKm } from "@/lib/booking/pricing/distanceCharges";
 import { reserveNextManualOrderNumber } from "@/lib/orders/orderNumber";
 import { buildOrderSummaries } from "@/lib/orders/buildOrderSummaries";
 import { getBookingCatalog } from "@/lib/booking/catalog/getBookingCatalog";
@@ -149,11 +150,26 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const fields = { ...input.fields, ...resolvedAdjustments.fields };
 
   const catalog = await getBookingCatalog(input.priceListId);
+  const hasSubmittedTotal = typeof fields.priceExVat === "number";
+  // Only needed when the total is computed here (no client total): the
+  // customer store's free km — its override, else the price list's value.
+  const storeIncludedKm = hasSubmittedTotal
+    ? undefined
+    : resolveIncludedKm(
+        (
+          await prisma.membership.findUnique({
+            where: { id: fields.customerMembershipId },
+            select: { includedKm: true },
+          })
+        )?.includedKm,
+        catalog.priceListSettings,
+      );
   const pricingSource = applyOrderPricingSnapshot({
     catalogProducts: catalog.products,
     catalogSpecialOptions: catalog.specialOptions,
     priceListSettings: catalog.priceListSettings,
     pricingSnapshot: getSavedOrderPricingSnapshot(input.productCards),
+    includedKm: storeIncludedKm,
   });
 
   const summaries = buildOrderSummaries(
@@ -176,7 +192,6 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   // order generator) needs the same full computation run server-side,
   // otherwise the stored total silently under-counts everything BookingEditor
   // shows under "Order extras".
-  const hasSubmittedTotal = typeof fields.priceExVat === "number";
   const computedFullTotal = hasSubmittedTotal
     ? null
     : computeFullOrderTotal({
@@ -197,6 +212,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         subcontractorPlus: fields.subcontractorPlus,
         customDeviationPrice: fields.customDeviationPrice,
         customDeviationSubcontractorPrice: fields.customDeviationSubcontractorPrice,
+        includedKm: pricingSource.includedKm,
       });
 
   const pricingSnapshot = buildOrderPricingSnapshot({

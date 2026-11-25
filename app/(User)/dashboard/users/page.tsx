@@ -401,6 +401,7 @@ export default function UserPage() {
           initialValueDashboardSections={selectedUser?.dashboardSections}
           priceLists={priceLists}
           initialPriceListIds={selectedUser?.priceListIds ?? []}
+          initialValueIncludedKm={selectedUser?.includedKm ?? null}
           onSave={async (data) => {
             let logoPath = data.logoPath;
 
@@ -495,6 +496,7 @@ export default function UserPage() {
                   logoPath,
                   usernameDisplayColor: data.usernameDisplayColor || null,
                   priceListIds: data.priceListIds,
+                  includedKm: data.includedKm.trim() === "" ? null : data.includedKm,
                 }),
               },
             );

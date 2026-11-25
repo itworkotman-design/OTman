@@ -41,6 +41,8 @@ export type Membership = {
   user: MembershipUser;
   priceListIds: string[];
   warehouseEmail: string | null;
+  // Free km override; null = the price list's value (resolveIncludedKm).
+  includedKm: number | null;
   permissions: { permission: AppPermission }[];
   appAccess: AppModuleAccess[];
   dashboardSections: DashboardSectionAccess[];
@@ -63,6 +65,9 @@ export type UserOption = {
   name: string;
   email: string;
   address?: string;
+  // Order creators only: free km override; null = the price list's value
+  // (resolveIncludedKm).
+  includedKm?: number | null;
   mainPickupAddress?: {
     id: string;
     name: string;

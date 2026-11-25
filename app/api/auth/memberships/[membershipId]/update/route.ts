@@ -5,6 +5,7 @@ import { getAuthenticatedSession } from "@/lib/auth/session";
 import { getActiveMembership } from "@/lib/auth/membership";
 import { isUserManagementAdmin } from "@/lib/users/access";
 import { prisma } from "@/lib/db";
+import { normalizeIncludedKm } from "@/lib/booking/pricing/distanceCharges";
 import {
   deleteAttachmentFromS3,
   isS3StoragePath,
@@ -84,6 +85,21 @@ export async function PATCH(
   if (!email) {
     return NextResponse.json(
       { ok: false, reason: "EMAIL_REQUIRED" },
+      { status: 400 }
+    );
+  }
+
+  // Free km override for this user's orders (see resolveIncludedKm). Left
+  // out = unchanged; null/"" = clear, so the price list's value applies.
+  const includedKmProvided = body?.includedKm !== undefined;
+  const includedKmCleared =
+    body?.includedKm === null ||
+    (typeof body?.includedKm === "string" && body.includedKm.trim() === "");
+  const includedKm = includedKmCleared ? null : normalizeIncludedKm(body?.includedKm);
+
+  if (includedKmProvided && !includedKmCleared && includedKm === null) {
+    return NextResponse.json(
+      { ok: false, reason: "INVALID_INCLUDED_KM" },
       { status: 400 }
     );
   }
@@ -186,6 +202,7 @@ export async function PATCH(
       where: { id: targetMembership.id },
       data: {
         warehouseEmail,
+        ...(includedKmProvided ? { includedKm } : {}),
       },
     });
 

@@ -38,6 +38,8 @@ export function computeFullOrderTotal(params: {
   subcontractorPlus: string | null;
   customDeviationPrice?: number | null;
   customDeviationSubcontractorPrice?: number | null;
+  // Free km before the km lines (see resolveIncludedKm). Default 20.
+  includedKm?: number;
 }): { totalExVat: number; subcontractorTotal: number } {
   // No legacy WordPress import context applies to scheduler orders, so
   // native (non-legacy) distance pricing always applies — matching what
@@ -69,6 +71,7 @@ export function computeFullOrderTotal(params: {
     feeExtraWork: params.feeExtraWork,
     extraPickups: params.extraPickups,
     shouldUseNativeDistancePricing,
+    includedKm: params.includedKm,
     customDeviationPrice: params.customDeviationPrice,
     customDeviationSubcontractorPrice: params.customDeviationSubcontractorPrice,
   });

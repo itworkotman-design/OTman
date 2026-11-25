@@ -1,4 +1,8 @@
 import { DEVIATION_FEE_OPTIONS } from "@/lib/booking/pricing/deviationFees";
+import {
+  DEFAULT_INCLUDED_KM,
+  normalizeIncludedKm,
+} from "@/lib/booking/pricing/distanceCharges";
 import { WEIGHT_CLASSES, type WeightClass } from "@/lib/products/weightClass";
 
 const SETTINGS_PREFIX = "__PRICE_LIST_SETTINGS__:";
@@ -16,6 +20,10 @@ export type PriceListSettings = {
   xtraPallet: PriceListChargeSetting;
   kmFrom21: PriceListChargeSetting;
   kmOver100: PriceListChargeSetting;
+  // Free km before kmFrom21 applies — the default for every user on this
+  // list without their own Membership.includedKm (see resolveIncludedKm).
+  // A list stored before this existed reads as DEFAULT_INCLUDED_KM (20).
+  includedKm: number;
   extraWork: PriceListChargeSetting;
   addToOrder: PriceListChargeSetting;
   // Per chargeable floor above the included level, when there's no lift.
@@ -85,6 +93,7 @@ export function createDefaultPriceListSettings(): PriceListSettings {
       "KM_OVER_100",
       "Per km when distance is over 100 km",
     ),
+    includedKm: DEFAULT_INCLUDED_KM,
     extraWork: createDefaultChargeSetting(
       "XTRAARBEID",
       "Extra work fee per started 20 min",
@@ -247,6 +256,7 @@ export function normalizePriceListSettings(
       },
       defaults.kmOver100,
     ),
+    includedKm: normalizeIncludedKm(input?.includedKm) ?? defaults.includedKm,
     extraWork: normalizeChargeSetting(input?.extraWork, defaults.extraWork),
     addToOrder: normalizeChargeSetting(input?.addToOrder, defaults.addToOrder),
     floorSurcharge: normalizeChargeSetting(
