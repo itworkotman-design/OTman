@@ -23,6 +23,9 @@ export type ArchiveCoworker = {
   // the access their role already implies (Admin -> can edit, Viewer -> can
   // only view). The server derives it; the panel only previews it.
   archiveLevel: "ADMIN" | "VIEWER";
+  // Their profile picture as a displayable URL (see /api/archive/coworkers),
+  // null/absent when none is set — the avatar then falls back to initials.
+  avatarUrl?: string | null;
 };
 
 export type ArchiveRoleOption = {
@@ -53,6 +56,9 @@ type FolderSharingPanelProps = {
   entityKind?: "folder" | "item";
   ownerUserId: string | null;
   currentUserId?: string;
+  // The viewer's own profile picture, for their "You" row (they aren't in
+  // `coworkers`).
+  currentUserAvatarUrl?: string | null;
   permissionRules: ArchivePermissionRule[];
   defaultAccess?: FolderDefaultAccessRow[];
   coworkers: ArchiveCoworker[];
@@ -111,9 +117,37 @@ function Chip({ children, tone = "neutral", title }: { children: ReactNode; tone
   );
 }
 
-function Avatar({ label, isGroup = false }: { label: string; isGroup?: boolean }) {
+// Profile picture when the person has one (the same image User Management
+// and the sidebar show), otherwise initials. object-contain on white, like
+// the sidebar, since many of these are logos rather than photos.
+function Avatar({
+  label,
+  isGroup = false,
+  imageUrl = null,
+  size = "md",
+}: {
+  label: string;
+  isGroup?: boolean;
+  imageUrl?: string | null;
+  size?: "sm" | "md";
+}) {
+  const [failed, setFailed] = useState(false);
+  const sizeClass = size === "sm" ? "h-7 w-7" : "h-9 w-9";
+
+  if (imageUrl && !isGroup && !failed) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- signed/redirecting logo URL, same as Sidebar.tsx
+      <img
+        src={imageUrl}
+        alt=""
+        onError={() => setFailed(true)}
+        className={`${sizeClass} shrink-0 rounded-full border border-lineSecondary bg-white object-contain p-0.5`}
+      />
+    );
+  }
+
   return (
-    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-logoblue/10 text-xs font-semibold text-logoblue">
+    <span className={`grid ${sizeClass} shrink-0 place-items-center rounded-full bg-logoblue/10 text-xs font-semibold text-logoblue`}>
       {isGroup ? <GroupIcon className="h-4 w-4" /> : initialsFor(label)}
     </span>
   );
@@ -218,7 +252,7 @@ function RowMenu({ entries, label }: { entries: MenuEntry[]; label: string }) {
   );
 }
 
-type PickerOption = { id: string; label: string; sublabel?: string };
+type PickerOption = { id: string; label: string; sublabel?: string; imageUrl?: string | null; isGroup?: boolean };
 
 // Search input with a filtered dropdown of matches — the mockup's "Search
 // coworkers by name or email" field.
@@ -307,6 +341,7 @@ function SearchPicker({
                   setOpen(false);
                 }}
               >
+                <Avatar label={option.label} imageUrl={option.imageUrl} isGroup={option.isGroup} size="sm" />
                 <span className="min-w-0 truncate text-sm font-medium text-textcolor">{option.label}</span>
                 {option.sublabel && <span className="ml-auto shrink-0 text-xs text-textColorThird">{option.sublabel}</span>}
               </button>
@@ -360,6 +395,7 @@ export function FolderSharingPanel({
   entityKind = "folder",
   ownerUserId,
   currentUserId,
+  currentUserAvatarUrl = null,
   permissionRules,
   defaultAccess,
   coworkers,
@@ -454,6 +490,10 @@ export function FolderSharingPanel({
       (isOwner || c.archiveLevel !== "ADMIN"),
   );
   const shareableRoles = roles.filter((r) => !subjectMap.has(`role:${r.id}`));
+
+  function avatarFor(userId: string) {
+    return userId === currentUserId ? currentUserAvatarUrl : (coworkerById.get(userId)?.avatarUrl ?? null);
+  }
 
   function labelForUser(userId: string) {
     if (userId === currentUserId) return tr(locale, "You", "Deg");
@@ -573,7 +613,7 @@ export function FolderSharingPanel({
             {shareTargetType === "role" ? (
               <SearchPicker
                 key="role"
-                options={shareableRoles.map((r) => ({ id: r.id, label: r.name }))}
+                options={shareableRoles.map((r) => ({ id: r.id, label: r.name, isGroup: true }))}
                 selectedId={shareRoleId}
                 onSelect={setShareRoleId}
                 placeholder={tr(locale, "Search groups", "Søk etter grupper")}
@@ -586,6 +626,7 @@ export function FolderSharingPanel({
                 options={shareableCoworkers.map((c) => ({
                   id: c.userId,
                   label: c.username || c.email,
+                  imageUrl: c.avatarUrl ?? null,
                   sublabel: c.username ? c.email : undefined,
                 }))}
                 selectedId={shareUserId}
@@ -627,7 +668,7 @@ export function FolderSharingPanel({
           <AccessTableHeader locale={locale} />
           {ownerUserId && (
             <AccessRow
-              avatar={<Avatar label={labelForUser(ownerUserId)} />}
+              avatar={<Avatar label={labelForUser(ownerUserId)} imageUrl={avatarFor(ownerUserId)} />}
               name={labelForUser(ownerUserId)}
               access={
                 <Chip tone="blue" title={isItem ? tr(locale, "Created this item and always has full access.", "Opprettet dette elementet og har alltid full tilgang.") : tr(locale, "Created this folder and always has full access.", "Opprettet denne mappen og har alltid full tilgang.")}>
@@ -644,7 +685,7 @@ export function FolderSharingPanel({
           {userSubjects.map((subject) => (
             <AccessRow
               key={`user:${subject.subjectId}`}
-              avatar={<Avatar label={labelForUser(subject.subjectId)} />}
+              avatar={<Avatar label={labelForUser(subject.subjectId)} imageUrl={avatarFor(subject.subjectId)} />}
               name={labelForUser(subject.subjectId)}
               access={renderAccess(subject)}
               menu={renderMenu(subject)}
@@ -689,7 +730,7 @@ export function FolderSharingPanel({
             {defaultAccessRows.map((row) => (
               <AccessRow
                 key={row.userId}
-                avatar={<Avatar label={labelForUser(row.userId)} />}
+                avatar={<Avatar label={labelForUser(row.userId)} imageUrl={avatarFor(row.userId)} />}
                 name={labelForUser(row.userId)}
                 access={<Chip>{row.source === "admin-role" ? tr(locale, "Default access", "Standardtilgang") : tr(locale, "Default view access", "Standard lesetilgang")}</Chip>}
                 menu={!isOwner ? protectedMark : renderRemoveAdminMenu(row.userId)}
@@ -698,7 +739,7 @@ export function FolderSharingPanel({
             {adminTableSubjects.map((subject) => (
               <AccessRow
                 key={subject.subjectId}
-                avatar={<Avatar label={labelForUser(subject.subjectId)} />}
+                avatar={<Avatar label={labelForUser(subject.subjectId)} imageUrl={avatarFor(subject.subjectId)} />}
                 name={labelForUser(subject.subjectId)}
                 access={subject.effect === "deny" ? renderAccess(subject) : <Chip>{tr(locale, "On fixed list", "På låst liste")}</Chip>}
                 menu={!isOwner ? protectedMark : subject.effect === "deny" ? renderMenu(subject) : renderRemoveAdminMenu(subject.subjectId)}

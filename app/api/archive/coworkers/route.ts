@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getModuleAccess } from "@/lib/users/access";
 import { requireArchiveMembership } from "@/lib/docArchive/route";
+import { getUserLogoDisplayPath } from "@/lib/users/profileAppearance";
 
 export async function GET(req: Request) {
   const result = await requireArchiveMembership(req, { requireAdmin: true });
@@ -17,7 +18,7 @@ export async function GET(req: Request) {
     select: {
       role: true,
       appAccess: { select: { module: true, enabled: true, level: true } },
-      user: { select: { id: true, email: true, username: true } },
+      user: { select: { id: true, email: true, username: true, logoPath: true } },
     },
   });
 
@@ -34,6 +35,9 @@ export async function GET(req: Request) {
       // grantDefaultRoleAccessOnRootFolder in lib/docArchive/context.ts for
       // the same Admin=edit/Viewer=view rule applied to the default cascade).
       archiveLevel: getModuleAccess(m, "ARCHIVE").level,
+      // Their profile picture (the same one User Management/the sidebar
+      // show), as a displayable URL — null when none is set.
+      avatarUrl: getUserLogoDisplayPath(m.user.logoPath),
     }));
 
   return NextResponse.json({ ok: true, coworkers });

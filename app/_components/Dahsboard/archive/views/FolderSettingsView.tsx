@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
+import { getUserLogoDisplayPath } from "@/lib/users/profileAppearance";
 import { EntitySettingsPanel } from "@/app/_components/Dahsboard/archive/EntitySettingsPanel";
 import { ReminderSettingsPanel } from "@/app/_components/Dahsboard/archive/ReminderSettingsPanel";
 import { SettingsTabIcon } from "@/app/_components/Dahsboard/archive/SettingsTabIcon";
@@ -251,6 +252,7 @@ export function FolderSettingsView({ folderId, codePath }: { folderId: string; c
       locale={locale}
       ownerUserId={folder?.ownerUserId ?? null}
       currentUserId={currentUser?.id}
+      currentUserAvatarUrl={getUserLogoDisplayPath(currentUser?.logoPath)}
       permissionRules={permissionRules}
       defaultAccess={defaultAccess}
       coworkers={coworkers}
