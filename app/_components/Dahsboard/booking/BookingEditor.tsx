@@ -67,6 +67,7 @@ import { shouldPromptForPartner } from "@/lib/orders/partnerRequirement";
 import { isExpressDelivery } from "@/lib/booking/expressDelivery";
 import { getDeliveryDateWarning } from "@/lib/booking/deliveryDateWarning";
 import MissingPartnerDialog from "@/app/_components/Dahsboard/booking/MissingPartnerDialog";
+import { isWebsitePriceList } from "@/lib/products/websitePriceLists";
 
 export type OrderFormPayload = {
   productCards: SavedProductCard[];
@@ -632,8 +633,19 @@ export default function BookingEditor({
           return;
         }
 
-        const nextOptions: PriceListOption[] = Array.isArray(data.priceLists)
-          ? data.priceLists
+        // Admins get every company price list; hide the website ones (only
+        // the website user, whose own "mine" lists include them, books on
+        // those — homepage orders go through the site's own booking flow).
+        const isAdminView = role === "OWNER" || role === "ADMIN";
+        const rawPriceLists: Partial<PriceListOption>[] = Array.isArray(data.priceLists)
+          ? isAdminView
+            ? data.priceLists.filter(
+                (item: Partial<PriceListOption>) => !isWebsitePriceList(item.name),
+              )
+            : data.priceLists
+          : [];
+        const nextOptions: PriceListOption[] = rawPriceLists.length > 0
+          ? rawPriceLists
               .map((item: Partial<PriceListOption>) =>
                 typeof item.id === "string" && typeof item.name === "string" && typeof item.code === "string"
                   ? {

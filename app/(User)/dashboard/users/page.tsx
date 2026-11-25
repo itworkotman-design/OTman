@@ -12,6 +12,7 @@ import { ALL_MODULES, MODULE_LABELS } from "@/lib/users/appAccessDefaults";
 import { getModuleAccess } from "@/lib/users/access";
 import { canManageTarget } from "@/lib/users/userModal";
 import { getUserLogoDisplayPath } from "@/lib/users/profileAppearance";
+import { pickerPriceLists } from "@/lib/products/websitePriceLists";
 import {
   normalizedIncludes,
   normalizeSearchText,
@@ -399,7 +400,10 @@ export default function UserPage() {
           }
           initialValueAppAccess={selectedUser?.appAccess}
           initialValueDashboardSections={selectedUser?.dashboardSections}
-          priceLists={priceLists}
+          priceLists={pickerPriceLists(
+            priceLists,
+            selectedUser?.priceListIds ?? [],
+          )}
           initialPriceListIds={selectedUser?.priceListIds ?? []}
           initialValueIncludedKm={selectedUser?.includedKm ?? null}
           onSave={async (data) => {

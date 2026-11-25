@@ -7,6 +7,20 @@ export function isWebsitePriceList(name: string | null | undefined): boolean {
   return (name ?? "").toLowerCase().includes("website");
 }
 
+// Price lists to offer in a picker (create-order price list select, user
+// settings): website lists are reserved for the website user that homepage
+// orders book through, so they're hidden unless already assigned — i.e. they
+// only show up when editing that website user.
+export function pickerPriceLists<T extends { id: string; name: string }>(
+  priceLists: T[],
+  assignedIds: readonly string[],
+): T[] {
+  const assigned = new Set(assignedIds);
+  return priceLists.filter(
+    (list) => !isWebsitePriceList(list.name) || assigned.has(list.id),
+  );
+}
+
 export function splitWebsitePriceLists<T extends { name: string }>(priceLists: T[]) {
   return {
     regular: priceLists.filter((list) => !isWebsitePriceList(list.name)),
