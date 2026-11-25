@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/db";
 import { createOrderStatusChangedEvent } from "@/lib/orders/orderEvents";
 import { sendLifecycleEmailsForOrders } from "@/lib/orders/sendCustomerLifecycleEmail";
+import { cancelledOrderPartnerData } from "@/lib/orders/cancelledOrderPartner";
+import { isManualPaymentMode } from "@/lib/orders/paymentMode";
 
 const REMINDER_DELAY_HOURS = 24;
 const CANCELLATION_DELAY_DAYS = 3;
@@ -35,6 +37,7 @@ const ORDER_EMAIL_SELECT = {
   companyId: true,
   status: true,
   displayId: true,
+  orderNumber: true,
   customerName: true,
   customerLabel: true,
   statusNotes: true,
@@ -51,6 +54,9 @@ const ORDER_EMAIL_SELECT = {
 //   2. 3 days after that reminder went out, if the order is still unpaid,
 //      cancel it.
 export async function runPaymentTimeoutSweep(params?: { limit?: number }): Promise<PaymentTimeoutSummary> {
+  // Manual payments (fakturas, lib/invoices/) send no Stripe link to time out.
+  if (isManualPaymentMode()) return { remindersSent: 0, remindersFailed: 0, cancelled: 0, cancelFailed: 0 };
+
   const [reminderResult, cancellationResult] = await Promise.all([
     sendDueReminders(params?.limit),
     cancelOverdueOrders(params?.limit),
@@ -105,7 +111,14 @@ async function cancelOverdueOrders(limit?: number): Promise<{ cancelled: number;
       isWebsiteOrder: true,
       paymentReminderSentAt: { lte: cutoff },
     },
-    select: { id: true, companyId: true, status: true },
+    select: {
+      id: true,
+      companyId: true,
+      displayId: true,
+      status: true,
+      subcontractorMembershipId: true,
+      subcontractor: true,
+    },
     orderBy: { paymentReminderSentAt: "asc" },
     take: limit,
   });
@@ -115,9 +128,20 @@ async function cancelOverdueOrders(limit?: number): Promise<{ cancelled: number;
 
   for (const order of candidates) {
     try {
+      const cancelledPartner = await cancelledOrderPartnerData(prisma, {
+        companyId: order.companyId,
+        displayId: order.displayId,
+        previousStatus: order.status,
+        nextStatus: "cancelled",
+        partner: {
+          subcontractorMembershipId: order.subcontractorMembershipId,
+          subcontractor: order.subcontractor,
+        },
+      });
+
       await prisma.order.update({
         where: { id: order.id },
-        data: { status: "cancelled" },
+        data: { status: "cancelled", ...cancelledPartner },
       });
 
       await createOrderStatusChangedEvent(prisma, {

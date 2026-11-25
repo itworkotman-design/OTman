@@ -43,6 +43,7 @@ export async function GET(req: Request) {
       status: true,
       createdAt: true,
       warehouseEmail: true,
+      includedKm: true,
       membershipPriceLists: {
         select: {
           priceListId: true,
@@ -77,6 +78,10 @@ export async function GET(req: Request) {
           logoPath: true,
           usernameDisplayColor: true,
           status: true,
+          mainPickupAddressId: true,
+          mainPickupAddress: {
+            select: { id: true, name: true, isActive: true },
+          },
         },
       },
     },

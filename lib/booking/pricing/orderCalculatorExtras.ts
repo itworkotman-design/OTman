@@ -1,4 +1,8 @@
-import { getStartedChargeableKilometers } from "@/lib/booking/pricing/distanceCharges";
+import {
+  DEFAULT_INCLUDED_KM,
+  getFullChargeableKilometers,
+  getStartedChargeableKilometers,
+} from "@/lib/booking/pricing/distanceCharges";
 import { calculateExtraWorkFee } from "@/lib/booking/pricing/hardcodedFees";
 import {
   CUSTOM_DEVIATION_CODE,
@@ -56,6 +60,12 @@ export function buildCalculatorBreakdownsWithOrderExtras(params: {
   feeExtraWork: boolean;
   extraPickups: ExtraPickupInput[];
   shouldUseNativeDistancePricing: boolean;
+  // false for orders created before FULL_DISTANCE_KM_PRICING_FROM (see
+  // usesFullDistanceKmPricing); new orders pay for the full distance over 20 km.
+  useFullDistanceKmPricing?: boolean;
+  // Free km before the km lines apply (store/price-list setting, frozen on
+  // the order's pricing snapshot). Default: DEFAULT_INCLUDED_KM (20).
+  includedKm?: number;
   nulledOrderExtraKeysForCustomer?: string[];
   nulledOrderExtraKeysForSubcontractor?: string[];
   customDeviationPrice?: number | null;
@@ -73,6 +83,8 @@ export function buildCalculatorBreakdownsWithOrderExtras(params: {
     feeExtraWork,
     extraPickups,
     shouldUseNativeDistancePricing,
+    useFullDistanceKmPricing = true,
+    includedKm = DEFAULT_INCLUDED_KM,
     nulledOrderExtraKeysForCustomer = [],
     nulledOrderExtraKeysForSubcontractor = [],
     customDeviationPrice,
@@ -84,9 +96,11 @@ export function buildCalculatorBreakdownsWithOrderExtras(params: {
   const totalDistanceKm = shouldUseNativeDistancePricing
     ? parseDistanceKm(drivingDistance)
     : 0;
-  const chargeableDistanceKm = getStartedChargeableKilometers(totalDistanceKm);
+  const chargeableDistanceKm = useFullDistanceKmPricing
+    ? getFullChargeableKilometers(totalDistanceKm, includedKm)
+    : getStartedChargeableKilometers(totalDistanceKm, includedKm);
   const kmFrom21Qty =
-    totalDistanceKm > 20 && totalDistanceKm <= 100
+    totalDistanceKm > includedKm && totalDistanceKm <= 100
       ? chargeableDistanceKm
       : 0;
   const kmOver100Qty = totalDistanceKm > 100 ? chargeableDistanceKm : 0;

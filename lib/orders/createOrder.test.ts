@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   countOrdersInDeliverySlotMock: vi.fn(),
   orderCreateMock: vi.fn(),
   orderItemCreateManyMock: vi.fn(),
+  membershipFindUniqueMock: vi.fn(),
 }));
 
 vi.mock("@/lib/booking/catalog/getBookingCatalog", () => ({
@@ -74,6 +75,7 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     order: { create: mocks.orderCreateMock },
     orderItem: { createMany: mocks.orderItemCreateManyMock },
+    membership: { findUnique: mocks.membershipFindUniqueMock },
   },
 }));
 
@@ -184,6 +186,57 @@ describe("createOrder pricing fallback", () => {
     expect(createCallData.priceSubcontractor).toBe(1489);
   });
 
+  it("prices a generated order with the customer store's included km override", async () => {
+    mocks.buildOrderItemsFromCardsMock.mockReturnValue([]);
+    mocks.computeFullOrderTotalMock.mockReturnValue({ totalExVat: 0, subcontractorTotal: 0 });
+    mocks.membershipFindUniqueMock.mockResolvedValue({ includedKm: 28 });
+
+    await createOrder({
+      companyId: "company-1",
+      membershipId: "membership-1",
+      orderNumber: null,
+      productCards: [],
+      priceListId: "price-list-1",
+      actor: { name: "Staff", email: "staff@example.com", source: "SYSTEM" },
+      companyOrderEmailsEnabled: false,
+      fields: baseFields(),
+    });
+
+    expect(mocks.membershipFindUniqueMock).toHaveBeenCalledWith({
+      where: { id: "membership-1" },
+      select: { includedKm: true },
+    });
+    expect(mocks.computeFullOrderTotalMock).toHaveBeenCalledWith(
+      expect.objectContaining({ includedKm: 28 }),
+    );
+  });
+
+  it("falls back to the price list's included km when the store has no override", async () => {
+    mocks.buildOrderItemsFromCardsMock.mockReturnValue([]);
+    mocks.computeFullOrderTotalMock.mockReturnValue({ totalExVat: 0, subcontractorTotal: 0 });
+    mocks.membershipFindUniqueMock.mockResolvedValue({ includedKm: null });
+    mocks.getBookingCatalogMock.mockResolvedValue({
+      products: [],
+      specialOptions: [],
+      priceListSettings: { includedKm: 25 },
+    });
+
+    await createOrder({
+      companyId: "company-1",
+      membershipId: "membership-1",
+      orderNumber: null,
+      productCards: [],
+      priceListId: "price-list-1",
+      actor: { name: "Staff", email: "staff@example.com", source: "SYSTEM" },
+      companyOrderEmailsEnabled: false,
+      fields: baseFields(),
+    });
+
+    expect(mocks.computeFullOrderTotalMock).toHaveBeenCalledWith(
+      expect.objectContaining({ includedKm: 25 }),
+    );
+  });
+
   it("still allows an explicit fallback total to take priority (manual order behavior unchanged)", async () => {
     mocks.buildOrderItemsFromCardsMock.mockReturnValue([
       { cardId: 0, itemType: "EXTRA_OPTION", quantity: 1, customerPriceCents: 66900, subcontractorPriceCents: 45000 },
@@ -203,5 +256,62 @@ describe("createOrder pricing fallback", () => {
     expect(order.priceExVat).toBe(300);
     expect(order.priceSubcontractor).toBe(900);
     expect(mocks.computeFullOrderTotalMock).not.toHaveBeenCalled();
+  });
+
+  it("persists the custom pickup address reference and snapshot fields as given", async () => {
+    await createOrder({
+      companyId: "company-1",
+      membershipId: "membership-1",
+      orderNumber: null,
+      productCards: [],
+      priceListId: "price-list-1",
+      actor: { name: "Staff", email: "staff@example.com", source: "USER" },
+      companyOrderEmailsEnabled: false,
+      fields: {
+        ...baseFields(),
+        pickupAddress: "Storo Storsenter 1, 0587 Oslo",
+        customPickupAddressId: "cpa-1",
+        customPickupAddressName: "Power Storo",
+        customPickupAddressPhone: "22334455",
+        pickupLatitude: 59.945,
+        pickupLongitude: 10.7669,
+        priceExVat: 300,
+        priceSubcontractor: 900,
+      },
+    });
+
+    const createCallData = mocks.orderCreateMock.mock.calls[0][0].data;
+    expect(createCallData.pickupAddress).toBe("Storo Storsenter 1, 0587 Oslo");
+    expect(createCallData.customPickupAddressId).toBe("cpa-1");
+    expect(createCallData.customPickupAddressName).toBe("Power Storo");
+    expect(createCallData.customPickupAddressPhone).toBe("22334455");
+    expect(createCallData.pickupLatitude).toBe(59.945);
+    expect(createCallData.pickupLongitude).toBe(10.7669);
+  });
+
+  it("leaves the custom pickup address reference and coordinates null for a normal address", async () => {
+    await createOrder({
+      companyId: "company-1",
+      membershipId: "membership-1",
+      orderNumber: null,
+      productCards: [],
+      priceListId: "price-list-1",
+      actor: { name: "Staff", email: "staff@example.com", source: "USER" },
+      companyOrderEmailsEnabled: false,
+      fields: {
+        ...baseFields(),
+        pickupAddress: "Some normal searched address",
+        priceExVat: 300,
+        priceSubcontractor: 900,
+      },
+    });
+
+    const createCallData = mocks.orderCreateMock.mock.calls[0][0].data;
+    expect(createCallData.pickupAddress).toBe("Some normal searched address");
+    expect(createCallData.customPickupAddressId).toBeNull();
+    expect(createCallData.customPickupAddressName).toBeNull();
+    expect(createCallData.customPickupAddressPhone).toBeNull();
+    expect(createCallData.pickupLatitude).toBeNull();
+    expect(createCallData.pickupLongitude).toBeNull();
   });
 });

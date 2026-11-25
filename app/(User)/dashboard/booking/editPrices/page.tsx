@@ -23,6 +23,21 @@ import {
   type PriceListSettings,
 } from "@/lib/products/priceListSettings";
 import { DEVIATION_FEE_OPTIONS } from "@/lib/booking/pricing/deviationFees";
+import { normalizeIncludedKm } from "@/lib/booking/pricing/distanceCharges";
+import { hasEnglishDescriptionColumn } from "@/lib/products/englishDescription";
+import WebsitePriceListMenu from "@/app/_components/Dahsboard/booking/WebsitePriceListMenu";
+import WeightClassPricingSettings from "@/app/_components/Dahsboard/booking/WeightClassPricingSettings";
+import {
+  normalizeWeightClass,
+  WEIGHT_CLASSES,
+  WEIGHT_CLASS_LABELS,
+  type WeightClass,
+} from "@/lib/products/weightClass";
+import type { DeliveryOnlyProduct } from "@/lib/products/deliveryOnlyProducts";
+import {
+  isWebsitePriceList,
+  splitWebsitePriceLists,
+} from "@/lib/products/websitePriceLists";
 
 type PriceListSummary = {
   id: string;
@@ -49,9 +64,11 @@ type PriceListItem = {
   autoDeliveryPrice?: ProductAutoDeliveryPrice;
   deliveryTypes?: ProductDeliveryType[];
   customSections?: ProductCustomSection[];
+  weightClass?: WeightClass | null;
   optionCode: string;
   optionLabel?: string | null;
   description: string | null;
+  descriptionEn?: string | null;
   category?: string | null;
   sortOrder: number;
   customerPrice: string;
@@ -92,6 +109,7 @@ type PriceListData = {
   isActive: boolean;
   items: PriceListItem[];
   specialOptions: PriceListItem[];
+  deliveryOnlyProducts?: DeliveryOnlyProduct[];
 };
 
 type ProductSettingsDraft = {
@@ -108,6 +126,8 @@ type ProductSettingsDraft = {
   autoDeliveryPrice: ProductAutoDeliveryPrice;
   deliveryTypes: ProductDeliveryType[];
   customSections: ProductCustomSection[];
+  // Website weight class (return + no-lift floor price); null = unset (light).
+  weightClass: WeightClass | null;
 };
 
 function createDraftId(prefix: string) {
@@ -133,6 +153,7 @@ function buildProductSettingsDefaults(
         autoDeliveryPrice: createDefaultProductAutoDeliveryPrice(),
         deliveryTypes: createDefaultProductDeliveryTypes(),
         customSections: [],
+        weightClass: null,
       };
     case "LABOR":
       return {
@@ -149,6 +170,7 @@ function buildProductSettingsDefaults(
         autoDeliveryPrice: createDefaultProductAutoDeliveryPrice(),
         deliveryTypes: createDefaultProductDeliveryTypes(),
         customSections: [],
+        weightClass: null,
       };
     case "PHYSICAL":
     default:
@@ -166,6 +188,7 @@ function buildProductSettingsDefaults(
         autoDeliveryPrice: createDefaultProductAutoDeliveryPrice(),
         deliveryTypes: createDefaultProductDeliveryTypes(),
         customSections: [],
+        weightClass: null,
       };
   }
 }
@@ -215,14 +238,14 @@ function getDeliveryTypeXtraPlaceholder(key: ProductDeliveryType["key"]) {
   }
 }
 
+type ProductSettingFieldKey =
+  | "allowDeliveryTypes"
+  | "allowQuantity"
+  | "allowHoursInput"
+  | "autoXtraPerPallet";
+
 const PRODUCT_SETTING_FIELDS: Array<{
-  key: keyof Pick<
-    ProductSettingsDraft,
-    | "allowDeliveryTypes"
-    | "allowQuantity"
-    | "allowHoursInput"
-    | "autoXtraPerPallet"
-  >;
+  key: ProductSettingFieldKey;
   label: string;
 }> = [
   { key: "allowDeliveryTypes", label: "Delivery type selection" },
@@ -230,6 +253,25 @@ const PRODUCT_SETTING_FIELDS: Array<{
   { key: "allowHoursInput", label: "Hours input" },
   { key: "autoXtraPerPallet", label: "Automatic pallet XTRA" },
 ];
+
+// productType restricts which of these settings are relevant:
+// PHYSICAL has neither hours (that's LABOR-only) nor pallet auto-xtra (that's PALLET-only);
+// PALLET has no hours input; LABOR has no quantity or pallet auto-xtra.
+const HIDDEN_PRODUCT_SETTING_FIELDS_BY_TYPE: Record<
+  ProductSettingsDraft["productType"],
+  ProductSettingFieldKey[]
+> = {
+  PHYSICAL: ["allowHoursInput", "autoXtraPerPallet"],
+  PALLET: ["allowHoursInput"],
+  LABOR: ["allowQuantity", "autoXtraPerPallet"],
+};
+
+function getVisibleProductSettingFields(
+  productType: ProductSettingsDraft["productType"],
+) {
+  const hidden = HIDDEN_PRODUCT_SETTING_FIELDS_BY_TYPE[productType];
+  return PRODUCT_SETTING_FIELDS.filter(({ key }) => !hidden.includes(key));
+}
 
 const GLOBAL_FEATURE_FIELDS: Array<{
   key: keyof Pick<
@@ -356,13 +398,30 @@ export default function EditPricesPage() {
   );
   const [priceLists, setPriceLists] = useState<PriceListSummary[]>([]);
   const [priceList, setPriceList] = useState<PriceListData | null>(null);
+  const showEnglishDescription = hasEnglishDescriptionColumn(priceList?.name);
   const [creatingPriceList, setCreatingPriceList] = useState(false);
   const [editingPriceListName, setEditingPriceListName] = useState("");
   const [editingPriceListSettings, setEditingPriceListSettings] = useState(false);
   const [priceListSettingsDraft, setPriceListSettingsDraft] =
     useState<PriceListSettings>(createDefaultPriceListSettings());
+  // Text of the "Included km" input, so it can be empty while typing; the
+  // draft only takes a valid whole number (see normalizeIncludedKm).
+  const [includedKmText, setIncludedKmText] = useState(
+    String(createDefaultPriceListSettings().includedKm),
+  );
   const [savingPriceListSettings, setSavingPriceListSettings] = useState(false);
   const [rows, setRows] = useState<EditableRow[]>([]);
+  // Delivery-only products (no options, so no rows above) — see
+  // lib/products/deliveryOnlyProducts.ts.
+  const [deliveryOnlyProducts, setDeliveryOnlyProducts] = useState<
+    DeliveryOnlyProduct[]
+  >([]);
+  const [deliveryOnlyNameDrafts, setDeliveryOnlyNameDrafts] = useState<
+    Record<string, string>
+  >({});
+  const [deliveryOnlyStatus, setDeliveryOnlyStatus] = useState<
+    Record<string, { saving?: boolean; saved?: boolean; error?: string | null }>
+  >({});
   const [originalRows, setOriginalRows] = useState<
     Record<string, PriceListItem>
   >({});
@@ -441,6 +500,7 @@ export default function EditPricesPage() {
         setPriceList(null);
         setPriceListSettingsDraft(createDefaultPriceListSettings());
         setRows([]);
+        setDeliveryOnlyProducts([]);
         setOriginalRows({});
         return;
       }
@@ -461,11 +521,15 @@ export default function EditPricesPage() {
           setPriceList(null);
           setPriceListSettingsDraft(createDefaultPriceListSettings());
           setRows([]);
+          setDeliveryOnlyProducts([]);
           setOriginalRows({});
           return;
         }
 
         setPriceList(data.priceList);
+        setDeliveryOnlyProducts(data.priceList.deliveryOnlyProducts ?? []);
+        setDeliveryOnlyNameDrafts({});
+        setDeliveryOnlyStatus({});
         setPriceListSettingsDraft(
           normalizePriceListSettings(data.priceList.settings),
         );
@@ -491,6 +555,7 @@ export default function EditPricesPage() {
         setPriceList(null);
         setPriceListSettingsDraft(createDefaultPriceListSettings());
         setRows([]);
+        setDeliveryOnlyProducts([]);
         setOriginalRows({});
       } finally {
         setLoading(false);
@@ -531,32 +596,100 @@ export default function EditPricesPage() {
   }
 
   function openProductSettings(productId: string) {
-    const row = rows.find((item) => item.productId === productId);
+    const row =
+      rows.find((item) => item.productId === productId) ??
+      deliveryOnlyProducts.find((item) => item.productId === productId);
     if (!row) return;
 
     setEditingProductId(productId);
+    const productType = row.productType ?? "PHYSICAL";
+    const hiddenFields = HIDDEN_PRODUCT_SETTING_FIELDS_BY_TYPE[productType];
     setProductSettingsDraft({
-      ...buildProductSettingsDefaults(row.productType ?? "PHYSICAL"),
-      productType: row.productType ?? "PHYSICAL",
+      ...buildProductSettingsDefaults(productType),
+      productType,
       allowDeliveryTypes: row.allowDeliveryTypes ?? true,
-      allowQuantity: row.allowQuantity ?? true,
+      allowQuantity: hiddenFields.includes("allowQuantity")
+        ? false
+        : (row.allowQuantity ?? true),
       allowInstallOptions: row.allowInstallOptions ?? true,
       allowReturnOptions: row.allowReturnOptions ?? true,
       allowExtraServices: row.allowExtraServices ?? true,
       allowPeopleCount: false,
-      allowHoursInput: row.allowHoursInput ?? false,
+      allowHoursInput: hiddenFields.includes("allowHoursInput")
+        ? false
+        : (row.allowHoursInput ?? false),
       allowModelNumber: row.allowModelNumber ?? true,
-      autoXtraPerPallet:
-        row.autoXtraPerPallet ??
-        buildProductSettingsDefaults(row.productType ?? "PHYSICAL")
-          .autoXtraPerPallet,
+      autoXtraPerPallet: hiddenFields.includes("autoXtraPerPallet")
+        ? false
+        : (row.autoXtraPerPallet ??
+          buildProductSettingsDefaults(productType).autoXtraPerPallet),
       autoDeliveryPrice: normalizeProductAutoDeliveryPrice(
         row.autoDeliveryPrice,
       ),
       deliveryTypes: normalizeProductDeliveryTypes(row.deliveryTypes),
       customSections: normalizeProductCustomSections(row.customSections),
+      weightClass: row.weightClass ?? null,
     });
     setProductSettingsError(null);
+  }
+
+  function updateDeliveryOnlyStatus(
+    productId: string,
+    patch: { saving?: boolean; saved?: boolean; error?: string | null },
+  ) {
+    setDeliveryOnlyStatus((current) => ({ ...current, [productId]: patch }));
+  }
+
+  // Only the name is edited inline; everything else (delivery-type prices…)
+  // goes through the settings modal. Both save via the same settings route.
+  async function saveDeliveryOnlyName(productId: string) {
+    const name = deliveryOnlyNameDrafts[productId]?.trim();
+    if (!priceList || name === undefined) return;
+
+    if (!name) {
+      updateDeliveryOnlyStatus(productId, { error: "Name is required" });
+      return;
+    }
+
+    try {
+      updateDeliveryOnlyStatus(productId, { saving: true });
+
+      const res = await fetch(
+        `/api/products/pricelists/${priceList.id}/products/${productId}/settings`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name }),
+        },
+      );
+
+      const data = await res.json();
+
+      if (!res.ok || !data.ok) {
+        updateDeliveryOnlyStatus(productId, {
+          error: data.reason ?? "Failed to update product",
+        });
+        return;
+      }
+
+      setDeliveryOnlyProducts((current) =>
+        current.map((item) =>
+          item.productId === productId ? { ...item, productName: name } : item,
+        ),
+      );
+      setDeliveryOnlyNameDrafts((current) => {
+        const next = { ...current };
+        delete next[productId];
+        return next;
+      });
+      updateDeliveryOnlyStatus(productId, { saved: true });
+
+      setTimeout(() => {
+        setDeliveryOnlyStatus((current) => ({ ...current, [productId]: {} }));
+      }, 1800);
+    } catch {
+      updateDeliveryOnlyStatus(productId, { error: "Something went wrong" });
+    }
   }
 
   function closeProductSettings() {
@@ -568,8 +701,11 @@ export default function EditPricesPage() {
   async function saveProductSettings() {
     if (!editingProductId || !productSettingsDraft) return;
 
+    const isOptionless = deliveryOnlyProducts.some(
+      (item) => item.productId === editingProductId,
+    );
     const row = rows.find((item) => item.productId === editingProductId);
-    if (!row) {
+    if (!row && !isOptionless) {
       setProductSettingsError("Could not find a row for this product");
       return;
     }
@@ -577,6 +713,47 @@ export default function EditPricesPage() {
     try {
       setSavingProductSettings(true);
       setProductSettingsError(null);
+
+      if (isOptionless && priceList) {
+        const res = await fetch(
+          `/api/products/pricelists/${priceList.id}/products/${editingProductId}/settings`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...productSettingsDraft,
+              allowPeopleCount: false,
+              deliveryTypes: normalizeProductDeliveryTypes(
+                productSettingsDraft.deliveryTypes,
+              ),
+              customSections: normalizeProductCustomSections(
+                productSettingsDraft.customSections,
+              ),
+            }),
+          },
+        );
+
+        const data = await res.json();
+
+        if (!res.ok || !data.ok) {
+          setProductSettingsError(
+            data.reason ?? "Failed to update product settings",
+          );
+          return;
+        }
+
+        setDeliveryOnlyProducts((current) =>
+          current.map((item) =>
+            item.productId === editingProductId && data.product
+              ? { ...item, ...data.product, productId: item.productId, weightClass: productSettingsDraft.weightClass }
+              : item,
+          ),
+        );
+        closeProductSettings();
+        return;
+      }
+
+      if (!row) return;
 
       const res = await fetch(
         `/api/products/pricelists/items/${row.id}/full`,
@@ -635,6 +812,7 @@ export default function EditPricesPage() {
           data.item.deliveryTypes ?? productSettingsDraft.deliveryTypes,
         customSections:
           data.item.customSections ?? productSettingsDraft.customSections,
+        weightClass: data.item.weightClass ?? productSettingsDraft.weightClass,
       };
 
       setRows((current) =>
@@ -919,6 +1097,7 @@ export default function EditPricesPage() {
       row.isActive !== original.isActive ||
       row.optionCode !== original.optionCode ||
       (row.description ?? "") !== (original.description ?? "") ||
+      (row.descriptionEn ?? "") !== (original.descriptionEn ?? "") ||
       (row.discountAmount ?? "") !== (original.discountAmount ?? "") ||
       (row.discountEndsAt ?? "") !== (original.discountEndsAt ?? "")
     );
@@ -935,8 +1114,26 @@ export default function EditPricesPage() {
     setEditingPriceListSettings(false);
   }
 
+  // Keep the input text in step when the draft is (re)loaded.
+  useEffect(() => {
+    setIncludedKmText((current) =>
+      normalizeIncludedKm(current) === priceListSettingsDraft.includedKm
+        ? current
+        : String(priceListSettingsDraft.includedKm),
+    );
+  }, [priceListSettingsDraft.includedKm]);
+
+  function updatePriceListIncludedKm(value: string) {
+    setIncludedKmText(value);
+    const includedKm = normalizeIncludedKm(value);
+
+    if (includedKm !== null) {
+      setPriceListSettingsDraft((current) => ({ ...current, includedKm }));
+    }
+  }
+
   function updatePriceListChargeSetting(
-    key: Exclude<keyof PriceListSettings, "deviations">,
+    key: Exclude<keyof PriceListSettings, "deviations" | "deliveryOnly" | "weightClassPricing" | "includedKm">,
     field: "code" | "description" | "price" | "subcontractorPrice",
     value: string,
   ) {
@@ -1129,6 +1326,8 @@ export default function EditPricesPage() {
       isActive: row.isActive,
       optionCode: row.optionCode,
       description: row.description,
+      // Only website price lists edit this; leave other lists' rows untouched.
+      ...(showEnglishDescription ? { descriptionEn: row.descriptionEn } : {}),
       discountAmount: row.discountAmount,
       discountEndsAt: row.discountEndsAt,
       category: isReturn
@@ -1414,6 +1613,11 @@ export default function EditPricesPage() {
       return;
     }
 
+    if (data.deliveryOnlyProduct) {
+      setDeliveryOnlyProducts((prev) => [...prev, data.deliveryOnlyProduct]);
+      return;
+    }
+
     const newItem = data.item;
 
     setRows((prev) => [...prev, newItem]);
@@ -1491,12 +1695,21 @@ export default function EditPricesPage() {
     () =>
       editingProductId
         ? groupedProducts.find((group) => group.productId === editingProductId) ??
+          deliveryOnlyProducts.find(
+            (product) => product.productId === editingProductId,
+          ) ??
           null
         : null,
-    [editingProductId, groupedProducts],
+    [editingProductId, groupedProducts, deliveryOnlyProducts],
   );
 
   const hasAutomaticXtra = missingAutomaticXtraKinds.length === 0;
+  const deliveryOnlyList = priceList?.settings.deliveryOnly ?? false;
+  const groupedPriceLists = splitWebsitePriceLists(priceLists);
+  const activeWebsitePriceListId =
+    activePriceListSummary && isWebsitePriceList(activePriceListSummary.name)
+      ? activePriceListSummary.id
+      : null;
 
   if (loading) {
     return (
@@ -1527,7 +1740,7 @@ export default function EditPricesPage() {
 
         <div id="activeTab" className="w-full">
           <div className="max-w-[900] mx-auto flex justify-center items-center gap-3 mb-6 flex-wrap">
-            {priceLists.map((item) => {
+            {groupedPriceLists.regular.map((item) => {
               const isActive = activePriceListSummary?.id === item.id;
 
               return (
@@ -1537,7 +1750,7 @@ export default function EditPricesPage() {
                   onClick={() => setSelectedPriceListId(item.id)}
                   className={`customButtonDefault ${
                     isActive
-                      ? "bg-logoblue text-white!"
+                      ? "bg-logoblue text-white! hover:text-logoblue!"
                       : "bg-white text-logoblue"
                   }`}
                 >
@@ -1545,6 +1758,14 @@ export default function EditPricesPage() {
                 </button>
               );
             })}
+
+            {groupedPriceLists.website.length > 0 && (
+              <WebsitePriceListMenu
+                priceLists={groupedPriceLists.website}
+                activeId={activeWebsitePriceListId}
+                onSelect={setSelectedPriceListId}
+              />
+            )}
 
             <button
               type="button"
@@ -1574,20 +1795,26 @@ export default function EditPricesPage() {
 
         <div className="lg:pl-[50] lg:pr-[200] space-y-12">
           <section>
-            <div className="mb-4 flex flex-col items-start gap-3">
-              <h2 className="text-xl font-bold text-logoblue">
-                Product Options
-              </h2>
-              <button
-                type="button"
-                onClick={addProduct}
-                className="customButtonEnabled"
-              >
-                Add Product
-              </button>
-            </div>
+            {!deliveryOnlyList && (
+              <div className="mb-4 flex flex-col items-start gap-3">
+                <h2 className="text-xl font-bold text-logoblue">
+                  Product Options
+                </h2>
+                <button
+                  type="button"
+                  onClick={addProduct}
+                  className="customButtonEnabled"
+                >
+                  Add Product
+                </button>
+              </div>
+            )}
 
-            <div className="w-full overflow-x-scroll scrollbar-always [-webkit-overflow-scrolling:touch]">
+            <div
+              className={`w-full overflow-x-scroll scrollbar-always [-webkit-overflow-scrolling:touch]${
+                deliveryOnlyList && groupedProducts.length === 0 ? " hidden" : ""
+              }`}
+            >
               <table className="min-w-full table-fixed border border-black/10">
                 <thead className="bg-gray-100">
                   <tr className="text-left">
@@ -1600,6 +1827,11 @@ export default function EditPricesPage() {
                     <th className="w-60 px-4 py-4 border bg-logoblue text-white font-semibold text-center">
                       Description
                     </th>
+                    {showEnglishDescription && (
+                      <th className="w-60 px-4 py-4 border bg-logoblue text-white font-semibold text-center">
+                        Description (English)
+                      </th>
+                    )}
                     <th className="w-30 px-4 py-4 border bg-logoblue text-white font-semibold text-center">
                       Category
                     </th>
@@ -1702,6 +1934,20 @@ export default function EditPricesPage() {
                               }
                             />
                           </td>
+
+                          {showEnglishDescription && (
+                            <td>
+                              <input
+                                className="w-full py-2 px-2 hover:bg-black/2 focus:outline-none"
+                                value={item.descriptionEn ?? ""}
+                                onChange={(e) =>
+                                  updateRow(item.id, {
+                                    descriptionEn: e.target.value,
+                                  })
+                                }
+                              />
+                            </td>
+                          )}
 
                           <td>
                             <div className="flex items-center justify-center">
@@ -1852,6 +2098,146 @@ export default function EditPricesPage() {
                 })}
               </table>
             </div>
+
+            {(deliveryOnlyList || deliveryOnlyProducts.length > 0) && (
+              <div className={deliveryOnlyList ? "" : "mt-10"}>
+                <div className="mb-4 flex flex-col items-start gap-3">
+                  <h2 className="text-xl font-bold text-logoblue">
+                    Delivery-only products
+                  </h2>
+                  <p className="text-sm text-black/60">
+                    These products have no options — their prices are the
+                    delivery type prices in Edit settings.
+                  </p>
+                  {deliveryOnlyList && (
+                    <button
+                      type="button"
+                      onClick={addProduct}
+                      className="customButtonEnabled"
+                    >
+                      Add Product
+                    </button>
+                  )}
+                </div>
+
+                <div className="w-full overflow-x-scroll scrollbar-always [-webkit-overflow-scrolling:touch]">
+                  <table className="w-full border border-black/10">
+                    <thead className="bg-gray-100">
+                      <tr className="text-left">
+                        <th className="px-4 py-4 border bg-logoblue text-white font-semibold text-center">
+                          Product
+                        </th>
+                        <th className="px-1 py-4 border bg-logoblue text-white font-semibold text-center">
+                          Code
+                        </th>
+                        {/* w-full: the one column that takes the leftover width; the others stay content-sized. */}
+                        <th className="w-full px-4 py-4 border bg-logoblue text-white font-semibold text-center">
+                          Delivery types (customer / partner)
+                        </th>
+                        <th className="w-50 min-w-50 px-4 py-4 border-l border-black/10 bg-white text-logoBlue font-semibold text-center">
+                          Update
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {deliveryOnlyProducts.map((product) => {
+                        const draft = deliveryOnlyNameDrafts[product.productId];
+                        const status = deliveryOnlyStatus[product.productId];
+                        const dirty =
+                          draft !== undefined &&
+                          draft.trim() !== product.productName;
+
+                        return (
+                          <tr
+                            key={product.productId}
+                            className="group relative align-middle [&>td:not(:last-child)]:border-b-2 [&>td:not(:last-child)]:border-logoblue/50"
+                          >
+                            <td className="border-r border-logoblue/50 font-medium align-center">
+                              <div className="flex flex-col gap-3 p-3">
+                                {/* The invisible copy of the name sizes the cell, so the
+                                    column is as wide as its longest name + 4px each side. */}
+                                <div className="relative">
+                                  <span
+                                    aria-hidden
+                                    className="invisible block whitespace-pre px-1 py-1"
+                                  >
+                                    {(draft ?? product.productName) || " "}
+                                  </span>
+                                  <input
+                                    className="absolute inset-0 w-full text-center px-1 py-1 rounded focus:outline-none hover:bg-black/5"
+                                    value={draft ?? product.productName}
+                                    onChange={(e) =>
+                                      setDeliveryOnlyNameDrafts((current) => ({
+                                        ...current,
+                                        [product.productId]: e.target.value,
+                                      }))
+                                    }
+                                  />
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openProductSettings(product.productId)
+                                  }
+                                  className="customButtonDefault text-xs"
+                                >
+                                  Edit settings
+                                </button>
+                              </div>
+                            </td>
+
+                            <td className="px-1 text-center text-sm whitespace-nowrap">
+                              {product.productCode}
+                            </td>
+
+                            <td className="p-3 text-sm whitespace-nowrap">
+                              {product.deliveryTypes
+                                .filter((type) => type.enabled)
+                                .map((type) => (
+                                  <div key={type.key}>
+                                    {type.label}: {type.price} /{" "}
+                                    {type.subcontractorPrice ?? "0"} kr
+                                  </div>
+                                ))}
+                            </td>
+
+                            <td className="align-middle border-l border-logoblue/20">
+                              <div className="flex items-center gap-2 relative">
+                                {dirty && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      saveDeliveryOnlyName(product.productId)
+                                    }
+                                    disabled={status?.saving}
+                                    className="customButtonEnabled"
+                                  >
+                                    {status?.saving ? "Saving..." : "Update"}
+                                  </button>
+                                )}
+
+                                {!dirty && status?.saved && (
+                                  <span className="text-sm text-green-600 font-medium">
+                                    Saved
+                                  </span>
+                                )}
+
+                                {status?.error && (
+                                  <span className="text-sm text-red-600 font-medium">
+                                    {status.error}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </section>
 
           <section className="mt-10">
@@ -2579,7 +2965,35 @@ export default function EditPricesPage() {
                   />
                 </label>
 
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={priceListSettingsDraft.deliveryOnly}
+                    onChange={(e) =>
+                      setPriceListSettingsDraft((current) => ({
+                        ...current,
+                        deliveryOnly: e.target.checked,
+                      }))
+                    }
+                    className="background mt-0.5 h-4 w-4"
+                  />
+                  <span className="text-sm">
+                    Delivery only
+                    <span className="block text-xs text-black/60">
+                      Products in this pricelist are priced by delivery type
+                      only — no install options. Add Product then creates a
+                      delivery-type product instead of an option.
+                    </span>
+                  </span>
+                </label>
               </div>
+
+              <WeightClassPricingSettings
+                value={priceListSettingsDraft.weightClassPricing}
+                onChange={(weightClassPricing) =>
+                  setPriceListSettingsDraft((current) => ({ ...current, weightClassPricing }))
+                }
+              />
 
               <div className="space-y-3 rounded-lg border border-black/10 p-4">
                 <h3 className="text-sm font-semibold text-logoblue">
@@ -2843,8 +3257,32 @@ export default function EditPricesPage() {
 
               <div className="space-y-3 rounded-lg border border-black/10 p-4">
                 <h3 className="text-sm font-semibold text-logoblue">
-                  KM from 21 km
+                  KM price (over included km, up to 100 km)
                 </h3>
+
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium text-black/80">
+                    Included km (free up to)
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={includedKmText}
+                    onChange={(e) => updatePriceListIncludedKm(e.target.value)}
+                    onBlur={() =>
+                      setIncludedKmText(String(priceListSettingsDraft.includedKm))
+                    }
+                    className="customInput w-full"
+                    placeholder="20"
+                  />
+                  <span className="mt-1 block text-xs text-black/60">
+                    Default for every user on this price list. A user can
+                    have their own value in User management. Saved orders keep
+                    the value they were priced with.
+                  </span>
+                </label>
 
                 <label className="block">
                   <span className="mb-1 block text-sm font-medium text-black/80">
@@ -3299,75 +3737,100 @@ export default function EditPricesPage() {
             </div>
 
             <div className="space-y-4 overflow-y-auto pr-2">
-              <label className="block">
-                <span className="mb-1 block text-sm font-medium text-black/80">
-                  Product type
-                </span>
+              <div className="customContainer space-y-4 p-3">
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium text-black/80">
+                    Product type
+                  </span>
+                  <select
+                    value={productSettingsDraft.productType}
+                    onChange={(e) =>
+                      setProductSettingsDraft(
+                        buildProductSettingsDefaults(
+                          e.target.value as "PHYSICAL" | "PALLET" | "LABOR",
+                        ),
+                      )
+                    }
+                    className="customInput w-full"
+                  >
+                    <option value="PHYSICAL">Physical</option>
+                    <option value="PALLET">Pallet</option>
+                    <option value="LABOR">Labor</option>
+                  </select>
+                </label>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {getVisibleProductSettingFields(productSettingsDraft.productType).map(({ key, label }) => (
+                    <label
+                      key={key}
+                      className="flex items-center gap-2"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={productSettingsDraft[key]}
+                        onChange={(e) =>
+                          setProductSettingsDraft((current) =>
+                            current
+                              ? {
+                                  ...current,
+                                  [key]: e.target.checked,
+                                }
+                              : current,
+                          )
+                        }
+                        className="background h-4 w-4"
+                      />
+                      <span className="text-sm">{label}</span>
+                    </label>
+                  ))}
+                </div>
+
+                {!productSettingsDraft.allowDeliveryTypes && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-black/60 uppercase tracking-wide">Features</div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {GLOBAL_FEATURE_FIELDS.map(({ key, label }) => (
+                        <label key={key} className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={productSettingsDraft[key]}
+                            onChange={(e) =>
+                              setProductSettingsDraft((current) =>
+                                current ? { ...current, [key]: e.target.checked } : current,
+                              )
+                            }
+                            className="background h-4 w-4"
+                          />
+                          <span className="text-sm">{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <label className="customContainer block p-3">
+                <span className="mb-1 block text-sm font-semibold text-black/80">Weight class</span>
                 <select
-                  value={productSettingsDraft.productType}
+                  value={productSettingsDraft.weightClass ?? ""}
                   onChange={(e) =>
-                    setProductSettingsDraft(
-                      buildProductSettingsDefaults(
-                        e.target.value as "PHYSICAL" | "PALLET" | "LABOR",
-                      ),
+                    setProductSettingsDraft((current) =>
+                      current ? { ...current, weightClass: normalizeWeightClass(e.target.value) } : current,
                     )
                   }
                   className="customInput w-full"
                 >
-                  <option value="PHYSICAL">Physical</option>
-                  <option value="PALLET">Pallet</option>
-                  <option value="LABOR">Labor</option>
+                  <option value="">Not set (counts as light)</option>
+                  {WEIGHT_CLASSES.map((weightClass) => (
+                    <option key={weightClass} value={weightClass}>
+                      {WEIGHT_CLASS_LABELS[weightClass].en} ({WEIGHT_CLASS_LABELS[weightClass].range})
+                    </option>
+                  ))}
                 </select>
+                <span className="mt-1 block text-xs text-black/60">
+                  Sets the website return price and no-lift floor price (see the pricelist&apos;s weight classes).
+                </span>
               </label>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {PRODUCT_SETTING_FIELDS.map(({ key, label }) => (
-                  <label
-                    key={key}
-                    className="flex items-center gap-2 customContainer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={productSettingsDraft[key]}
-                      onChange={(e) =>
-                        setProductSettingsDraft((current) =>
-                          current
-                            ? {
-                                ...current,
-                                [key]: e.target.checked,
-                              }
-                            : current,
-                        )
-                      }
-                      className="background h-4 w-4"
-                    />
-                    <span className="text-sm">{label}</span>
-                  </label>
-                ))}
-              </div>
-
-              {!productSettingsDraft.allowDeliveryTypes && (
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-black/60 uppercase tracking-wide">Features</div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {GLOBAL_FEATURE_FIELDS.map(({ key, label }) => (
-                      <label key={key} className="flex items-center gap-2 customContainer">
-                        <input
-                          type="checkbox"
-                          checked={productSettingsDraft[key]}
-                          onChange={(e) =>
-                            setProductSettingsDraft((current) =>
-                              current ? { ...current, [key]: e.target.checked } : current,
-                            )
-                          }
-                          className="background h-4 w-4"
-                        />
-                        <span className="text-sm">{label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
 
               <details className="customContainer p-3" open>
                 <summary className="cursor-pointer text-sm font-semibold text-black/80">
@@ -3467,18 +3930,21 @@ export default function EditPricesPage() {
                         (s) => s.displayOnDeliveryTypes.includes(deliveryType.key),
                       );
                       return (
-                        <div key={deliveryType.key} className={`customContainer p-3 space-y-3 transition-opacity${deliveryType.enabled ? "" : " opacity-40"}`}>
-                          <div className="flex items-center justify-between gap-2">
-                            <input
-                              type="text"
-                              value={deliveryType.label}
-                              onChange={(e) =>
-                                updateDeliveryType(deliveryType.key, { label: e.target.value })
-                              }
-                              className="customInput text-sm font-semibold"
-                              placeholder={getDeliveryTypeEditorTitle(deliveryType.key)}
-                            />
-                            <label className="flex shrink-0 items-center gap-2">
+                        <div key={deliveryType.key} className={`space-y-3 rounded-lg border border-black/10 p-4 transition-opacity${deliveryType.enabled ? "" : " opacity-40"}`}>
+                          <div className="flex items-end justify-between gap-2">
+                            <label className="block flex-1">
+                              <span className="mb-1 block text-xs font-medium text-black/70">Name</span>
+                              <input
+                                type="text"
+                                value={deliveryType.label}
+                                onChange={(e) =>
+                                  updateDeliveryType(deliveryType.key, { label: e.target.value })
+                                }
+                                className="customInput w-full text-sm font-semibold"
+                                placeholder={getDeliveryTypeEditorTitle(deliveryType.key)}
+                              />
+                            </label>
+                            <label className="flex shrink-0 items-center gap-2 pb-2">
                               <input
                                 type="checkbox"
                                 checked={deliveryType.enabled}
@@ -3498,61 +3964,76 @@ export default function EditPricesPage() {
                                 : "grid grid-cols-1 gap-2 sm:grid-cols-3"
                             }
                           >
-                            <input
-                              type="text"
-                              value={deliveryType.code}
-                              onChange={(e) =>
-                                updateDeliveryType(deliveryType.key, { code: e.target.value })
-                              }
-                              className="customInput w-full"
-                              placeholder="Code"
-                            />
-                            <input
-                              type="number"
-                              min="0"
-                              step="1"
-                              value={deliveryType.price}
-                              onChange={(e) =>
-                                updateDeliveryType(deliveryType.key, { price: e.target.value })
-                              }
-                              className="customInput w-full"
-                              placeholder={getDeliveryTypePricePlaceholder(deliveryType.key)}
-                            />
-                            <input
-                              type="number"
-                              min="0"
-                              step="1"
-                              value={deliveryType.subcontractorPrice}
-                              onChange={(e) =>
-                                updateDeliveryType(deliveryType.key, { subcontractorPrice: e.target.value })
-                              }
-                              className="customInput w-full"
-                              placeholder="Partner price"
-                            />
+                            <label className="block">
+                              <span className="mb-1 block text-xs font-medium text-black/70">Code</span>
+                              <input
+                                type="text"
+                                value={deliveryType.code}
+                                onChange={(e) =>
+                                  updateDeliveryType(deliveryType.key, { code: e.target.value })
+                                }
+                                className="customInput w-full"
+                                placeholder="Code"
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="mb-1 block text-xs font-medium text-black/70">Client price</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={deliveryType.price}
+                                onChange={(e) =>
+                                  updateDeliveryType(deliveryType.key, { price: e.target.value })
+                                }
+                                className="customInput w-full"
+                                placeholder={getDeliveryTypePricePlaceholder(deliveryType.key)}
+                              />
+                            </label>
+                            <label className="block">
+                              <span className="mb-1 block text-xs font-medium text-black/70">Partner price</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={deliveryType.subcontractorPrice}
+                                onChange={(e) =>
+                                  updateDeliveryType(deliveryType.key, { subcontractorPrice: e.target.value })
+                                }
+                                className="customInput w-full"
+                                placeholder="Partner price"
+                              />
+                            </label>
                             {supportsXtraPrice(deliveryType.key) && (
                               <>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
-                                  value={deliveryType.xtraPrice}
-                                  onChange={(e) =>
-                                    updateDeliveryType(deliveryType.key, { xtraPrice: e.target.value })
-                                  }
-                                  className="customInput w-full"
-                                  placeholder={getDeliveryTypeXtraPlaceholder(deliveryType.key)}
-                                />
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
-                                  value={deliveryType.xtraSubcontractorPrice}
-                                  onChange={(e) =>
-                                    updateDeliveryType(deliveryType.key, { xtraSubcontractorPrice: e.target.value })
-                                  }
-                                  className="customInput w-full"
-                                  placeholder="XTRA partner price"
-                                />
+                                <label className="block">
+                                  <span className="mb-1 block text-xs font-medium text-black/70">XTRA client price</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={deliveryType.xtraPrice}
+                                    onChange={(e) =>
+                                      updateDeliveryType(deliveryType.key, { xtraPrice: e.target.value })
+                                    }
+                                    className="customInput w-full"
+                                    placeholder={getDeliveryTypeXtraPlaceholder(deliveryType.key)}
+                                  />
+                                </label>
+                                <label className="block">
+                                  <span className="mb-1 block text-xs font-medium text-black/70">XTRA partner price</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={deliveryType.xtraSubcontractorPrice}
+                                    onChange={(e) =>
+                                      updateDeliveryType(deliveryType.key, { xtraSubcontractorPrice: e.target.value })
+                                    }
+                                    className="customInput w-full"
+                                    placeholder="XTRA partner price"
+                                  />
+                                </label>
                               </>
                             )}
                           </div>

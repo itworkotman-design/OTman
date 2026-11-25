@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import OrderFieldsForm from "@/app/_components/Dahsboard/booking/create/OrderFieldsForm";
 import { loadUserOptions } from "@/lib/users/loadUserOptions";
+import { resolveDefaultReturnAddress } from "@/lib/booking/defaultReturnAddress";
 import { getCreateOrderViewConfig } from "@/lib/booking/createOrderView";
 import { SavedProductCard, createEmptyProductCard, normalizeSavedProductCard } from "@/app/_components/Dahsboard/booking/create/_types/productCard";
 import type { CatalogProduct, CatalogSpecialOption } from "@/app/_components/Dahsboard/booking/create/_types/productCard";
@@ -10,6 +11,8 @@ import { ProductCardNew } from "@/app/_components/Dahsboard/booking/create/Produ
 import BookingCalculatorPanel from "@/app/_components/Dahsboard/booking/create/BookingCalculatorPanel";
 import { buildProductBreakdowns } from "@/lib/booking/pricing/fromProductCards";
 import { calculateBookingPricing } from "@/lib/booking/pricing/engine";
+import { diffCalculatorRows } from "@/lib/booking/pricing/priceChanges";
+import { resolveIncludedKm, usesFullDistanceKmPricing } from "@/lib/booking/pricing/distanceCharges";
 import { CUSTOM_DEVIATION_CODE, normalizeDeviationLabel } from "@/lib/booking/pricing/deviationFees";
 import { buildPriceLookup } from "@/lib/booking/pricing/priceLookup";
 import type { CalculatedLine, ProductBreakdown } from "@/lib/booking/pricing/types";
@@ -20,6 +23,7 @@ import {
 } from "@/lib/booking/pricing/orderCalculatorExtras";
 import { OrderFields, shown, type HiddenMask } from "@/app/_components/Dahsboard/booking/create/orderFields";
 import { DELIVERY_TYPES } from "@/lib/booking/constants";
+import { PRESET_TIME_WINDOWS } from "@/lib/booking/timeWindows";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import type { AppPermission, UserOption } from "@/lib/users/types";
 import {
@@ -33,12 +37,37 @@ import { createDefaultPriceListSettings, normalizePriceListSettings, type PriceL
 import { applyOrderPricingSnapshot, buildOrderPricingSnapshot, getSavedOrderPricingSnapshot } from "@/lib/booking/pricing/snapshot";
 import { calculateCurrentTotalsWithFrozenExternalLines } from "@/lib/booking/pricing/frozenOrderPricing";
 import { type AttachmentCategory, type AttachmentItem } from "@/lib/orders/attachmentCategories";
+import {
+  EMPTY_ATTACHMENT_DRAFT,
+  applyAttachmentDraft,
+  stageAttachmentRemoval,
+  stageAttachmentUpload,
+  visibleAttachments,
+  type AttachmentDraft,
+} from "@/lib/orders/attachmentDraft";
 import { ORDER_SLOT_LIMIT } from "@/lib/orders/capacity";
+import { isNoPickupAddress, resolvePickupForSubmit, restorePickupAfterUnlock } from "@/lib/orders/noPickupAddress";
+import { shouldApplyCustomerPickup } from "@/lib/orders/customerPickupSync";
+import { resolveReturnForSubmit } from "@/lib/orders/resolveReturnForSubmit";
 import { bookingText, type BookingUiLocale } from "@/lib/booking/bookingUiText";
 import { appendImpreciseAddressNote, isStreetOnlyMatch, type AddressSelectionMeta } from "@/lib/orders/addressPrecision";
 import { shouldClearWordpressImportReadOnly } from "@/lib/booking/wordpressReadOnlyCleanup";
-import { parseNokAdjustment } from "@/lib/orders/orderTotals";
-import { deriveDiscountSync } from "@/lib/booking/pricing/discountSync";
+import {
+  addAdjustmentLine,
+  adjustmentLinesFromLegacy,
+  removeAdjustmentLine,
+  sumAdjustmentLines,
+  unlinkAdjustmentLines,
+  updateAdjustmentLine,
+  type AdjustmentLine,
+  type AdjustmentLineKind,
+  type AdjustmentLinePatch,
+} from "@/lib/booking/pricing/adjustmentLines";
+import { shouldPromptForPartner } from "@/lib/orders/partnerRequirement";
+import { isExpressDelivery } from "@/lib/booking/expressDelivery";
+import { getDeliveryDateWarning } from "@/lib/booking/deliveryDateWarning";
+import MissingPartnerDialog from "@/app/_components/Dahsboard/booking/MissingPartnerDialog";
+import { isWebsitePriceList } from "@/lib/products/websitePriceLists";
 
 export type OrderFormPayload = {
   productCards: SavedProductCard[];
@@ -53,15 +82,28 @@ export type OrderFormPayload = {
   customTimeContactNote: string;
 
   pickupAddress: string;
+  customPickupAddressId: string | null;
+  pickupLatitude: number | null;
+  pickupLongitude: number | null;
   extraPickups: {
     address: string;
     phone: string;
     email: string;
     sendEmail: boolean;
+    customPickupAddressId: string | null;
+    customPickupAddressName: string | null;
+    customPickupAddressPhone: string | null;
+    latitude: number | null;
+    longitude: number | null;
   }[];
   returnAddress: string;
+  customReturnAddressId: string | null;
+  returnLatitude: number | null;
+  returnLongitude: number | null;
 
   deliveryAddress: string;
+  deliveryLatitude: number | null;
+  deliveryLongitude: number | null;
   drivingDistance: string;
 
   customerName: string;
@@ -97,11 +139,13 @@ export type OrderFormPayload = {
   priceExVat: number;
   priceSubcontractor: number;
 
+  // Summed from adjustmentLines; kept for everything that reads the legacy
+  // single-value fields.
   rabatt: string;
-  dnbDiscount: boolean;
   leggTil: string;
   subcontractorMinus: string;
   subcontractorPlus: string;
+  adjustmentLines: AdjustmentLine[];
   nulledOrderExtraKeysForCustomer: string[];
   nulledOrderExtraKeysForSubcontractor: string[];
   customDeviationPrice: number | null;
@@ -135,12 +179,18 @@ type Props = {
   dataset?: "default" | "power";
   hideSubmitButton?: boolean;
   onSubmit?: (payload: OrderFormPayload) => void | Promise<void>;
+  // After the whole Save finished — the order and its attachment changes.
+  // `attachmentsSaved` is false when some file change failed (the editor then
+  // shows the error and keeps them for the next Save).
+  onAfterSave?: (result: { attachmentsSaved: boolean }) => void;
   locale?: BookingUiLocale;
   isOrderCreator: boolean;
   initialValues?: Partial<OrderFormPayload> & {
     id?: string;
+    displayId?: number;
     legacyWordpressOrderId?: number | null;
     legacyWordpressDrivingDistance?: string | null;
+    createdAt?: string | null;
   };
   showCapacityDetails?: boolean;
 };
@@ -160,7 +210,6 @@ type CapacityWarningState = {
   message: string;
 } | null;
 
-const PRESET_TIME_WINDOWS = ["10:00-16:00", "16:00-21:00"] as const;
 const EMPTY_FIELD_ERRORS: FieldErrorMap = {
   orderNumber: null,
   deliveryDate: null,
@@ -303,6 +352,11 @@ function normalizeInitialStatus(value: string | null | undefined) {
   const normalized = value?.trim().toLowerCase() ?? "";
 
   switch (normalized) {
+    case "på vent":
+    case "venter":
+    case "avventer":
+    case "pending":
+      return "pending";
     case "behandles":
     case "behandling":
     case "processing":
@@ -378,6 +432,7 @@ export default function BookingEditor({
   dataset = "default",
   hideSubmitButton = false,
   onSubmit,
+  onAfterSave,
   locale = "en",
   isOrderCreator,
   initialValues,
@@ -411,12 +466,7 @@ export default function BookingEditor({
   const [catalogRefreshKey, setCatalogRefreshKey] = useState(0);
   const [priceExVat, setPriceExVat] = useState(0);
   const [priceSubcontractor, setPriceSubcontractor] = useState(0);
-  const [rabatt, setRabatt] = useState("");
-  const [manualRabatt, setManualRabatt] = useState("");
-  const [dnbDiscount, setDnbDiscount] = useState(false);
-  const [leggTil, setLeggTil] = useState("");
-  const [subcontractorMinus, setSubcontractorMinus] = useState("");
-  const [subcontractorPlus, setSubcontractorPlus] = useState("");
+  const [adjustmentLines, setAdjustmentLines] = useState<AdjustmentLine[]>([]);
   const [orderNumber, setOrderNumber] = useState(initialValues?.orderNumber ?? "");
   const [description, setDescription] = useState(initialValues?.description ?? "");
   const [modelNr, setModelNr] = useState(initialValues?.modelNr ?? "");
@@ -432,6 +482,8 @@ export default function BookingEditor({
   // True only right after picking a street-level (not exact address) match
   // from the dropdown this session — drives the "not found on map" warning.
   const [deliveryAddressImprecise, setDeliveryAddressImprecise] = useState(false);
+  const [deliveryLatitude, setDeliveryLatitude] = useState<number | null>(initialValues?.deliveryLatitude ?? null);
+  const [deliveryLongitude, setDeliveryLongitude] = useState<number | null>(initialValues?.deliveryLongitude ?? null);
   const [drivingDistance, setDrivingDistance] = useState(initialValues?.drivingDistance ?? "");
   const [customerName, setCustomerName] = useState(initialValues?.customerName ?? "");
   const [phone, setPhone] = useState(initialValues?.phone ?? "");
@@ -443,6 +495,7 @@ export default function BookingEditor({
   const [cashierName, setCashierName] = useState(initialValues?.cashierName ?? "");
   const [cashierPhone, setCashierPhone] = useState(initialValues?.cashierPhone ?? "");
   const [subcontractorId, setSubcontractorId] = useState(initialValues?.subcontractorId ?? "");
+  const [partnerPromptOpen, setPartnerPromptOpen] = useState(false);
   const [driver, setDriver] = useState(initialValues?.driver ?? "");
   const [secondDriver, setSecondDriver] = useState(initialValues?.secondDriver ?? "");
   const [driverInfo, setDriverInfo] = useState(initialValues?.driverInfo ?? "");
@@ -470,6 +523,11 @@ export default function BookingEditor({
   const [pickupAddress, setPickupAddress] = useState(initialValues?.pickupAddress ?? "");
   const [pickupAddressSelected, setPickupAddressSelected] = useState(Boolean(initialValues?.pickupAddress));
   const [pickupAddressImprecise, setPickupAddressImprecise] = useState(false);
+  const [customPickupAddressId, setCustomPickupAddressId] = useState<string | null>(
+    initialValues?.customPickupAddressId ?? null,
+  );
+  const [pickupLatitude, setPickupLatitude] = useState<number | null>(initialValues?.pickupLatitude ?? null);
+  const [pickupLongitude, setPickupLongitude] = useState<number | null>(initialValues?.pickupLongitude ?? null);
   const [extraPickups, setExtraPickups] = useState<ExtraPickupDraft[]>(
     initialValues?.extraPickups?.length
       ? initialValues.extraPickups.map((pickup, index) => ({
@@ -479,12 +537,22 @@ export default function BookingEditor({
           email: pickup.email ?? "",
           sendEmail: pickup.sendEmail ?? true,
           addressSelected: true,
+          customPickupAddressId: pickup.customPickupAddressId ?? null,
+          customPickupAddressName: pickup.customPickupAddressName ?? null,
+          customPickupAddressPhone: pickup.customPickupAddressPhone ?? null,
+          latitude: pickup.latitude ?? null,
+          longitude: pickup.longitude ?? null,
         }))
       : [],
   );
   const [returnAddress, setReturnAddress] = useState(initialValues?.returnAddress ?? "");
   const [returnAddressSelected, setReturnAddressSelected] = useState(Boolean(initialValues?.returnAddress));
   const [returnAddressImprecise, setReturnAddressImprecise] = useState(false);
+  const [customReturnAddressId, setCustomReturnAddressId] = useState<string | null>(
+    initialValues?.customReturnAddressId ?? null,
+  );
+  const [returnLatitude, setReturnLatitude] = useState<number | null>(initialValues?.returnLatitude ?? null);
+  const [returnLongitude, setReturnLongitude] = useState<number | null>(initialValues?.returnLongitude ?? null);
   const [customTimeFrom, setCustomTimeFrom] = useState(initialTimeWindowState.customTimeFrom);
 
   const [customTimeTo, setCustomTimeTo] = useState(initialTimeWindowState.customTimeTo);
@@ -498,10 +566,9 @@ export default function BookingEditor({
   const previousSelectedCustomerIdRef = useRef<string | null>(null);
   const hasProcessedInitialCustomerSyncRef = useRef(false);
   const hasProcessedInitialReturnSyncRef = useRef(false);
-  const hasProcessedInitialAdjustmentsSyncRef = useRef(false);
   const hasUserEditedPickupAddressRef = useRef(false);
   const hasUserEditedReturnAddressRef = useRef(false);
-  const lastUnlockedPickupAddressRef = useRef(initialValues?.pickupAddress ?? "");
+  const lastUnlockedPickupAddressRef = useRef(isNoPickupAddress(initialValues?.pickupAddress) ? "" : (initialValues?.pickupAddress ?? ""));
   const pricingResultRef = useRef<ReturnType<typeof calculateBookingPricing> | null>(null);
   const [capacityWarning, setCapacityWarning] = useState<CapacityWarningState>(null);
   const [capacityWarningLoading, setCapacityWarningLoading] = useState(false);
@@ -513,12 +580,12 @@ export default function BookingEditor({
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [attachmentsUploading, setAttachmentsUploading] = useState(false);
   const [attachmentsError, setAttachmentsError] = useState("");
-  const [deletedAttachmentIds, setDeletedAttachmentIds] = useState<string[]>([]);
+  // An existing order's picked and removed files, applied only by Save.
+  const [attachmentDraft, setAttachmentDraft] = useState<AttachmentDraft>(EMPTY_ATTACHMENT_DRAFT);
   const { effectiveHidden, effectiveHideDontSendEmail } = getCreateOrderViewConfig(role, permissions, hidden, hideDontSendEmail);
   const allowPastDeliveryDates = role === "OWNER" || role === "ADMIN";
   const allowUnrestrictedCustomTime = role === "OWNER" || role === "ADMIN";
   const allowIncompleteRequiredFields = role === "OWNER" || role === "ADMIN";
-  const allowDnbDiscount = role === "OWNER" || role === "ADMIN";
   const showAdminCalculatorAdjustments = role === "OWNER" || role === "ADMIN";
   const userPriceListCount = currentUser?.priceListIds?.length ?? 0;
   const canSelectPriceList = !initialValues?.id && dataset === "default" && (
@@ -566,8 +633,19 @@ export default function BookingEditor({
           return;
         }
 
-        const nextOptions: PriceListOption[] = Array.isArray(data.priceLists)
-          ? data.priceLists
+        // Admins get every company price list; hide the website ones (only
+        // the website user, whose own "mine" lists include them, books on
+        // those — homepage orders go through the site's own booking flow).
+        const isAdminView = role === "OWNER" || role === "ADMIN";
+        const rawPriceLists: Partial<PriceListOption>[] = Array.isArray(data.priceLists)
+          ? isAdminView
+            ? data.priceLists.filter(
+                (item: Partial<PriceListOption>) => !isWebsitePriceList(item.name),
+              )
+            : data.priceLists
+          : [];
+        const nextOptions: PriceListOption[] = rawPriceLists.length > 0
+          ? rawPriceLists
               .map((item: Partial<PriceListOption>) =>
                 typeof item.id === "string" && typeof item.name === "string" && typeof item.code === "string"
                   ? {
@@ -738,6 +816,8 @@ export default function BookingEditor({
     setExpressDelivery(initialValues.expressDelivery ?? false);
     setDeliveryAddress(initialValues.deliveryAddress ?? "");
     setDeliveryAddressSelected(Boolean(initialValues.deliveryAddress));
+    setDeliveryLatitude(initialValues.deliveryLatitude ?? null);
+    setDeliveryLongitude(initialValues.deliveryLongitude ?? null);
     setDrivingDistance(initialValues.drivingDistance ?? "");
     setCustomerName(initialValues.customerName ?? "");
     setPhone(initialValues.phone ?? "");
@@ -769,6 +849,8 @@ export default function BookingEditor({
     setCustomTimeContactNote(initialValues.customTimeContactNote ?? "");
     setPickupAddress(initialValues.pickupAddress ?? "");
     setPickupAddressSelected(Boolean(initialValues.pickupAddress));
+    setPickupLatitude(initialValues.pickupLatitude ?? null);
+    setPickupLongitude(initialValues.pickupLongitude ?? null);
     setExtraPickups(
       (initialValues.extraPickups ?? []).map((pickup, index) => ({
         id: `initial-${index}`,
@@ -777,23 +859,29 @@ export default function BookingEditor({
         email: pickup.email ?? "",
         sendEmail: pickup.sendEmail ?? true,
         addressSelected: true,
+        customPickupAddressId: pickup.customPickupAddressId ?? null,
+        customPickupAddressName: pickup.customPickupAddressName ?? null,
+        customPickupAddressPhone: pickup.customPickupAddressPhone ?? null,
+        latitude: pickup.latitude ?? null,
+        longitude: pickup.longitude ?? null,
       })),
     );
     setReturnAddress(initialValues.returnAddress ?? "");
     setReturnAddressSelected(Boolean(initialValues.returnAddress));
+    setReturnLatitude(initialValues.returnLatitude ?? null);
+    setReturnLongitude(initialValues.returnLongitude ?? null);
+    setCustomReturnAddressId(initialValues.customReturnAddressId ?? null);
+    setCustomPickupAddressId(initialValues.customPickupAddressId ?? null);
     setCustomTimeFrom(nextTimeWindowState.customTimeFrom);
     setCustomTimeTo(nextTimeWindowState.customTimeTo);
     hasProcessedInitialReturnSyncRef.current = false;
 
     setPriceExVat(initialValues.priceExVat ?? 0);
     setPriceSubcontractor(initialValues.priceSubcontractor ?? 0);
-    setRabatt(initialValues.rabatt ?? "");
-    setManualRabatt(initialValues.rabatt ?? "");
-    setDnbDiscount(initialValues.dnbDiscount ?? false);
-    setLeggTil(initialValues.leggTil ?? "");
-    setSubcontractorMinus(initialValues.subcontractorMinus ?? "");
-    setSubcontractorPlus(initialValues.subcontractorPlus ?? "");
-    hasProcessedInitialAdjustmentsSyncRef.current = false;
+    // Automatic-order templates and orders saved before adjustment lines
+    // existed only carry the summed fields.
+    // Saved lines are already applied, so none still follow their discount.
+    setAdjustmentLines(unlinkAdjustmentLines(initialValues.adjustmentLines ?? adjustmentLinesFromLegacy(initialValues)));
     setNulledOrderExtraKeysForCustomer(initialValues.nulledOrderExtraKeysForCustomer ?? []);
     setNulledOrderExtraKeysForSubcontractor(initialValues.nulledOrderExtraKeysForSubcontractor ?? []);
     setSubmitError("");
@@ -844,6 +932,11 @@ export default function BookingEditor({
     hasUserEditedPickupAddressRef.current = true;
     setPickupAddress(value);
     setPickupAddressSelected(Boolean(wasSelected));
+    // Normal address search/typing and a custom pickup address are mutually
+    // exclusive — falling back to the search field clears any custom pick.
+    setCustomPickupAddressId(null);
+    setPickupLatitude(meta?.latitude ?? null);
+    setPickupLongitude(meta?.longitude ?? null);
 
     const imprecise = Boolean(wasSelected) && isStreetOnlyMatch(meta);
     setPickupAddressImprecise(imprecise);
@@ -852,9 +945,30 @@ export default function BookingEditor({
     }
   }, [locale]);
 
+  const handleSelectCustomPickupAddress = useCallback(
+    (address: { id: string; name: string; address: string; latitude: number; longitude: number } | null) => {
+      hasUserEditedPickupAddressRef.current = true;
+
+      if (!address) {
+        setCustomPickupAddressId(null);
+        return;
+      }
+
+      setPickupAddress(address.address);
+      setPickupAddressSelected(true);
+      setPickupAddressImprecise(false);
+      setCustomPickupAddressId(address.id);
+      setPickupLatitude(address.latitude);
+      setPickupLongitude(address.longitude);
+    },
+    [],
+  );
+
   const handleDeliveryAddressChange = useCallback((value: string, wasSelected?: boolean, meta?: AddressSelectionMeta) => {
     setDeliveryAddress(value);
     setDeliveryAddressSelected(Boolean(wasSelected));
+    setDeliveryLatitude(meta?.latitude ?? null);
+    setDeliveryLongitude(meta?.longitude ?? null);
 
     const imprecise = Boolean(wasSelected) && isStreetOnlyMatch(meta);
     setDeliveryAddressImprecise(imprecise);
@@ -867,6 +981,11 @@ export default function BookingEditor({
     hasUserEditedReturnAddressRef.current = true;
     setReturnAddress(value);
     setReturnAddressSelected(Boolean(wasSelected));
+    // Same mutual-exclusivity as pickup: a fresh geocoded pick (or typed
+    // text) is never a saved custom address.
+    setCustomReturnAddressId(null);
+    setReturnLatitude(meta?.latitude ?? null);
+    setReturnLongitude(meta?.longitude ?? null);
 
     const imprecise = Boolean(wasSelected) && isStreetOnlyMatch(meta);
     setReturnAddressImprecise(imprecise);
@@ -875,19 +994,26 @@ export default function BookingEditor({
     }
   }, [locale]);
 
-  const clearBothDiscountFields = useCallback(() => {
-    setRabatt("");
-    setManualRabatt("");
-    setSubcontractorMinus("");
-    if (allowDnbDiscount && dnbDiscount) {
-      setDnbDiscount(false);
-    }
-  }, [allowDnbDiscount, dnbDiscount]);
+  const handleSelectCustomReturnAddress = useCallback(
+    (address: { id: string; name: string; address: string; latitude: number; longitude: number } | null) => {
+      hasUserEditedReturnAddressRef.current = true;
+
+      if (!address) {
+        setCustomReturnAddressId(null);
+        return;
+      }
+
+      setReturnAddress(address.address);
+      setReturnAddressSelected(true);
+      setReturnAddressImprecise(false);
+      setCustomReturnAddressId(address.id);
+      setReturnLatitude(address.latitude);
+      setReturnLongitude(address.longitude);
+    },
+    [],
+  );
 
   const toggleLineNulledForCustomer = useCallback((cardId: number, lineKey: string, nulled: boolean) => {
-    if (nulled) {
-      clearBothDiscountFields();
-    }
     setProductCards((current) =>
       current.map((card) => {
         if (card.cardId !== cardId) return card;
@@ -914,12 +1040,9 @@ export default function BookingEditor({
         };
       }),
     );
-  }, [clearBothDiscountFields]);
+  }, []);
 
   const toggleLineNulledForSubcontractor = useCallback((cardId: number, lineKey: string, nulled: boolean) => {
-    if (nulled) {
-      clearBothDiscountFields();
-    }
     setProductCards((current) =>
       current.map((card) => {
         if (card.cardId !== cardId) return card;
@@ -932,12 +1055,9 @@ export default function BookingEditor({
         return { ...card, nulledLineKeysForSubcontractor: nextKeys };
       }),
     );
-  }, [clearBothDiscountFields]);
+  }, []);
 
   const toggleOrderExtraLineNulledForCustomer = useCallback((lineKey: string, nulled: boolean) => {
-    if (nulled) {
-      clearBothDiscountFields();
-    }
     setNulledOrderExtraKeysForCustomer((current) =>
       nulled
         ? current.includes(lineKey)
@@ -954,12 +1074,9 @@ export default function BookingEditor({
           : [...current, lineKey]
         : current.filter((key) => key !== lineKey),
     );
-  }, [clearBothDiscountFields]);
+  }, []);
 
   const toggleOrderExtraLineNulledForSubcontractor = useCallback((lineKey: string, nulled: boolean) => {
-    if (nulled) {
-      clearBothDiscountFields();
-    }
     setNulledOrderExtraKeysForSubcontractor((current) =>
       nulled
         ? current.includes(lineKey)
@@ -967,7 +1084,7 @@ export default function BookingEditor({
           : [...current, lineKey]
         : current.filter((key) => key !== lineKey),
     );
-  }, [clearBothDiscountFields]);
+  }, []);
 
   const addProductCard = useCallback(() => {
     setProductCards((current) => {
@@ -1003,6 +1120,27 @@ export default function BookingEditor({
 
   const savedPricingSnapshot = useMemo(() => getSavedOrderPricingSnapshot(productCards), [productCards]);
 
+  // The order's store's free km today: its own override, else the price
+  // list's value, else 20 (resolveIncludedKm). Same customer lookup as
+  // selectedCustomerOption further down. A saved order keeps the value frozen
+  // on its snapshot (pricingSource.includedKm); a change shows up as a price
+  // change, like any other catalog price.
+  const currentIncludedKm = useMemo(() => {
+    // Order creators not loaded yet: keep a saved order's own value, so it
+    // doesn't flash a false "price changed" notice meanwhile.
+    if (changeCustomerOptions.length === 0 && typeof savedPricingSnapshot?.includedKm === "number") {
+      return savedPricingSnapshot.includedKm;
+    }
+
+    const customerOption = customerMembershipId
+      ? changeCustomerOptions.find((option) => option.id === customerMembershipId)
+      : currentUser?.email
+        ? changeCustomerOptions.find((option) => option.email === currentUser.email)
+        : undefined;
+
+    return resolveIncludedKm(customerOption?.includedKm, priceListSettings);
+  }, [changeCustomerOptions, currentUser?.email, customerMembershipId, priceListSettings, savedPricingSnapshot]);
+
   const currentPricingSnapshot = useMemo(
     () =>
       buildOrderPricingSnapshot({
@@ -1010,8 +1148,9 @@ export default function BookingEditor({
         catalogProducts,
         catalogSpecialOptions,
         priceListSettings,
+        includedKm: currentIncludedKm,
       }),
-    [productCards, catalogProducts, catalogSpecialOptions, priceListSettings],
+    [productCards, catalogProducts, catalogSpecialOptions, priceListSettings, currentIncludedKm],
   );
 
   const pricingSource = useMemo(
@@ -1021,8 +1160,9 @@ export default function BookingEditor({
         catalogSpecialOptions,
         priceListSettings,
         pricingSnapshot: savedPricingSnapshot,
+        includedKm: currentIncludedKm,
       }),
-    [catalogProducts, catalogSpecialOptions, priceListSettings, savedPricingSnapshot],
+    [catalogProducts, catalogSpecialOptions, priceListSettings, savedPricingSnapshot, currentIncludedKm],
   );
 
   const importedWordpressRouteChanged = useMemo(() => {
@@ -1054,6 +1194,7 @@ export default function BookingEditor({
       normalizeRouteAddress(initialValues?.legacyWordpressDrivingDistance ?? initialValues?.drivingDistance);
 
   const shouldUseNativeDistancePricing = !initialValues?.legacyWordpressOrderId || importedWordpressRouteChanged || importedWordpressDistanceChanged;
+  const useFullDistanceKmPricing = usesFullDistanceKmPricing(initialValues?.createdAt);
 
   const productBreakdowns = useMemo(
     () =>
@@ -1086,6 +1227,8 @@ export default function BookingEditor({
         feeExtraWork,
         extraPickups,
         shouldUseNativeDistancePricing,
+        useFullDistanceKmPricing,
+        includedKm: pricingSource.includedKm,
         nulledOrderExtraKeysForCustomer,
         nulledOrderExtraKeysForSubcontractor,
         customDeviationPrice,
@@ -1093,6 +1236,7 @@ export default function BookingEditor({
         customDeviationDescription,
       }),
     [
+    pricingSource.includedKm,
     deviation,
     drivingDistance,
     expressDelivery,
@@ -1103,6 +1247,7 @@ export default function BookingEditor({
     productBreakdowns,
     extraPickups,
     shouldUseNativeDistancePricing,
+    useFullDistanceKmPricing,
     nulledOrderExtraKeysForCustomer,
     nulledOrderExtraKeysForSubcontractor,
     customDeviationPrice,
@@ -1147,6 +1292,8 @@ export default function BookingEditor({
         feeExtraWork,
         extraPickups,
         shouldUseNativeDistancePricing,
+        useFullDistanceKmPricing,
+        includedKm: currentIncludedKm,
         nulledOrderExtraKeysForCustomer,
         nulledOrderExtraKeysForSubcontractor,
         customDeviationPrice,
@@ -1154,6 +1301,7 @@ export default function BookingEditor({
         customDeviationDescription,
       }),
     [
+      currentIncludedKm,
       currentCatalogProductBreakdowns,
       priceListSettings,
       deviation,
@@ -1164,6 +1312,7 @@ export default function BookingEditor({
       feeExtraWork,
       extraPickups,
       shouldUseNativeDistancePricing,
+      useFullDistanceKmPricing,
       nulledOrderExtraKeysForCustomer,
       nulledOrderExtraKeysForSubcontractor,
       customDeviationPrice,
@@ -1177,15 +1326,7 @@ export default function BookingEditor({
     [catalogProducts, catalogSpecialOptions],
   );
 
-  const calculatorAdjustments = useMemo(
-    () => ({
-      rabatt,
-      leggTil,
-      subcontractorMinus,
-      subcontractorPlus,
-    }),
-    [leggTil, rabatt, subcontractorMinus, subcontractorPlus],
-  );
+  const calculatorAdjustments = useMemo(() => sumAdjustmentLines(adjustmentLines), [adjustmentLines]);
 
   const storedSnapshotPricingResult = useMemo(
     () =>
@@ -1211,46 +1352,6 @@ export default function BookingEditor({
     pricingResultRef.current = storedSnapshotPricingResult;
   }, [storedSnapshotPricingResult]);
 
-  useEffect(() => {
-    if (!allowDnbDiscount) return;
-
-    // This effect's job is narrow: resync `rabatt`/`subcontractorMinus` when
-    // the DNB toggle itself flips. It intentionally does NOT list
-    // manualRabatt/leggTil/pricing totals as dependencies (it reads their
-    // latest values from state/pricingResultRef instead) — a direct user
-    // edit to the rabatt field is already handled synchronously by
-    // handleAdjustmentsChange. If this effect also reacted to totals
-    // changing, it would re-fire (and clobber a manually-entered
-    // subcontractorMinus) any time something unrelated — hours, quantities,
-    // reopening the editor while product cards are still loading —
-    // recalculated the order totals, without the user ever touching the
-    // discount at all. See lib/booking/pricing/discountSync.ts for the full
-    // decision logic and its regression tests.
-    const isInitialSync = !hasProcessedInitialAdjustmentsSyncRef.current;
-    if (isInitialSync) {
-      hasProcessedInitialAdjustmentsSyncRef.current = true;
-    }
-
-    const { subtotalExVat, subcontractorBase } = pricingResultRef.current?.totals ?? { subtotalExVat: 0, subcontractorBase: 0 };
-
-    const result = deriveDiscountSync({
-      dnbDiscount,
-      manualRabatt,
-      leggTil,
-      subtotalExVat,
-      subcontractorBase,
-      isInitialSyncForExistingOrder: isInitialSync && Boolean(initialValues?.id),
-    });
-
-    if (result.skip) return;
-
-    setRabatt(result.rabatt);
-    if (result.subcontractorMinus !== null) {
-      setSubcontractorMinus(result.subcontractorMinus);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally reacts only to the dnbDiscount toggle; manualRabatt/leggTil/totals are read fresh from state/pricingResultRef, not tracked as retrigger sources (see comment above).
-  }, [allowDnbDiscount, dnbDiscount, initialValues?.id]);
-
   const isExistingOrder = Boolean(initialValues?.id);
   const storedOrderPricingTotals = useMemo(
     () => ({
@@ -1275,12 +1376,14 @@ export default function BookingEditor({
   );
   const currentCatalogTotalExVat = currentOrderPricingTotals.totalExVat;
   const currentCatalogSubcontractorTotal = currentOrderPricingTotals.subcontractorTotal;
-  const hasCurrentPriceUpdates =
-    Boolean(initialValues?.id && savedPricingSnapshot) &&
-    (roundPriceRule(storedOrderPricingTotals.totalExVat) !==
-      roundPriceRule(currentOrderPricingTotals.totalExVat) ||
-      roundPriceRule(storedOrderPricingTotals.subcontractorTotal) !==
-        roundPriceRule(currentOrderPricingTotals.subcontractorTotal));
+  // "Use new price" row by row: the calculator at the saved prices against
+  // today's catalog. Only a row whose price moved counts — not a difference
+  // between the stored total and a fresh calculation.
+  const priceChangeRows = useMemo(
+    () => diffCalculatorRows(storedSnapshotPricingResult, currentCatalogPricingResult),
+    [storedSnapshotPricingResult, currentCatalogPricingResult],
+  );
+  const hasCurrentPriceUpdates = Boolean(initialValues?.id && savedPricingSnapshot) && priceChangeRows.length > 0;
 
   useEffect(() => {
     if (!initialValues?.legacyWordpressOrderId) {
@@ -1415,8 +1518,8 @@ export default function BookingEditor({
   );
   const shouldShowReturnAddress = hasSelectedReturnOption;
   const hadVisibleReturnAddressRef = useRef(shouldShowReturnAddress);
+  const previousReturnDefaultIdRef = useRef<string | null>(null);
 
-  const selectedSubcontractor = useMemo(() => subcontractorOptions.find((option) => option.id === subcontractorId), [subcontractorId, subcontractorOptions]);
   const selectedCustomerOption = useMemo(() => {
     if (customerMembershipId) {
       return changeCustomerOptions.find((option) => option.id === customerMembershipId) ?? null;
@@ -1429,6 +1532,22 @@ export default function BookingEditor({
     return changeCustomerOptions.find((option) => option.email === currentUser.email) ?? null;
   }, [changeCustomerOptions, currentUser?.email, customerMembershipId]);
   const selectedCustomerAddress = selectedCustomerOption?.address?.trim() ?? "";
+  // The user's main return address only applies to "Retur til gjenvinning";
+  // "Retur til butikk" (and no main return configured) returns to their own
+  // address.
+  const resolvedReturnDefault = useMemo(
+    () =>
+      resolveDefaultReturnAddress({
+        selectedReturnOptionCodes: productCards.flatMap((card) => {
+          const code = catalogSpecialOptions.find((option) => option.id === card.selectedReturnOptionId)?.code;
+          return code ? [code] : [];
+        }),
+        mainReturnAddress: selectedCustomerOption?.mainReturnAddress,
+        mainPickupAddress: selectedCustomerOption?.mainPickupAddress,
+        customerAddress: selectedCustomerAddress,
+      }),
+    [catalogSpecialOptions, productCards, selectedCustomerAddress, selectedCustomerOption],
+  );
   const finalTimeWindow = timeWindow === "custom" ? `${customTimeFrom}-${customTimeTo}` : timeWindow;
   useEffect(() => {
     const normalizedDeliveryDate = deliveryDate.trim();
@@ -1522,7 +1641,13 @@ export default function BookingEditor({
   const deliveryDateIsPast = !!deliveryDate.trim() && deliveryDate.trim() < getTodayInputDate();
   const deliveryDateChanged = normalizeInitialDeliveryDate(initialValues?.deliveryDate) !== deliveryDate;
 
-  const deliveryDateWarning = allowPastDeliveryDates && deliveryDateChanged && deliveryDateIsPast ? t("Warning: delivery date is in the past") : null;
+  const deliveryDateWarningKey = getDeliveryDateWarning({
+    deliveryDate,
+    today: getTodayInputDate(),
+    deliveryDateChanged,
+    allowPastDeliveryDates,
+  });
+  const deliveryDateWarning = deliveryDateWarningKey ? t(deliveryDateWarningKey) : null;
   const computedFieldErrors = useMemo(
     (): FieldErrorMap => ({
       orderNumber: requiresOrderNumber && !orderNumber.trim() ? t("Order number is required.") : null,
@@ -1538,7 +1663,10 @@ export default function BookingEditor({
           : requiresTimeWindow && timeWindow === "custom" && (!customTimeFrom || !customTimeTo)
             ? t("Custom time requires both from and to")
             : null,
-      pickupAddress: requiresPickupAddress && !pickupAddress.trim() ? t("Pickup address is required.") : null,
+      pickupAddress:
+        requiresPickupAddress && (!pickupAddress.trim() || (!shouldLockPickupAddress && isNoPickupAddress(pickupAddress)))
+          ? t("Pickup address is required.")
+          : null,
       deliveryAddress: requiresDeliveryAddress && !deliveryAddress.trim() ? t("Delivery address is required.") : null,
       returnAddress: requiresReturnAddress && !returnAddress.trim() ? t("Return address is required.") : null,
       customerPhone: (phoneError ? t(phoneError) : null) ?? (requiresCustomerPhone && !normalizedPhone ? t("Customer phone is required") : null),
@@ -1569,6 +1697,7 @@ export default function BookingEditor({
       requiresReturnAddress,
       requiresTimeWindow,
       returnAddress,
+      shouldLockPickupAddress,
       timeWindow,
       t,
     ],
@@ -1584,44 +1713,35 @@ export default function BookingEditor({
     priceListSettingsRef.current = priceListSettings;
   });
 
-  const handleAdjustmentsChange = useCallback((adj: { rabatt: string; leggTil: string; subcontractorMinus: string; subcontractorPlus: string }) => {
-    if (allowDnbDiscount && dnbDiscount && adj.rabatt !== rabatt) {
-      setDnbDiscount(false);
-    }
-    setManualRabatt(adj.rabatt);
+  // Lines are added empty and edited in place so totals (and the linked
+  // partner minus of a discount) update while the amount is being typed.
+  const handleAddAdjustmentLine = useCallback((kind: AdjustmentLineKind) => {
+    setAdjustmentLines((current) => addAdjustmentLine(current, kind));
+  }, []);
 
-    let finalSubcontractorMinus = adj.subcontractorMinus;
+  const handleUpdateAdjustmentLine = useCallback((id: string, patch: AdjustmentLinePatch) => {
+    const { subtotalExVat, subcontractorBase } = pricingResultRef.current?.totals ?? { subtotalExVat: 0, subcontractorBase: 0 };
+    setAdjustmentLines((current) => updateAdjustmentLine(current, id, patch, { subtotalExVat, subcontractorBase }));
+  }, []);
 
-    setRabatt((prevRabatt) => {
-      if (adj.rabatt !== prevRabatt) {
-        const rabattAmount = Number(adj.rabatt.replace(/[^\d.,-]/g, "").replace(",", "."));
-        const { subtotalExVat, subcontractorBase } = pricingResultRef.current?.totals ?? { subtotalExVat: 0, subcontractorBase: 0 };
-        const autoMinus =
-          Number.isFinite(rabattAmount) && rabattAmount > 0 && subtotalExVat > 0
-            ? Math.round(subcontractorBase * rabattAmount / subtotalExVat)
-            : 0;
-        finalSubcontractorMinus = String(autoMinus);
-        setSubcontractorMinus(finalSubcontractorMinus);
-      } else {
-        setSubcontractorMinus(adj.subcontractorMinus);
-      }
-      return adj.rabatt;
-    });
-    setLeggTil(adj.leggTil);
-    setSubcontractorPlus(adj.subcontractorPlus);
+  const handleRemoveAdjustmentLine = useCallback((id: string) => {
+    const { subtotalExVat, subcontractorBase } = pricingResultRef.current?.totals ?? { subtotalExVat: 0, subcontractorBase: 0 };
+    setAdjustmentLines((current) => removeAdjustmentLine(current, id, { subtotalExVat, subcontractorBase }));
+  }, []);
 
-    if (parseNokAdjustment(adj.rabatt) !== 0 || parseNokAdjustment(finalSubcontractorMinus) !== 0) {
-      setProductCards((current) =>
-        current.map((card) =>
-          (card.nulledLineKeysForCustomer?.length ?? 0) > 0 || (card.nulledLineKeysForSubcontractor?.length ?? 0) > 0
-            ? { ...card, nulledLineKeysForCustomer: [], nulledLineKeysForSubcontractor: [] }
-            : card,
-        ),
-      );
-      setNulledOrderExtraKeysForCustomer((current) => (current.length > 0 ? [] : current));
-      setNulledOrderExtraKeysForSubcontractor((current) => (current.length > 0 ? [] : current));
-    }
-  }, [allowDnbDiscount, dnbDiscount, rabatt]);
+  const handleApplyAdjustmentLine = useCallback((id: string) => {
+    setAdjustmentLines((current) => unlinkAdjustmentLines(current, id));
+  }, []);
+
+  const adjustmentLineHandlers = useMemo(
+    () => ({
+      onAdd: handleAddAdjustmentLine,
+      onUpdate: handleUpdateAdjustmentLine,
+      onRemove: handleRemoveAdjustmentLine,
+      onApply: handleApplyAdjustmentLine,
+    }),
+    [handleAddAdjustmentLine, handleApplyAdjustmentLine, handleRemoveAdjustmentLine, handleUpdateAdjustmentLine],
+  );
 
   const handleUseCurrentPrices = useCallback(() => {
     setProductCards((current) =>
@@ -1681,16 +1801,24 @@ export default function BookingEditor({
     // address in the field while this fetch was still in flight — don't
     // clobber it. Explicit customer switches (isInitialSync === false)
     // are a deliberate user action and should still overwrite.
-    if (!isInitialSync || !hasUserEditedPickupAddressRef.current) {
+    if (
+      shouldApplyCustomerPickup({
+        isInitialSync,
+        hasUserEditedPickup: hasUserEditedPickupAddressRef.current,
+        customerAddress: selectedCustomerAddress,
+      })
+    ) {
       setPickupAddress(selectedCustomerAddress);
       setPickupAddressSelected(true);
+      setCustomPickupAddressId(selectedCustomerOption.mainPickupAddress?.id ?? null);
     }
 
     if (shouldShowReturnAddress && (!isInitialSync || !hasUserEditedReturnAddressRef.current)) {
-      setReturnAddress(selectedCustomerAddress);
+      setReturnAddress(resolvedReturnDefault.address);
       setReturnAddressSelected(true);
+      setCustomReturnAddressId(resolvedReturnDefault.customAddressId);
     }
-  }, [initialValues?.id, selectedCustomerAddress, selectedCustomerOption, shouldShowReturnAddress]);
+  }, [initialValues?.id, selectedCustomerAddress, selectedCustomerOption, shouldShowReturnAddress, resolvedReturnDefault]);
 
   useEffect(() => {
     const hadVisibleReturnAddress = hadVisibleReturnAddressRef.current;
@@ -1704,13 +1832,21 @@ export default function BookingEditor({
       }
     }
 
-    if (!shouldShowReturnAddress || hadVisibleReturnAddress || hasUserEditedReturnAddressRef.current) {
+    // Re-apply the default when the return address first appears, and — for
+    // new orders only — when switching between return options changes which
+    // default applies (gjenvinning <-> butikk) before the user edits it.
+    const previousDefaultId = previousReturnDefaultIdRef.current;
+    previousReturnDefaultIdRef.current = resolvedReturnDefault.customAddressId;
+    const defaultChanged = !initialValues?.id && previousDefaultId !== resolvedReturnDefault.customAddressId;
+
+    if (!shouldShowReturnAddress || (hadVisibleReturnAddress && !defaultChanged) || hasUserEditedReturnAddressRef.current) {
       return;
     }
 
-    setReturnAddress(selectedCustomerAddress);
+    setReturnAddress(resolvedReturnDefault.address);
     setReturnAddressSelected(true);
-  }, [initialValues?.id, selectedCustomerAddress, shouldShowReturnAddress]);
+    setCustomReturnAddressId(resolvedReturnDefault.customAddressId);
+  }, [initialValues?.id, selectedCustomerAddress, selectedCustomerOption, shouldShowReturnAddress, resolvedReturnDefault]);
 
   useEffect(() => {
     if (!floorNo.trim() && lift) {
@@ -1733,9 +1869,14 @@ export default function BookingEditor({
       .filter((address) => address.trim().length > 0);
     const routeRequest = {
       pickupAddress: pickupAddressSelected ? pickupAddress : "",
+      // Lets the server resolve the pickup stop's coordinates directly from
+      // the custom pickup address record instead of re-geocoding its
+      // human-readable address — see lib/pickupAddresses/visibility.ts.
+      customPickupAddressId: pickupAddressSelected ? customPickupAddressId : null,
       extraPickupAddresses,
       deliveryAddress: deliveryAddressSelected ? deliveryAddress : "",
       returnAddress: shouldShowReturnAddress && returnAddressSelected ? returnAddress : "",
+      customReturnAddressId: shouldShowReturnAddress && returnAddressSelected ? customReturnAddressId : null,
     };
 
     distanceRequestAbortRef.current?.abort();
@@ -1792,6 +1933,8 @@ export default function BookingEditor({
       }
     };
   }, [
+    customPickupAddressId,
+    customReturnAddressId,
     deliveryAddress,
     deliveryAddressSelected,
     extraPickups,
@@ -1825,9 +1968,20 @@ export default function BookingEditor({
   // Attachments
   const existingOrderId = initialValues?.id ?? null;
 
+  // An existing order shows its saved files with the unsaved changes laid over.
+  const shownAttachments = existingOrderId ? visibleAttachments(attachments, attachmentDraft) : attachments;
+
   async function handleUploadAttachment(file: File, category: AttachmentCategory) {
-    if (attachments.length >= 10) {
+    if (shownAttachments.length >= 10) {
       setAttachmentsError("Max 10 attachments allowed");
+      return;
+    }
+    // An existing order: held until Save uploads it, like a removed file.
+    if (existingOrderId) {
+      setAttachmentsError("");
+      setAttachmentDraft((current) =>
+        stageAttachmentUpload(current, file, category, { id: `local-${crypto.randomUUID()}`, url: URL.createObjectURL(file) }),
+      );
       return;
     }
     try {
@@ -1860,10 +2014,19 @@ export default function BookingEditor({
     }
   }
 
+  async function reloadSavedAttachments(orderId: string) {
+    try {
+      const res = await fetch(`/api/orders/${orderId}/attachments`, { credentials: "include", cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) setAttachments(data.attachments ?? []);
+    } catch {
+      // keep the list as it is
+    }
+  }
+
   async function handleDeleteAttachment(attachmentId: string) {
     if (existingOrderId) {
-      setDeletedAttachmentIds((prev) => (prev.includes(attachmentId) ? prev : [...prev, attachmentId]));
-      setAttachments((prev) => prev.filter((item) => item.id !== attachmentId));
+      setAttachmentDraft((current) => stageAttachmentRemoval(current, attachmentId));
       return;
     }
 
@@ -1893,7 +2056,7 @@ export default function BookingEditor({
       try {
         setAttachments([]);
         setAttachmentsError("");
-        setDeletedAttachmentIds([]);
+        setAttachmentDraft(EMPTY_ATTACHMENT_DRAFT);
 
         const url = existingOrderId ? `/api/orders/${existingOrderId}/attachments` : "/api/orders/pending-attachments";
 
@@ -1918,12 +2081,13 @@ export default function BookingEditor({
     void loadAttachments();
   }, [existingOrderId]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  // partnerChoice is set once the admin has answered the missing-partner
+  // dialog: null = leave without partner, string = chosen partner membership id.
+  const submitOrder = async (partnerChoice?: { subcontractorId: string | null }) => {
     if (isOrderCreator && capacityWarning?.isHardLimitReached) {
       setSubmitError(capacityWarning.message);
       return;
     }
-    e.preventDefault();
     setSubmitError("");
     if (saving) return;
     if (attachmentsUploading) {
@@ -1978,11 +2142,28 @@ export default function BookingEditor({
       catalogProducts: pricingSource.catalogProducts,
       catalogSpecialOptions: pricingSource.catalogSpecialOptions,
       priceListSettings: pricingSource.priceListSettings,
+      includedKm: pricingSource.includedKm,
     });
     const productCardsForSubmit = productCards.map((card) => ({
       ...card,
       pricingSnapshot: appliedPricingSnapshot,
     }));
+
+    if (
+      !partnerChoice &&
+      shouldPromptForPartner({
+        status,
+        initialStatus: initialValues?.status,
+        subcontractorId,
+        displayId: initialValues?.displayId,
+      })
+    ) {
+      setPartnerPromptOpen(true);
+      return;
+    }
+
+    const submitSubcontractorId = partnerChoice?.subcontractorId ?? subcontractorId;
+    const submitSubcontractor = subcontractorOptions.find((option) => option.id === submitSubcontractorId);
 
     const payload: OrderFormPayload = {
       productCards: productCardsForSubmit,
@@ -1995,10 +2176,24 @@ export default function BookingEditor({
       expressDelivery,
       contactCustomerForCustomTimeWindow: timeWindow === "custom" && contactCustomerForCustomTimeWindow,
       customTimeContactNote: normalizedCustomTimeContactNote,
-      pickupAddress,
+      ...resolvePickupForSubmit({
+        locked: shouldLockPickupAddress,
+        pickupAddress,
+        customPickupAddressId,
+        pickupLatitude,
+        pickupLongitude,
+      }),
       extraPickups: normalizedExtraPickups,
-      returnAddress,
+      ...resolveReturnForSubmit({
+        shown: shouldShowReturnAddress,
+        returnAddress,
+        customReturnAddressId,
+        returnLatitude,
+        returnLongitude,
+      }),
       deliveryAddress,
+      deliveryLatitude,
+      deliveryLongitude,
       drivingDistance,
 
       customerName,
@@ -2013,8 +2208,8 @@ export default function BookingEditor({
       cashierName,
       cashierPhone: normalizedCashierPhone,
 
-      subcontractorId,
-      subcontractor: selectedSubcontractor?.name ?? "",
+      subcontractorId: submitSubcontractorId,
+      subcontractor: submitSubcontractor?.name ?? "",
       driver,
       secondDriver,
       driverInfo,
@@ -2037,11 +2232,8 @@ export default function BookingEditor({
       priceExVat,
       priceSubcontractor,
 
-      rabatt: manualRabatt,
-      dnbDiscount,
-      leggTil,
-      subcontractorMinus,
-      subcontractorPlus,
+      ...calculatorAdjustments,
+      adjustmentLines,
       nulledOrderExtraKeysForCustomer,
       nulledOrderExtraKeysForSubcontractor,
     };
@@ -2054,32 +2246,30 @@ export default function BookingEditor({
       } else {
         await handleCreateOrder(payload);
       }
-      if (existingOrderId && deletedAttachmentIds.length > 0) {
-        const deleteResults = await Promise.all(
-          deletedAttachmentIds.map((attachmentId) =>
-            fetch(`/api/orders/attachments/${attachmentId}`, {
-              method: "DELETE",
-              credentials: "include",
-            }).catch(() => null),
-          ),
-        );
-
-        const deleteFailed = deleteResults.some((res) => !res || !res.ok);
-
-        if (deleteFailed) {
-          setAttachmentsError("Some attachments could not be deleted.");
-        } else {
-          setDeletedAttachmentIds([]);
-          setAttachmentsError("");
+      // The order saved: now its picked files are uploaded and removed ones
+      // deleted — awaited, so the caller (OrderModal) only closes afterwards.
+      if (existingOrderId) {
+        const result = await applyAttachmentDraft(existingOrderId, attachmentDraft);
+        if (!result.ok) {
+          // Stay open: only the failed changes are kept, so Save retries just
+          // those; the list reloads to show what did go through.
+          setAttachmentDraft(result.remaining);
+          const filesError = `The order was saved, but ${result.failed} attachment change(s) could not be saved. Press Save to try again.`;
+          setAttachmentsError(filesError);
+          // Next to the Save button too, where the admin is looking.
+          setSubmitError(filesError);
+          await reloadSavedAttachments(existingOrderId);
+          onAfterSave?.({ attachmentsSaved: false });
+          return;
         }
-      } else {
-        setDeletedAttachmentIds([]);
-        setAttachmentsError("");
+        setAttachmentDraft(EMPTY_ATTACHMENT_DRAFT);
       }
+      setAttachmentsError("");
 
       setAttachments([]);
       setDidAttemptSubmit(false);
       scrollToPageTop();
+      onAfterSave?.({ attachmentsSaved: true });
     } catch (error) {
       setSubmitError(error instanceof Error && error.message ? error.message : "Failed to save order");
     } finally {
@@ -2087,41 +2277,50 @@ export default function BookingEditor({
     }
   };
 
-  // Auto-enable express delivery for new orders only; saved orders keep their persisted value.
+  const handleSubmit = async (e: React.FormEvent) => {
+    // Must come first: returning before this lets the browser submit the form
+    // natively, which reloads the page and wipes everything entered.
+    e.preventDefault();
+    await submitOrder();
+  };
+
+  const handleLeaveWithoutPartner = () => {
+    setPartnerPromptOpen(false);
+    void submitOrder({ subcontractorId: null });
+  };
+
+  const handleChoosePartner = (partnerId: string) => {
+    setPartnerPromptOpen(false);
+    setSubcontractorId(partnerId);
+    void submitOrder({ subcontractorId: partnerId });
+  };
+
+  const closePartnerPrompt = useCallback(() => setPartnerPromptOpen(false), []);
+
+  // Auto-set express delivery. New orders measure from now; saved orders measure
+  // from their creation time and keep their persisted value until the delivery
+  // date/time is actually changed.
+  const orderCreatedAt = initialValues?.createdAt ?? null;
+  const initialDeliveryDate = initialValues?.deliveryDate;
+  const initialTimeWindow = initialValues?.timeWindow;
   useEffect(() => {
     if (existingOrderId) {
-      return;
-    }
-
-    if (!deliveryDate) {
-      setExpressDelivery(false);
-      return;
-    }
-
-    let startHH = 0;
-    let startMM = 0;
-
-    if (timeWindow === "10:00-16:00") {
-      startHH = 10;
-    } else if (timeWindow === "16:00-21:00") {
-      startHH = 16;
-    } else if (timeWindow === "custom") {
-      const match = customTimeFrom.match(/^(\d{2}):(\d{2})$/);
-      if (!match) {
-        setExpressDelivery(false);
+      const initialTimeWindowState = parseTimeWindowState(initialTimeWindow);
+      const timingUnchanged =
+        deliveryDate === normalizeInitialDeliveryDate(initialDeliveryDate) &&
+        timeWindow === initialTimeWindowState.selectedTimeWindow &&
+        customTimeFrom === initialTimeWindowState.customTimeFrom;
+      if (timingUnchanged) {
         return;
       }
-      startHH = Number(match[1]);
-      startMM = Number(match[2]);
     }
 
-    const deliveryStart = new Date(
-      `${deliveryDate}T${String(startHH).padStart(2, "0")}:${String(startMM).padStart(2, "0")}:00`,
-    );
-    const diffHours = (deliveryStart.getTime() - Date.now()) / (1000 * 60 * 60);
+    const createdAtTime = orderCreatedAt ? new Date(orderCreatedAt) : null;
+    const referenceTime =
+      existingOrderId && createdAtTime && !Number.isNaN(createdAtTime.getTime()) ? createdAtTime : new Date();
 
-    setExpressDelivery(diffHours < 24);
-  }, [deliveryDate, timeWindow, customTimeFrom, existingOrderId]);
+    setExpressDelivery(isExpressDelivery({ deliveryDate, timeWindow, customTimeFrom, referenceTime }));
+  }, [deliveryDate, timeWindow, customTimeFrom, existingOrderId, orderCreatedAt, initialDeliveryDate, initialTimeWindow]);
 
   //For locking pickupadress when isonlyreturn or install
   useEffect(() => {
@@ -2131,7 +2330,9 @@ export default function BookingEditor({
       return;
     }
 
-    setPickupAddress((current) => (current === "No shop pickup address" ? lastUnlockedPickupAddressRef.current || selectedCustomerAddress : current));
+    setPickupAddress((current) =>
+      restorePickupAfterUnlock({ current, lastUnlocked: lastUnlockedPickupAddressRef.current, customerAddress: selectedCustomerAddress }),
+    );
   }, [selectedCustomerAddress, shouldLockPickupAddress]);
 
   const customDeviationDefaultPrice = parsePriceSetting(
@@ -2226,9 +2427,6 @@ export default function BookingEditor({
             orderNumberError={visibleFieldErrors.orderNumber}
             orderNumber={orderNumber}
             setOrderNumber={setOrderNumber}
-            showDnbDiscount={allowDnbDiscount}
-            dnbDiscount={dnbDiscount}
-            setDnbDiscount={setDnbDiscount}
             description={description}
             setDescription={setDescription}
             modelNr={modelNr}
@@ -2242,11 +2440,15 @@ export default function BookingEditor({
             pickupAddress={pickupAddress}
             setPickupAddress={handlePickupAddressChange}
             pickupAddressImprecise={pickupAddressImprecise}
+            customPickupAddressId={customPickupAddressId}
+            onSelectCustomPickupAddress={handleSelectCustomPickupAddress}
             extraPickups={extraPickups}
             setExtraPickups={setExtraPickups}
             returnAddress={returnAddress}
             setReturnAddress={handleReturnAddressChange}
             returnAddressImprecise={returnAddressImprecise}
+            customReturnAddressId={customReturnAddressId}
+            onSelectCustomReturnAddress={handleSelectCustomReturnAddress}
             customTimeFrom={customTimeFrom}
             setCustomTimeFrom={setCustomTimeFrom}
             customTimeTo={customTimeTo}
@@ -2319,7 +2521,7 @@ export default function BookingEditor({
             setStatus={setStatus}
             dontSendEmail={dontSendEmail}
             setDontSendEmail={setDontSendEmail}
-            attachments={attachments}
+            attachments={shownAttachments}
             attachmentsUploading={attachmentsUploading}
             attachmentsError={attachmentsError}
             onUploadAttachment={handleUploadAttachment}
@@ -2343,11 +2545,8 @@ export default function BookingEditor({
               priceLookup={priceLookup}
               adminView={dataset === "default" && showAdminCalculatorAdjustments}
               onPriceChange={handlePriceChange}
-              rabatt={rabatt}
-              leggTil={leggTil}
-              subcontractorMinus={subcontractorMinus}
-              subcontractorPlus={subcontractorPlus}
-              onAdjustmentsChange={handleAdjustmentsChange}
+              adjustmentLines={adjustmentLines}
+              adjustmentLineHandlers={adjustmentLineHandlers}
               onToggleCustomerNulled={toggleLineNulledForCustomer}
               onToggleSubcontractorNulled={toggleLineNulledForSubcontractor}
               onToggleCustomerOrderExtraNulled={toggleOrderExtraLineNulledForCustomer}
@@ -2355,6 +2554,7 @@ export default function BookingEditor({
               priceUpdateAvailable={hasCurrentPriceUpdates}
               priceUpdateStoredTotalExVat={priceExVat}
               priceUpdateCurrentTotalExVat={currentCatalogTotalExVat}
+              priceChangeRows={priceChangeRows}
               onUseCurrentPrices={handleUseCurrentPrices}
               sidebarMode
               locale={locale}
@@ -2372,11 +2572,8 @@ export default function BookingEditor({
             priceLookup={priceLookup}
             adminView={dataset === "default" && showAdminCalculatorAdjustments}
             onPriceChange={handlePriceChange}
-            rabatt={rabatt}
-            leggTil={leggTil}
-            subcontractorMinus={subcontractorMinus}
-            subcontractorPlus={subcontractorPlus}
-            onAdjustmentsChange={handleAdjustmentsChange}
+            adjustmentLines={adjustmentLines}
+            adjustmentLineHandlers={adjustmentLineHandlers}
             onToggleCustomerNulled={toggleLineNulledForCustomer}
             onToggleSubcontractorNulled={toggleLineNulledForSubcontractor}
             onToggleCustomerOrderExtraNulled={toggleOrderExtraLineNulledForCustomer}
@@ -2384,6 +2581,7 @@ export default function BookingEditor({
             priceUpdateAvailable={hasCurrentPriceUpdates}
             priceUpdateStoredTotalExVat={priceExVat}
             priceUpdateCurrentTotalExVat={currentCatalogTotalExVat}
+            priceChangeRows={priceChangeRows}
             onUseCurrentPrices={handleUseCurrentPrices}
             locale={locale}
             forcedTotalExVat={initialValues?.id ? priceExVat : undefined}
@@ -2391,6 +2589,17 @@ export default function BookingEditor({
           />
         </div>
       </div>
+
+      <MissingPartnerDialog
+        mode="single"
+        open={partnerPromptOpen}
+        status={status}
+        partners={subcontractorOptions.map((option) => ({ id: option.id, label: option.name }))}
+        onLeaveWithoutPartner={handleLeaveWithoutPartner}
+        onChoosePartner={handleChoosePartner}
+        onCancel={closePartnerPrompt}
+        locale={locale}
+      />
     </form>
   );
 }

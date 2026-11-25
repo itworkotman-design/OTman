@@ -34,7 +34,7 @@ export default function DashboardHomeShell({ children }: { children: ReactNode }
       </div>
 
       <main
-        className="content-shell min-h-screen overflow-y-auto overflow-x-clip"
+        className="content-shell min-h-screen overflow-y-auto overflow-x-clip bg-neutral-50"
         style={{ ["--sidebar-width" as string]: `${sidebarW}px` }}
       >
         <div className="w-full pt-[60] lg:px-4 lg:pt-10">

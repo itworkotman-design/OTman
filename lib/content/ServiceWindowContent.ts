@@ -30,10 +30,10 @@ export const serviceWindowContent = {
     {
       id: "collection-pickup",
       title: {
-        en: "Delivery",
-        no: "Levering",
+        en: "Delivery or assembly",
+        no: "Levering / montering",
       },
-      svg: "/Service logos-01.svg",
+      svg: "/Service logos-02.svg",
       modalTitle: {
         en: "Collection and Pickup",
         no: "Henting og oppsamling",
@@ -58,75 +58,15 @@ export const serviceWindowContent = {
       ],
     },
     {
-      id: "moving-relocation",
-      title: {
-        en: "Delivery + Assembly",
-        no: "Levering + montering",
-      },
-      svg: "/Service logos-02.svg",
-      modalTitle: {
-        en: "Moving and Relocation",
-        no: "Flytting og relokasjon",
-      },
-      modalIntro: {
-        en: "We deliver, carry in, and assemble it for you.",
-        no: "Vi leverer, bærer inn og monterer for deg.",
-      },
-      formVariant: "transport",
-      categories: [
-        {
-          id: "moving-relocation",
-          title: {
-            en: "Moving and Relocation",
-            no: "Flytting og relokasjon",
-          },
-          description: {
-            en: "Home moves, office relocations, and multi-stop logistics.",
-            no: "Flytting av hjem, kontor og flerstopp logistikk.",
-          },
-        },
-      ],
-    },
-    {
-      id: "custom-transport",
-      title: {
-        en: "Assembly",
-        no: "Montering",
-      },
-      svg: "/Service logos-03.svg",
-      modalTitle: {
-        en: "Custom Transport",
-        no: "Spesialtransport",
-      },
-      modalIntro: {
-        en: "We assemble what you already have at home.",
-        no: "Vi monterer det du allerede har hjemme.",
-      },
-      formVariant: "transport",
-      categories: [
-        {
-          id: "custom-transport",
-          title: {
-            en: "Custom Transport",
-            no: "Spesialtransport",
-          },
-          description: {
-            en: "Tailored transport for oversized, fragile, or unusual cargo.",
-            no: "Skreddersydd transport for stort, skjort eller krevende gods.",
-          },
-        },
-      ],
-    },
-    {
-      id: "all-services",
+      id: "moving",
       title: {
         en: "Moving",
         no: "Flytting",
       },
-      svg: "/Service logos-04.svg",
+      svg: "/Service logos-03.svg",
       modalTitle: {
-        en: "All Services",
-        no: "Alle tjenester",
+        en: "Moving",
+        no: "Flytting",
       },
       modalIntro: {
         en: "We help you with all or part of your move.",
@@ -143,6 +83,36 @@ export const serviceWindowContent = {
           description: {
             en: "Crew support for heavy goods, staging, and structured loading.",
             no: "Mannskap til tunge varer, klargjoring og effektiv lasting.",
+          },
+        },
+      ],
+    },
+    {
+      id: "services",
+      title: {
+        en: "Services",
+        no: "Tjenester",
+      },
+      svg: "/Service logos-05.svg",
+      modalTitle: {
+        en: "Services",
+        no: "Tjenester",
+      },
+      modalIntro: {
+        en: "Assembly, installation, and other services for your home.",
+        no: "Montering, installasjon og andre tjenester for hjemmet ditt.",
+      },
+      formVariant: "transport",
+      categories: [
+        {
+          id: "services",
+          title: {
+            en: "Services",
+            no: "Tjenester",
+          },
+          description: {
+            en: "Assembly and installation of what you already have at home.",
+            no: "Montering og installasjon av det du allerede har hjemme.",
           },
         },
       ],

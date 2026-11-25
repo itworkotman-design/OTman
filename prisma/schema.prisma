@@ -8,28 +8,35 @@ datasource db {
 }
 
 model User {
-  id                    String               @id @default(cuid())
-  email                 String               @unique
+  id                    String                    @id @default(cuid())
+  email                 String                    @unique
   passwordHash          String
-  status                UserStatus           @default(ACTIVE)
-  createdAt             DateTime             @default(now())
-  updatedAt             DateTime             @updatedAt
+  status                UserStatus                @default(ACTIVE)
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
   description           String?
   phoneNumber           String?
-  username              String?              @unique
+  username              String?                   @unique
   address               String?
   logoPath              String?
   usernameDisplayColor  String?
   languagePreference    String?
-  legacyWordpressUserId Int?                 @unique
+  legacyWordpressUserId Int?                      @unique
+  mainPickupAddressId   String?
+  mainReturnAddressId   String?
   authEvents            AuthEvent[]
-  invitesSent           Invite[]             @relation("InviteCreatedBy")
+  invitesSent           Invite[]                  @relation("InviteCreatedBy")
   memberships           Membership[]
   resetTokens           PasswordResetToken[]
   sessions              Session[]
   blogPosts             BlogPost[]
+  mainPickupAddress     CustomPickupAddress?      @relation("UserMainPickupAddress", fields: [mainPickupAddressId], references: [id])
+  mainReturnAddress     CustomPickupAddress?      @relation("UserMainReturnAddress", fields: [mainReturnAddressId], references: [id])
+  pickupAddresses       UserCustomPickupAddress[]
 
   @@index([status])
+  @@index([mainPickupAddressId])
+  @@index([mainReturnAddressId])
 }
 
 model Company {
@@ -46,33 +53,38 @@ model Company {
   orders                  Order[]
   activeSessions          Session[]                @relation("SessionActiveCompany")
   recurringOrderTemplates RecurringOrderTemplate[]
+  smsTemplates            SmsTemplate[]
 
   @@index([status])
 }
 
 model Membership {
-  id                             String                   @id @default(cuid())
+  id                             String                       @id @default(cuid())
   userId                         String
   companyId                      String
   role                           Role
-  status                         MembershipStatus         @default(ACTIVE)
-  createdAt                      DateTime                 @default(now())
-  updatedAt                      DateTime                 @updatedAt
+  status                         MembershipStatus             @default(ACTIVE)
+  createdAt                      DateTime                     @default(now())
+  updatedAt                      DateTime                     @updatedAt
   warehouseEmail                 String?
-  legacyWordpressUserId          Int?                     @unique
-  company                        Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  user                           User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Free km before the km price applies on this user's orders. null = use the
+  // price list's includedKm (default 20). See lib/booking/pricing/distanceCharges.ts.
+  includedKm                     Int?
+  legacyWordpressUserId          Int?                         @unique
+  company                        Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user                           User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
   permissions                    MembershipPermission[]
   appAccess                      MembershipAppAccess[]
   dashboardSections              MembershipDashboardSection[]
   membershipPriceLists           MembershipPriceList[]
-  createdOrders                  Order[]                  @relation("OrderCreatedByMembership")
+  createdOrders                  Order[]                      @relation("OrderCreatedByMembership")
   orders                         Order[]
-  ordersLastEdited               Order[]                  @relation("OrderLastEditedByMembership")
-  sentOrderEmails                OrderEmailMessage[]      @relation("OrderEmailSentByMembership")
+  ordersLastEdited               Order[]                      @relation("OrderLastEditedByMembership")
+  sentOrderEmails                OrderEmailMessage[]          @relation("OrderEmailSentByMembership")
+  sentOrderSms                   OrderSmsMessage[]            @relation("OrderSmsSentByMembership")
   orderEvents                    OrderEvent[]
-  resolvedOrderNotifications     OrderNotification[]      @relation("OrderNotificationResolvedByMembership")
-  createdRecurringOrderTemplates RecurringOrderTemplate[] @relation("RecurringOrderTemplateCreatedByMembership")
+  resolvedOrderNotifications     OrderNotification[]          @relation("OrderNotificationResolvedByMembership")
+  createdRecurringOrderTemplates RecurringOrderTemplate[]     @relation("RecurringOrderTemplateCreatedByMembership")
 
   @@unique([userId, companyId])
   @@index([companyId, status])
@@ -90,6 +102,42 @@ model MembershipPriceList {
   @@unique([membershipId, priceListId])
   @@index([membershipId])
   @@index([priceListId])
+}
+
+model CustomPickupAddress {
+  id        String   @id @default(cuid())
+  name      String
+  address   String
+  phone     String?
+  latitude  Float
+  longitude Float
+  icon      String   @default("storefront")
+  color     String   @default("blue")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users                    UserCustomPickupAddress[]
+  mainForUsers             User[]                    @relation("UserMainPickupAddress")
+  mainReturnForUsers       User[]                    @relation("UserMainReturnAddress")
+  mainForInvites           Invite[]
+  ordersUsingThis          Order[]                   @relation("OrderCustomPickupAddress")
+  ordersUsingThisForReturn Order[]                   @relation("OrderCustomReturnAddress")
+
+  @@index([isActive])
+}
+
+model UserCustomPickupAddress {
+  id                    String              @id @default(cuid())
+  userId                String
+  customPickupAddressId String
+  createdAt             DateTime            @default(now())
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customPickupAddress   CustomPickupAddress @relation(fields: [customPickupAddressId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, customPickupAddressId])
+  @@index([userId])
+  @@index([customPickupAddressId])
 }
 
 model MembershipPermission {
@@ -136,18 +184,18 @@ model MembershipDashboardSection {
 }
 
 model Invite {
-  id                   String             @id @default(cuid())
+  id                   String               @id @default(cuid())
   companyId            String
   email                String
-  role                 Role               @default(USER)
-  status               InviteStatus       @default(PENDING)
-  tokenHash            String             @unique
+  role                 Role                 @default(USER)
+  status               InviteStatus         @default(PENDING)
+  tokenHash            String               @unique
   expiresAt            DateTime
   acceptedAt           DateTime?
   revokedAt            DateTime?
   createdByUserId      String?
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
   description          String?
   phoneNumber          String?
   priceListId          String?
@@ -156,15 +204,18 @@ model Invite {
   address              String?
   logoPath             String?
   usernameDisplayColor String?
-  company              Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  createdByUser        User?              @relation("InviteCreatedBy", fields: [createdByUserId], references: [id])
-  priceList            PriceList?         @relation(fields: [priceListId], references: [id])
+  mainPickupAddressId  String?
+  company              Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdByUser        User?                @relation("InviteCreatedBy", fields: [createdByUserId], references: [id])
+  priceList            PriceList?           @relation(fields: [priceListId], references: [id])
+  mainPickupAddress    CustomPickupAddress? @relation(fields: [mainPickupAddressId], references: [id])
   permissions          InvitePermission[]
   appAccess            InviteAppAccess[]
 
   @@index([companyId, status])
   @@index([email, status])
   @@index([priceListId])
+  @@index([mainPickupAddressId])
 }
 
 model InvitePermission {
@@ -273,78 +324,53 @@ model Category {
 }
 
 model Service {
-  id           String        @id @default(cuid())
-  title        String
-  description  String
-  pricingMode  PricingMode   @default(FIXED)
-  priceCents   Int?
-  isActive     Boolean       @default(true)
-  sortOrder    Int           @default(0)
-  categoryId   String
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  requestItems RequestItem[]
-  category     Category      @relation(fields: [categoryId], references: [id])
+  id          String      @id @default(cuid())
+  title       String
+  description String
+  pricingMode PricingMode @default(FIXED)
+  priceCents  Int?
+  isActive    Boolean     @default(true)
+  sortOrder   Int         @default(0)
+  categoryId  String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  category    Category    @relation(fields: [categoryId], references: [id])
 
   @@index([categoryId])
   @@index([isActive, sortOrder])
 }
 
-model Request {
-  id            String        @id @default(cuid())
-  status        RequestStatus @default(NEW)
-  customerName  String
-  customerEmail String
-  customerPhone String?
-  message       String?
-  preferredFrom DateTime?
-  preferredTo   DateTime?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  items         RequestItem[]
-
-  @@index([status, createdAt])
-}
-
-model RequestItem {
-  id            String   @id @default(cuid())
-  requestId     String
-  serviceId     String?
-  titleSnapshot String
-  quantity      Int      @default(1)
-  notes         String?
-  createdAt     DateTime @default(now())
-  request       Request  @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  service       Service? @relation(fields: [serviceId], references: [id])
-
-  @@index([requestId])
-  @@index([serviceId])
-}
-
 model Product {
-  id                  String          @id @default(cuid())
+  id                  String                   @id @default(cuid())
   name                String
-  code                String          @unique
+  code                String                   @unique
   description         String?
-  sortOrder           Int             @default(0)
-  isActive            Boolean         @default(true)
-  createdAt           DateTime        @default(now())
-  updatedAt           DateTime        @updatedAt
-  allowDeliveryTypes  Boolean         @default(true)
-  allowDemont         Boolean         @default(true)
-  allowExtraServices  Boolean         @default(true)
-  allowHoursInput     Boolean         @default(false)
-  allowInstallOptions Boolean         @default(true)
-  allowPeopleCount    Boolean         @default(false)
-  allowQuantity       Boolean         @default(true)
-  allowReturnOptions  Boolean         @default(true)
-  autoXtraPerPallet   Boolean         @default(false)
-  productType         ProductType     @default(PHYSICAL)
+  sortOrder           Int                      @default(0)
+  isActive            Boolean                  @default(true)
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+  allowDeliveryTypes  Boolean                  @default(true)
+  allowDemont         Boolean                  @default(true)
+  allowExtraServices  Boolean                  @default(true)
+  allowHoursInput     Boolean                  @default(false)
+  allowInstallOptions Boolean                  @default(true)
+  allowPeopleCount    Boolean                  @default(false)
+  allowQuantity       Boolean                  @default(true)
+  allowReturnOptions  Boolean                  @default(true)
+  autoXtraPerPallet   Boolean                  @default(false)
+  productType         ProductType              @default(PHYSICAL)
   autoDeliveryPrice   Json?
   customSections      Json?
   deliveryTypes       Json?
-  allowModelNumber    Boolean         @default(true)
+  allowModelNumber    Boolean                  @default(true)
+  iconKey             String?
+  // Website weight class (light/medium/heavy) — prices the return and the
+  // no-lift floor surcharge (lib/booking/pricing/websiteWeightClass.ts).
+  // Optional: a product without one counts as LIGHT.
+  weightClass         WeightClass?
   options             ProductOption[]
+  priceListProducts   PriceListProduct[]
+  priceListConfigs    PriceListProductConfig[]
 }
 
 model ProductOption {
@@ -353,11 +379,19 @@ model ProductOption {
   code           String
   label          String
   description    String?
+  descriptionEn  String?
   category       String?
   sortOrder      Int             @default(0)
   isActive       Boolean         @default(true)
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
+  // FIXED (every option today) = the existing flat-price behavior, entirely
+  // unchanged. PER_KG/PER_M3 = weight/dimension pricing primitive — see
+  // PricingMode's own comment and lib/booking/pricing/weightDimensionPricing.ts.
+  pricingMode    PricingMode     @default(FIXED)
+  // Assembly type options only: overrides the product's weight class when
+  // picked (Outdoor furniture — "Outdoor chair" is LIGHT, "Lounge" HEAVY).
+  weightClass    WeightClass?
   priceListItems PriceListItem[]
   product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
 
@@ -366,18 +400,27 @@ model ProductOption {
 }
 
 model PriceListItem {
-  id                      String        @id @default(cuid())
-  priceListId             String
-  customerPriceCents      Int
-  subcontractorPriceCents Int
-  isActive                Boolean       @default(true)
-  createdAt               DateTime      @default(now())
-  updatedAt               DateTime      @updatedAt
-  productOptionId         String
-  discountAmountCents     Int?
-  discountEndsAt          DateTime?
-  priceList               PriceList     @relation(fields: [priceListId], references: [id], onDelete: Cascade)
-  productOption           ProductOption @relation(fields: [productOptionId], references: [id], onDelete: Cascade)
+  id                            String        @id @default(cuid())
+  priceListId                   String
+  customerPriceCents            Int
+  subcontractorPriceCents       Int
+  isActive                      Boolean       @default(true)
+  createdAt                     DateTime      @default(now())
+  updatedAt                     DateTime      @updatedAt
+  productOptionId               String
+  discountAmountCents           Int?
+  discountEndsAt                DateTime?
+  // Only meaningful when the option's ProductOption.pricingMode isn't
+  // FIXED — see lib/booking/pricing/weightDimensionPricing.ts.
+  // customerPriceCents/subcontractorPriceCents above double as the
+  // base/minimum charge in that case; these are the per-kg/per-m³ rate
+  // added on top, and the optional ceiling.
+  customerRatePerUnitCents      Int?
+  subcontractorRatePerUnitCents Int?
+  customerMaxChargeCents        Int?
+  subcontractorMaxChargeCents   Int?
+  priceList                     PriceList     @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  productOption                 ProductOption @relation(fields: [productOptionId], references: [id], onDelete: Cascade)
 
   @@unique([priceListId, productOptionId])
   @@index([priceListId, isActive])
@@ -396,6 +439,42 @@ model PriceList {
   membershipPriceLists MembershipPriceList[]
   items                PriceListItem[]
   specialOptions       PriceListSpecialOption[]
+  deliveryOnlyProducts PriceListProduct[]
+  productConfigs       PriceListProductConfig[]
+}
+
+// Links a delivery-only product (no ProductOption, so no PriceListItem — its
+// prices live in Product.deliveryTypes) to the price list it's edited in.
+// Option-based products are tied to a list through their PriceListItems
+// instead; see PriceListSettings.deliveryOnly.
+model PriceListProduct {
+  id          String    @id @default(cuid())
+  priceListId String
+  productId   String
+  createdAt   DateTime  @default(now())
+  priceList   PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([priceListId, productId])
+  @@index([productId])
+}
+
+// Per-price-list delivery pricing for a product. A null column falls back to
+// the matching Product column, so editing one price list never changes another.
+model PriceListProductConfig {
+  id                String    @id @default(cuid())
+  priceListId       String
+  productId         String
+  autoDeliveryPrice Json?
+  deliveryTypes     Json?
+  customSections    Json?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  priceList         PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  product           Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([priceListId, productId])
+  @@index([productId])
 }
 
 model PriceListSpecialOption {
@@ -481,6 +560,9 @@ model Order {
   gsmLastWebhookAt                   DateTime?
   gsmOrderId                         String?
   gsmSentAt                          DateTime?
+  // Last "prepare orders" email (booking archive) — shown in the alerts-column
+  // marker strip. Kept off the email conversation on purpose.
+  prepareEmailSentAt                 DateTime?
   gsmSyncStatus                      String?
   emailThreadToken                   String?                   @unique
   lastInboundEmailAt                 DateTime?
@@ -497,17 +579,36 @@ model Order {
   unreadNotificationCount            Int                       @default(0)
   recurringOrderTemplateId           String?
   recurringOrderOccurrenceDate       String?
+  customPickupAddressId              String?
+  customPickupAddressName            String?
+  customPickupAddressPhone           String?
+  pickupLatitude                     Float?
+  pickupLongitude                    Float?
+  customReturnAddressId              String?
+  customReturnAddressName            String?
+  customReturnAddressPhone           String?
+  returnLatitude                     Float?
+  returnLongitude                    Float?
+  deliveryLatitude                   Float?
+  deliveryLongitude                  Float?
   gsmWebhookEvents                   GsmWebhookEvent[]
   company                            Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customPickupAddress                CustomPickupAddress?      @relation("OrderCustomPickupAddress", fields: [customPickupAddressId], references: [id])
+  customReturnAddress                CustomPickupAddress?      @relation("OrderCustomReturnAddress", fields: [customReturnAddressId], references: [id])
   createdByMembership                Membership                @relation("OrderCreatedByMembership", fields: [createdByMembershipId], references: [id])
   customerMembership                 Membership?               @relation(fields: [customerMembershipId], references: [id])
   lastEditedByMembership             Membership?               @relation("OrderLastEditedByMembership", fields: [lastEditedByMembershipId], references: [id])
   orderAttachments                   OrderAttachment[]
   emailMessages                      OrderEmailMessage[]
+  smsMessages                        OrderSmsMessage[]
   events                             OrderEvent[]
   gsmTasks                           OrderGsmTask[]
   items                              OrderItem[]
   notifications                      OrderNotification[]
+  payments                           OrderPayment[]
+  invoices                           OrderInvoice[]
+  refunds                            OrderRefund[]
+  pendingChanges                     OrderPendingChange[]
   recurringOrderOccurrence           RecurringOrderOccurrence?
   legacyWordpressOrderId             Int?                      @unique
   legacyWordpressAuthorId            Int?
@@ -522,20 +623,53 @@ model Order {
   gdprHoldReason String?
   gdprHoldSetAt  DateTime?
 
-  isWebsiteOrder           Boolean   @default(false)
-  approvedAt               DateTime?
-  rejectedAt               DateTime?
-  actionToken              String?   @unique
-  stripeCheckoutSessionId  String?
-  stripePaymentIntentId    String?
-  stripeAmountChargedCents Int?
-  paymentRequestSentAt     DateTime?
-  paymentReminderSentAt    DateTime?
+  isWebsiteOrder             Boolean          @default(false)
+  // "WHITE_GOODS" for homepage white-goods orders (they open in the admin
+  // WebsiteOrderModal); null for every other order, website or not.
+  websiteOrderKind           String?
+  // What the customer entered (pickup stops, delivery, customer type) — see
+  // lib/orders/websiteBookingDetails.ts.
+  websiteBookingDetails      Json?
+  approvedAt                 DateTime?
+  rejectedAt                 DateTime?
+  // Last time `status` actually changed via the order editor, bulk update or
+  // GSM webhook (the paths that can set failed/completed/invoiced/paid). Drives
+  // the daily missing-partner alert cron. Defaults to now() for new orders;
+  // existing rows were backfilled from order history. Never derive this from
+  // updatedAt — notification activity bumps that.
+  statusChangedAt            DateTime?        @default(now())
+  actionToken                String?          @unique
+  stripeCheckoutSessionId    String?
+  stripePaymentIntentId      String?
+  stripeAmountChargedCents   Int?
+  paymentRequestSentAt       DateTime?
+  paymentReminderSentAt      DateTime?
+  // The temporary customer account ("My order") a homepage order belongs to —
+  // see lib/customerAccounts/. Cleared when the account is deleted.
+  customerAccountId          String?
+  customerAccount            CustomerAccount? @relation(fields: [customerAccountId], references: [id], onDelete: SetNull)
+  // Set (claimed) by the 19:00 day-before-delivery SMS sweep before it sends, so
+  // repeated cron runs and parallel runs never text the same customer twice.
+  dayBeforeDeliverySmsSentAt DateTime?
+  // Same claim pattern for the review-request SMS sent after completion.
+  reviewSmsSentAt            DateTime?
+  // Set only by the GSM webhook when it auto-completes the order (never by
+  // manual/bulk status changes). The review-request SMS keys off this.
+  gsmCompletedAt             DateTime?
+  // Homepage orders paid by manual faktura (lib/orders/manualPayments.ts):
+  // "pending" | "paid"; null before the first faktura. Only the Mark paid
+  // button sets "paid"; any price change recomputes it (nextPaymentStatus).
+  paymentStatus              String?
+  // Homepage orders with a service (installation, packing…): when a private
+  // customer asked for it to be done within the 14-day withdrawal period
+  // (lib/orders/withdrawalConsent.ts). Null = not asked.
+  withdrawalConsentAt        DateTime?
 
   @@unique([companyId, displayId])
   @@unique([recurringOrderTemplateId, recurringOrderOccurrenceDate])
   @@index([companyId, createdAt])
   @@index([status])
+  @@index([status, statusChangedAt])
   @@index([deliveryDate])
   @@index([customerMembershipId])
   @@index([subcontractorMembershipId])
@@ -551,6 +685,142 @@ model Order {
   @@index([status, approvedAt])
   @@index([status, paymentRequestSentAt])
   @@index([status, paymentReminderSentAt])
+  @@index([customPickupAddressId])
+  @@index([customReturnAddressId])
+  @@index([customerAccountId])
+  @@index([isWebsiteOrder, paymentStatus])
+}
+
+// A temporary login for a homepage customer: username = their email, a
+// generated password emailed at order time. Lives only as long as its orders
+// need it (lib/customerAccounts/accountLifetime.ts) and is deleted by the
+// customer-account-cleanup cron. Deliberately separate from User/Session,
+// which grant dashboard access.
+model CustomerAccount {
+  id           String            @id @default(cuid())
+  // Lowercased.
+  email        String            @unique
+  passwordHash String
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  lastLoginAt  DateTime?
+  orders       Order[]
+  sessions     CustomerSession[]
+}
+
+model CustomerSession {
+  id                String          @id @default(cuid())
+  customerAccountId String
+  tokenHash         String          @unique
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  lastSeenAt        DateTime?
+  createdAt         DateTime        @default(now())
+  customerAccount   CustomerAccount @relation(fields: [customerAccountId], references: [id], onDelete: Cascade)
+
+  @@index([customerAccountId, expiresAt])
+}
+
+// One row per completed Stripe charge on an order — an order can be paid in
+// more than one pass (the original total, then a later top-up once staff add
+// items to an already-paid order). Order.stripeAmountChargedCents/
+// stripePaymentIntentId/stripeCheckoutSessionId are kept in sync as a
+// convenience "latest/total" snapshot for existing readers, but this table is
+// the source of truth for "how much has actually been paid so far" and for
+// tracing any individual charge back to its Stripe session for support or
+// refunds. See docs/homepage-ordering-roadmap.md §4.
+model OrderPayment {
+  id                      String        @id @default(cuid())
+  orderId                 String
+  companyId               String
+  stripeCheckoutSessionId String        @unique
+  stripePaymentIntentId   String?
+  amountChargedCents      Int
+  // What this payment covered — see lib/orders/paidOrderSnapshot.ts.
+  orderSnapshot           Json?
+  createdAt               DateTime      @default(now())
+  // Its receipt (kvittering, lib/invoices/paymentReceipts.ts): numbered in
+  // the web-sales series shared with refund credit notes (ReceiptNumber,
+  // shown as W-<n>), emailed to the customer, PDF kept in S3.
+  receiptNumber           Int?          @unique
+  receiptSentAt           DateTime?
+  receiptPdfKey           String?
+  order                   Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refunds                 OrderRefund[]
+
+  @@index([orderId, createdAt])
+  @@index([companyId, createdAt])
+}
+
+// The web-sales sales-document series (shown as W-<n>, lib/invoices/
+// receiptNumbers.ts): one row per number, given to exactly one Stripe payment
+// receipt or refund credit note. The number is the key, so two documents can
+// never share one, and a number is only taken together with its document —
+// the series has no gaps. No foreign keys: a number stays taken even if the
+// order is deleted.
+model ReceiptNumber {
+  number         Int      @id
+  orderPaymentId String?  @unique
+  orderRefundId  String?  @unique
+  createdAt      DateTime @default(now())
+}
+
+// A faktura (or kreditnota) sent for a homepage order while payments are
+// manual — see lib/orders/manualPayments.ts and lib/invoices/. Its number is
+// the order's ID plus the sequence (1042, 1042-2, 1042-K3). The PDF is stored
+// as sent (pdfKey) so the Payment tab shows exactly what the customer got.
+model OrderInvoice {
+  id                 String    @id @default(cuid())
+  orderId            String
+  companyId          String
+  sequence           Int
+  invoiceNumber      String
+  // "invoice" | "refund" (kreditnota).
+  kind               String    @default("invoice")
+  // Incl. VAT, always positive; kind gives the sign.
+  amountCents        Int
+  // The order total (incl. VAT) this entry brought the order up to.
+  totalAfterCents    Int
+  // buildOrderStateSnapshot (lib/orders/paidOrderSnapshot.ts) when sent.
+  orderSnapshot      Json
+  dueDate            DateTime
+  paidAt             DateTime?
+  paidByMembershipId String?
+  pdfKey             String?
+  emailMessageId     String?
+  sentByMembershipId String?
+  createdAt          DateTime  @default(now())
+  order              Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, sequence])
+  @@index([companyId, createdAt])
+}
+
+// Money sent back to the customer through Stripe — one row per Stripe refund,
+// always against one OrderPayment (see lib/orders/orderRefunds.ts). What a
+// payment can still refund is its charge minus these.
+model OrderRefund {
+  id                  String       @id @default(cuid())
+  orderId             String
+  companyId           String
+  orderPaymentId      String
+  stripeRefundId      String       @unique
+  amountRefundedCents Int
+  reason              String?
+  // The order as it was when the refund went out (see paidOrderSnapshot.ts) —
+  // the new "paid" state later changes are compared against.
+  orderSnapshot       Json?
+  createdAt           DateTime     @default(now())
+  // Its credit note (kreditnota, lib/invoices/refundCreditNotes.ts): a number
+  // in the same web-sales series as the receipts (ReceiptNumber).
+  receiptNumber       Int?         @unique
+  receiptSentAt       DateTime?
+  receiptPdfKey       String?
+  order               Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderPayment        OrderPayment @relation(fields: [orderPaymentId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@index([orderPaymentId])
 }
 
 model OrderEvent {
@@ -603,6 +873,51 @@ model OrderEmailMessage {
   @@index([status, createdAt])
   @@index([sentByMembershipId, createdAt])
   @@index([externalMessageId])
+}
+
+model OrderSmsMessage {
+  id                 String         @id @default(cuid())
+  orderId            String
+  companyId          String
+  kind               OrderSmsKind   @default(MANUAL)
+  status             OrderSmsStatus
+  // Raw GatewayAPI delivery state (ENROUTE, DELIVERED, REJECTED, ...) from the
+  // status webhook; `status` is the app-level summary of it.
+  providerStatus     String?
+  errorMessage       String?
+  toPhone            String
+  body               String
+  externalMessageId  String?        @unique
+  sentByMembershipId String?
+  createdAt          DateTime       @default(now())
+  sentAt             DateTime?
+  statusUpdatedAt    DateTime?
+  order              Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sentByMembership   Membership?    @relation("OrderSmsSentByMembership", fields: [sentByMembershipId], references: [id])
+
+  @@index([orderId, createdAt])
+  @@index([companyId, createdAt])
+}
+
+// Editable SMS texts per company. MANUAL templates are picked in the SMS
+// composers. Each automatic kind (DAY_BEFORE_DELIVERY = 19:00 the day before delivery,
+// REVIEW_REQUEST = after completion) has exactly one template per company,
+// and its `enabled` flag is the on/off switch for that automatic SMS.
+model SmsTemplate {
+  id          String          @id @default(cuid())
+  companyId   String
+  kind        SmsTemplateKind @default(MANUAL)
+  name        String
+  // Admin-facing note on what the template is for / when it is sent. Never
+  // part of the SMS itself.
+  description String?
+  body        String
+  enabled     Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  company     Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, kind])
 }
 
 model OrderNotification {
@@ -730,6 +1045,25 @@ model PendingOrderAttachment {
   @@index([sessionId, createdAt])
 }
 
+// Same "upload before the parent record exists" shape as
+// PendingOrderAttachment, but for the public special-goods quote-request
+// flow (see docs/homepage-ordering-roadmap.md §5): scoped by a
+// client-generated random token instead of an authenticated staff session
+// id, since there's no such session for an anonymous website visitor. Rows
+// matching a submitted quote's token are copied into real OrderAttachment
+// rows and deleted, mirroring linkPendingAttachmentsForSessionId.
+model PendingQuoteAttachment {
+  id          String   @id @default(cuid())
+  quoteToken  String
+  filename    String
+  mimeType    String?
+  sizeBytes   Int?
+  storagePath String
+  createdAt   DateTime @default(now())
+
+  @@index([quoteToken, createdAt])
+}
+
 model CompanyOrderCounter {
   companyId  String   @id
   nextNumber Int
@@ -840,6 +1174,7 @@ enum AppModule {
   SCHEDULER
   USER_MANAGEMENT
   DASHBOARD
+  ACCOUNTING
 }
 
 enum AppAccessLevel {
@@ -878,16 +1213,28 @@ enum ProductType {
   LABOR
 }
 
+// Website product weight class: 1 = 0–25 kg, 2 = 26–75 kg, 3 = 75–150 kg.
+enum WeightClass {
+  LIGHT
+  MEDIUM
+  HEAVY
+}
+
 enum PricingMode {
   FIXED
   REQUEST
-}
-
-enum RequestStatus {
-  NEW
-  CONFIRMED
-  REJECTED
-  CANCELLED
+  // Weight/dimension-based pricing primitive — see
+  // lib/booking/pricing/weightDimensionPricing.ts for the calculation
+  // engine. A ProductOption in one of these modes prices as
+  // PriceListItem.customerPriceCents (base/minimum charge) +
+  // customerRatePerUnitCents × quantity (kg or m³), optionally clamped by
+  // customerMaxChargeCents. Schema + engine only for now — not yet wired
+  // into the shared per-card pricing loop (lib/booking/pricing/
+  // fromProductCards.ts) or any customer-facing UI, since no product uses
+  // it yet; see docs/homepage-ordering-roadmap.md §5 for the integration
+  // point once a real one does.
+  PER_KG
+  PER_M3
 }
 
 enum OrderEventType {
@@ -903,6 +1250,24 @@ enum OrderEventType {
 enum OrderEmailDirection {
   OUTBOUND
   INBOUND
+}
+
+enum OrderSmsKind {
+  MANUAL
+  DAY_BEFORE_DELIVERY
+  REVIEW_REQUEST
+}
+
+enum OrderSmsStatus {
+  SENT
+  DELIVERED
+  FAILED
+}
+
+enum SmsTemplateKind {
+  MANUAL
+  DAY_BEFORE_DELIVERY
+  REVIEW_REQUEST
 }
 
 enum OrderEmailStatus {
@@ -1174,15 +1539,15 @@ model ArchiveFolderDefaultRole {
 // this feature can stay "ungrouped" rather than requiring a data backfill;
 // new subfolders/items are required (at the API layer) to specify one.
 model ArchiveSection {
-  id             String              @id @default(cuid())
+  id             String                @id @default(cuid())
   companyId      String
   tenantId       String
   parentFolderId String
   name           String
   description    String?
-  order          Int                 @default(0)
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
+  order          Int                   @default(0)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
   folderCodes    ArchiveFolderCode[]
   itemCodes      ArchiveItemCode[]
   itemShortcuts  ArchiveItemShortcut[]
@@ -1304,15 +1669,15 @@ enum ArchiveContentSectionType {
 // they have no file content to restore, so they're still hard-deleted (see
 // deleteContentSection).
 model ArchiveItemContentSection {
-  id          String                    @id @default(cuid())
-  companyId   String
-  tenantId    String
-  itemId      String
-  type        ArchiveContentSectionType
-  position    Int?
-  deletedAt   DateTime?
-  createdAt   DateTime                  @default(now())
-  updatedAt   DateTime                  @updatedAt
+  id           String                    @id @default(cuid())
+  companyId    String
+  tenantId     String
+  itemId       String
+  type         ArchiveContentSectionType
+  position     Int?
+  deletedAt    DateTime?
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
   textFields   ArchiveItemTextField[]
   fileLinks    ArchiveItemFileSection[]
   spreadsheet  ArchiveItemSpreadsheet?
@@ -1502,4 +1867,29 @@ model ArchiveSharedRecentOpen {
 
   @@unique([userId, entityKind, entityId])
   @@index([companyId, tenantId, userId, openedAt])
+}
+
+// A customer's "My order" change that makes a paid order dearer: it's paid
+// first, so it waits here (the PUT body as sent) until Stripe confirms the
+// payment, then it's applied — or, if it can't be any more, the payment is
+// refunded. See lib/customerAccounts/customerOrderPaidChange.ts.
+model OrderPendingChange {
+  id                      String    @id @default(cuid())
+  orderId                 String
+  companyId               String
+  // Not a relation: the temporary account may be cleaned up meanwhile.
+  customerAccountId       String
+  body                    Json
+  // What the customer is charged, and the order total it was priced at.
+  amountDueCents          Int
+  expectedTotalIncVat     Float
+  // PENDING → APPLYING → APPLIED | FAILED
+  status                  String    @default("PENDING")
+  stripeCheckoutSessionId String?   @unique
+  failureReason           String?
+  createdAt               DateTime  @default(now())
+  resolvedAt              DateTime?
+  order                   Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
 }

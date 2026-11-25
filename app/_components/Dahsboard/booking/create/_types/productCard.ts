@@ -1,7 +1,11 @@
 import type { DeliveryType } from "@/lib/booking/pricing/types";
 import type { OrderPricingSnapshot } from "@/lib/booking/pricing/snapshot";
+import type { SizeDimensionsCm } from "@/lib/booking/pricing/sizeDimensions";
 import type { ProductCustomSection } from "@/lib/products/customSections";
 import type { ProductAutoDeliveryPrice } from "@/lib/products/autoDeliveryPrice";
+import type { TvSetupDetails } from "@/lib/booking/tvSetup";
+import type { WeightClass } from "@/lib/products/weightClass";
+import type { WeightClassPricing } from "@/lib/products/priceListSettings";
 import {
   normalizeDeliveryTypeKey,
   type ProductDeliveryType,
@@ -54,6 +58,13 @@ export type SavedProductCard = {
   etterQty: number;
 
   customSectionSelections: ProductCardCustomSectionSelection[];
+  // Size-priced products (Other furniture): the width/height/length the
+  // customer chose. The volume bracket is derived from these (server-side too) —
+  // see lib/booking/pricing/sizeDimensions.ts.
+  sizeDimensionsCm?: Partial<SizeDimensionsCm> | null;
+  // TV setup (website TV): the customer's TV provider and the checklist items
+  // they confirmed having ready — see lib/booking/tvSetup.ts.
+  tvSetup?: TvSetupDetails | null;
   pricingSnapshot?: OrderPricingSnapshot | null;
   wordpressImportReadOnly?: WordpressImportReadOnlySnapshot | null;
   nulledLineKeysForCustomer?: string[];
@@ -70,6 +81,19 @@ export type CatalogOption = {
   subcontractorPrice: string;
   effectiveCustomerPrice: string;
   active: boolean;
+  // Website assembly type options only: overrides the product's weight class
+  // when picked (lib/booking/pricing/websiteWeightClass.ts).
+  weightClass?: WeightClass | null;
+  // Weight/dimension pricing primitive (see
+  // lib/booking/pricing/weightDimensionPricing.ts) — optional, present only
+  // when the option's pricingMode isn't the default "FIXED". Not yet acted
+  // on by any pricing/UI code; exposed here so a future consumer has it
+  // available without another catalog-shape change.
+  pricingMode?: "FIXED" | "REQUEST" | "PER_KG" | "PER_M3";
+  customerRatePerUnitCents?: number | null;
+  subcontractorRatePerUnitCents?: number | null;
+  customerMaxChargeCents?: number | null;
+  subcontractorMaxChargeCents?: number | null;
 };
 
 export type CatalogProduct = {
@@ -92,6 +116,16 @@ export type CatalogProduct = {
   deliveryTypes: ProductDeliveryType[];
   customSections: ProductCustomSection[];
   options: CatalogOption[];
+  /** DB-stored icon key for the website's white-goods product grid; unused by the dashboard's own booking flow. */
+  iconKey?: string | null;
+  /** Website weight class (return + no-lift floor pricing); null/missing counts as LIGHT. */
+  weightClass?: WeightClass | null;
+  /**
+   * Website only: the weight class prices of the product's own price list
+   * (set when the website catalog loads it), so a mixed order prices each item
+   * by its own list — white goods' light prices differ from furniture's.
+   */
+  weightClassPricing?: WeightClassPricing | null;
 };
 
 export type CatalogSpecialOption = {

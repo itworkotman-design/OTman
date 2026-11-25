@@ -4,7 +4,11 @@ import { getAuthenticatedSession } from "@/lib/auth/session";
 import { requireFullAccessMembership } from "@/lib/products/pricelistAccess";
 import { prisma } from "@/lib/db";
 import { getEffectivePrice } from "@/lib/products/discounts";
-import { getProductConfigMap } from "@/lib/products/productConfig";
+import { parseWeightClassInput } from "@/lib/products/weightClass";
+import {
+  getProductConfigMap,
+  savePriceListProductConfig,
+} from "@/lib/products/productConfig";
 import {
   normalizeProductCustomSections,
   type ProductCustomSection,
@@ -19,12 +23,15 @@ import {
 } from "@/lib/products/deliveryTypes";
 
 type Body = {
+  // The product's website weight class; null clears it.
+  weightClass?: unknown;
   customerPrice?: string | number;
   subcontractorPrice?: string | number;
   isActive?: boolean;
   optionCode?: string;
   optionLabel?: string;
   description?: string | null;
+  descriptionEn?: string | null;
   category?: string | null;
   productName?: string;
 
@@ -113,6 +120,7 @@ async function findPriceListItemById(
     where: { id: itemId },
     select: {
       id: true,
+      priceListId: true,
       productOptionId: true,
       customerPriceCents: true,
       subcontractorPriceCents: true,
@@ -126,6 +134,7 @@ async function findPriceListItemById(
           code: true,
           label: true,
           description: true,
+          descriptionEn: true,
           category: true,
           sortOrder: true,
           product: {
@@ -145,6 +154,7 @@ async function findPriceListItemById(
                 allowModelNumber: true,
                 autoXtraPerPallet: true,
                 autoDeliveryPrice: true,
+                weightClass: true,
               },
             },
         },
@@ -165,6 +175,10 @@ export async function PATCH(
   const { itemId } = await params;
   const body = (await req.json()) as Body;
 
+  const weightClassInput = parseWeightClassInput(body.weightClass);
+  if (!weightClassInput.ok) {
+    return NextResponse.json({ ok: false, reason: "INVALID_WEIGHT_CLASS" }, { status: 400 });
+  }
 
   const existing = await findPriceListItemById(prisma, itemId);
 
@@ -279,6 +293,7 @@ export async function PATCH(
     code?: string;
     label?: string;
     description?: string | null;
+    descriptionEn?: string | null;
     category?: string | null;
     sortOrder?: number;
   } = {};
@@ -293,6 +308,10 @@ export async function PATCH(
 
   if (body.description !== undefined) {
     productOptionData.description = parseOptionalString(body.description);
+  }
+
+  if (body.descriptionEn !== undefined) {
+    productOptionData.descriptionEn = parseOptionalString(body.descriptionEn);
   }
 
   if (body.category !== undefined) {
@@ -316,6 +335,11 @@ export async function PATCH(
     allowHoursInput?: boolean;
     allowModelNumber?: boolean;
     autoXtraPerPallet?: boolean;
+  } = {};
+
+  // Delivery pricing belongs to this item's price list, never to the shared
+  // Product row — other price lists pricing the same product must not change.
+  const priceListPricing: {
     autoDeliveryPrice?: ProductAutoDeliveryPrice;
     deliveryTypes?: ProductDeliveryType[];
     customSections?: ProductCustomSection[];
@@ -391,33 +415,20 @@ export async function PATCH(
   }
 
   if (body.autoDeliveryPrice !== undefined) {
-    productData.autoDeliveryPrice = normalizeProductAutoDeliveryPrice(
+    priceListPricing.autoDeliveryPrice = normalizeProductAutoDeliveryPrice(
       body.autoDeliveryPrice,
     );
   }
 
   if (body.deliveryTypes !== undefined) {
-    productData.deliveryTypes = normalizeProductDeliveryTypes(body.deliveryTypes);
+    priceListPricing.deliveryTypes = normalizeProductDeliveryTypes(body.deliveryTypes);
   }
 
   if (body.customSections !== undefined) {
-    productData.customSections = normalizeProductCustomSections(
+    priceListPricing.customSections = normalizeProductCustomSections(
       body.customSections,
     );
   }
-
-  const deliveryTypesJson =
-    productData.deliveryTypes !== undefined
-      ? JSON.stringify(productData.deliveryTypes)
-      : null;
-  const autoDeliveryPriceJson =
-    productData.autoDeliveryPrice !== undefined
-      ? JSON.stringify(productData.autoDeliveryPrice)
-      : null;
-  const customSectionsJson =
-    productData.customSections !== undefined
-      ? JSON.stringify(productData.customSections)
-      : null;
 
   let updated;
 
@@ -440,12 +451,24 @@ export async function PATCH(
             "allowPeopleCount" = COALESCE(${productData.allowPeopleCount ?? null}, "allowPeopleCount"),
             "allowHoursInput" = COALESCE(${productData.allowHoursInput ?? null}, "allowHoursInput"),
             "allowModelNumber" = COALESCE(${productData.allowModelNumber ?? null}, "allowModelNumber"),
-            "autoXtraPerPallet" = COALESCE(${productData.autoXtraPerPallet ?? null}, "autoXtraPerPallet"),
-            "autoDeliveryPrice" = COALESCE(${autoDeliveryPriceJson}::jsonb, "autoDeliveryPrice"),
-            "deliveryTypes" = COALESCE(${deliveryTypesJson}::jsonb, "deliveryTypes"),
-            "customSections" = COALESCE(${customSectionsJson}::jsonb, "customSections")
+            "autoXtraPerPallet" = COALESCE(${productData.autoXtraPerPallet ?? null}, "autoXtraPerPallet")
           WHERE "id" = ${existing.productOption.productId}
         `;
+      }
+
+      if (weightClassInput.weightClass !== undefined) {
+        await tx.product.update({
+          where: { id: existing.productOption.productId },
+          data: { weightClass: weightClassInput.weightClass },
+        });
+      }
+
+      if (Object.keys(priceListPricing).length > 0) {
+        await savePriceListProductConfig(tx, {
+          priceListId: existing.priceListId,
+          productId: existing.productOption.productId,
+          ...priceListPricing,
+        });
       }
 
       if (Object.keys(productOptionData).length > 0) {
@@ -493,9 +516,10 @@ export async function PATCH(
     discountEndsAt: updated.discountEndsAt,
   });
 
-  const productConfigMap = await getProductConfigMap([
-    updated.productOption.product.id,
-  ]);
+  const productConfigMap = await getProductConfigMap(
+    [updated.productOption.product.id],
+    updated.priceListId,
+  );
   const updatedProduct = updated.productOption.product;
   const rawProductConfig = productConfigMap.get(updatedProduct.id);
   const productSnapshot = {
@@ -559,17 +583,17 @@ export async function PATCH(
       existing.productOption.product.autoXtraPerPallet,
     autoDeliveryPrice:
       rawProductConfig?.autoDeliveryPrice ??
-      productData.autoDeliveryPrice ??
+      priceListPricing.autoDeliveryPrice ??
       normalizeProductAutoDeliveryPrice(
         existing.productOption.product.autoDeliveryPrice,
       ),
     deliveryTypes:
       rawProductConfig?.deliveryTypes ??
-      productData.deliveryTypes ??
+      priceListPricing.deliveryTypes ??
       normalizeProductDeliveryTypes(null),
     customSections:
       rawProductConfig?.customSections ??
-      productData.customSections ??
+      priceListPricing.customSections ??
       normalizeProductCustomSections(null),
   };
 
@@ -587,6 +611,7 @@ export async function PATCH(
         optionCode: updated.productOption.code,
         optionLabel: updated.productOption.label,
         description: updated.productOption.description,
+        descriptionEn: updated.productOption.descriptionEn,
         category: updated.productOption.category,
         sortOrder: updated.productOption.sortOrder,
         customerPrice: centsToNokString(updated.customerPriceCents),
@@ -610,6 +635,10 @@ export async function PATCH(
         autoDeliveryPrice: productSnapshot.autoDeliveryPrice,
         deliveryTypes: productSnapshot.deliveryTypes,
         customSections: productSnapshot.customSections,
+        weightClass:
+          weightClassInput.weightClass !== undefined
+            ? weightClassInput.weightClass
+            : (existing.productOption.product.weightClass ?? null),
       },
     },
     { status: 200 },

@@ -11,10 +11,10 @@ import { formatDisplayDate, formatDisplayDateTime } from "@/lib/dateDisplay";
 import {
   getAdjustedCustomerTotal,
   getAdjustedSubcontractorTotal,
-  parseNokAdjustment,
   getPricingSnapshotCustomerTotal,
   getPricingSnapshotSubcontractorTotal,
 } from "@/lib/orders/orderTotals";
+import { getDriverDisplayLabel } from "@/lib/orders/driverNormalization";
 
 export type BookingArchiveColumnId =
   | "displayId"
@@ -39,6 +39,7 @@ export type BookingArchiveColumnId =
   | "createdAt"
   | "updatedAt"
   | "dnbDiscount"
+  | "pricelist"
   | "priceExVat"
   | "priceSubcontractor"
   | "statusNotes"
@@ -51,6 +52,23 @@ export type BookingArchiveColumn = {
   exportHeader?: string;
   exportWidth?: number;
   getExportValue?: (row: OrderRow) => string | number | null;
+};
+
+// Historical orders may reference a pricelist the viewing user no longer has
+// access to — the column exists purely to identify/filter such orders, never
+// to grant access to the pricelist itself, so it's an opt-in addition on top
+// of the static per-viewMode arrays rather than a default entry in them (see
+// BookingArchiveColumnOptions below).
+export type BookingArchiveColumnOptions = {
+  includePricelist?: boolean;
+};
+
+const PRICELIST_COLUMN: BookingArchiveColumn = {
+  id: "pricelist",
+  label: "Pricelist",
+  exportHeader: "Pricelist",
+  exportWidth: 18,
+  getExportValue: (row) => formatCell(row.priceListName),
 };
 
 const LEGACY_SUMMARY_COLUMN_IDS = new Set([
@@ -112,7 +130,15 @@ function getProtectedCancelledSubcontractorTotal(
   return Math.round((total + Number.EPSILON) * 100) / 100;
 }
 
-export function getEffectiveArchiveCustomerTotal(row: Pick<OrderRow, "status" | "priceExVat" | "pricingSnapshot" | "rabatt" | "leggTil" | "calculatorItems">): number {
+type CustomerTotalRow = Pick<OrderRow, "status" | "priceExVat" | "pricingSnapshot" | "rabatt" | "leggTil" | "calculatorItems" | "websiteOrderKind">;
+
+// The "Price ex. VAT" column, selection sum and export. Every order —
+// homepage (WHITE_GOODS) ones included — stores its total ex. VAT.
+export function getEffectiveArchiveCustomerTotal(row: CustomerTotalRow): number {
+  return getStoredArchiveCustomerTotal(row);
+}
+
+function getStoredArchiveCustomerTotal(row: CustomerTotalRow): number {
   const snapshotTotal = getPricingSnapshotCustomerTotal(row.pricingSnapshot);
   if (snapshotTotal !== null) {
     return snapshotTotal;
@@ -187,7 +213,7 @@ export function getEffectiveArchiveSubcontractorTotal(
 // in the table, and the selection sum has to match or it leaks the customer price.
 export function getSelectedArchiveOrdersPriceTotal(
   orders: Array<
-    Pick<OrderRow, "id" | "status" | "priceExVat" | "priceSubcontractor" | "pricingSnapshot" | "rabatt" | "leggTil" | "subcontractorMinus" | "subcontractorPlus" | "calculatorItems">
+    Pick<OrderRow, "id" | "status" | "priceExVat" | "priceSubcontractor" | "pricingSnapshot" | "rabatt" | "leggTil" | "subcontractorMinus" | "subcontractorPlus" | "calculatorItems" | "websiteOrderKind">
   >,
   selectedOrderIds: string[],
   viewMode: BookingArchiveViewMode,
@@ -337,6 +363,13 @@ const adminColumns: BookingArchiveColumn[] = [
     getExportValue: (row) => formatCell(row.subcontractor),
   },
   {
+    id: "driver",
+    label: "Drivers",
+    exportHeader: "Drivers",
+    exportWidth: 18,
+    getExportValue: (row) => getDriverDisplayLabel(row.driver),
+  },
+  {
     id: "createdAt",
     label: "Created at",
     exportHeader: "Created at",
@@ -360,6 +393,7 @@ const adminColumns: BookingArchiveColumn[] = [
     exportWidth: 18,
     getExportValue: (row) => formatDnbDiscount(getDnbDiscountArchiveAmount(row)),
   },
+  PRICELIST_COLUMN,
   {
     id: "priceExVat",
     label: "Price ex. VAT",
@@ -477,13 +511,6 @@ const subcontractorColumns: BookingArchiveColumn[] = [
     getExportValue: (row) => formatCell(row.customerComments),
   },
   {
-    id: "driver",
-    label: "Driver",
-    exportHeader: "Driver",
-    exportWidth: 18,
-    getExportValue: (row) => formatCell(row.driver),
-  },
-  {
     id: "createdBy",
     label: "Store",
     exportHeader: "Store",
@@ -497,6 +524,7 @@ const subcontractorColumns: BookingArchiveColumn[] = [
     exportWidth: 20,
     getExportValue: (row) => formatDisplayDateTime(row.createdAt),
   },
+  PRICELIST_COLUMN,
   {
     id: "priceSubcontractor",
     label: "Partner price",
@@ -567,6 +595,7 @@ const orderCreatorColumns: BookingArchiveColumn[] = [
     exportWidth: 16,
     getExportValue: (row) => formatDisplayDate(row.deliveryDate),
   },
+  PRICELIST_COLUMN,
   {
     id: "priceExVat",
     label: "Price ex. VAT",
@@ -587,24 +616,72 @@ export const BOOKING_ARCHIVE_COLUMNS: Record<
 
 export function getBookingArchiveColumns(
   viewMode: BookingArchiveViewMode,
+  options?: BookingArchiveColumnOptions,
 ): BookingArchiveColumn[] {
-  return BOOKING_ARCHIVE_COLUMNS[viewMode];
+  const columns = BOOKING_ARCHIVE_COLUMNS[viewMode];
+  return options?.includePricelist
+    ? columns
+    : columns.filter((column) => column.id !== "pricelist");
 }
 
 export function getDefaultVisibleBookingArchiveColumns(
   viewMode: BookingArchiveViewMode,
+  options?: BookingArchiveColumnOptions,
 ): BookingArchiveColumnId[] {
-  return getBookingArchiveColumns(viewMode).map((column) => column.id);
+  return getBookingArchiveColumns(viewMode, options).map((column) => column.id);
+}
+
+// Website orders have no associated store/cashier and never use the DNB
+// discount, so those admin-default columns are just noise on that page.
+// orderNumber stays: it holds the order number the customer was given (the
+// order id, displayId; older orders a random code) and quotes when they get in touch.
+const WEBSITE_ORDERS_HIDDEN_COLUMN_IDS = new Set<BookingArchiveColumnId>([
+  "createdBy",
+  "cashierName",
+  "cashierPhone",
+  "dnbDiscount",
+]);
+
+export function getWebsiteOrdersColumns(): BookingArchiveColumn[] {
+  return getBookingArchiveColumns("ADMIN").filter(
+    (column) => !WEBSITE_ORDERS_HIDDEN_COLUMN_IDS.has(column.id),
+  );
+}
+
+export function getWebsiteOrdersVisibleColumns(): BookingArchiveColumnId[] {
+  return getWebsiteOrdersColumns().map((column) => column.id);
+}
+
+// Same migrations as the admin archive, then narrowed to the website set so a
+// saved layout can never bring a store/cashier/DNB column back.
+export function sanitizeWebsiteOrdersVisibleColumns(
+  columnIds: string[],
+): BookingArchiveColumnId[] {
+  const defaults = getWebsiteOrdersVisibleColumns();
+  const allowed = new Set(defaults);
+  const usable = columnIds.filter((columnId) =>
+    allowed.has(columnId as BookingArchiveColumnId),
+  );
+  if (usable.length === 0) return defaults;
+
+  return sanitizeVisibleBookingArchiveColumns("ADMIN", usable).filter(
+    (columnId) => allowed.has(columnId),
+  );
+}
+
+export function getWebsiteOrdersVisibilityStorageKey(): string {
+  return "booking-archive-visible-columns:WEBSITE_ORDERS";
 }
 
 export function sanitizeVisibleBookingArchiveColumns(
   viewMode: BookingArchiveViewMode,
   columnIds: string[],
+  options?: BookingArchiveColumnOptions,
 ): BookingArchiveColumnId[] {
   const normalizedColumnIds = columnIds.map((columnId) =>
     viewMode === "ADMIN" && columnId === "customerName" ? "createdBy" : columnId,
   );
-  const defaultColumnIds = getDefaultVisibleBookingArchiveColumns(viewMode);
+  const defaultColumnIds = getDefaultVisibleBookingArchiveColumns(viewMode, options);
   const validColumnIds = new Set(defaultColumnIds);
   const sanitized = new Set(
     normalizedColumnIds.filter((columnId): columnId is BookingArchiveColumnId =>
@@ -641,12 +718,13 @@ export function sanitizeVisibleBookingArchiveColumns(
 export function getBookingArchiveExportColumns(
   viewMode: BookingArchiveViewMode,
   visibleColumnIds: string[],
+  options?: BookingArchiveColumnOptions,
 ): BookingArchiveColumn[] {
   const visibleSet = new Set(
-    sanitizeVisibleBookingArchiveColumns(viewMode, visibleColumnIds),
+    sanitizeVisibleBookingArchiveColumns(viewMode, visibleColumnIds, options),
   );
 
-  return getBookingArchiveColumns(viewMode).filter(
+  return getBookingArchiveColumns(viewMode, options).filter(
     (column) => !!column.exportHeader && visibleSet.has(column.id),
   );
 }
@@ -654,5 +732,7 @@ export function getBookingArchiveExportColumns(
 export function getBookingArchiveVisibilityStorageKey(
   viewMode: BookingArchiveViewMode,
 ): string {
-  return `booking-archive-visible-columns:${viewMode}`;
+  return viewMode === "ADMIN"
+    ? "booking-archive-visible-columns:ADMIN:v2"
+    : `booking-archive-visible-columns:${viewMode}`;
 }

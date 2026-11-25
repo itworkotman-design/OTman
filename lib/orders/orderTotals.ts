@@ -1,3 +1,5 @@
+import { parseAdjustmentLines, type AdjustmentLine } from "@/lib/booking/pricing/adjustmentLines";
+
 type PricedOrderLine = {
   cardId?: number;
   productCode?: string | null;
@@ -13,11 +15,17 @@ type PricedOrderLine = {
 
 export type OrderPricingSnapshot = {
   version: 1;
+  // "exVat": a website order priced with ex-VAT prices and its incl.-VAT
+  // total summed per line (websiteVat.ts). Website orders without it are
+  // from before the switch, when their prices were stored incl. VAT
+  // (scripts/convert-website-orders-to-ex-vat.ts).
+  vatBasis?: "exVat";
   nulledOrderExtraKeysForCustomer: string[];
   nulledOrderExtraKeysForSubcontractor: string[];
   customDeviationPrice: number | null;
   customDeviationSubcontractorPrice: number | null;
   customDeviationDescription: string | null;
+  adjustmentLines: AdjustmentLine[];
   customer: {
     subtotalExVat: number;
     discount: number;
@@ -158,17 +166,39 @@ export function getPricingSnapshotCustomerTotalIncVat(snapshot: unknown): number
   return getSnapshotNumber(customer?.totalIncVat);
 }
 
-// Amount to actually charge the customer through Stripe: the stored ex-VAT
-// customer total (with rabatt/leggTil discounts already applied) plus 25%
-// Norwegian VAT. Prefers the order's own pricingSnapshot (computed once at
-// order creation/edit time) and only recomputes from the raw fields as a
-// fallback for orders that predate the snapshot.
-export function getOrderChargeAmountIncVatNok(order: {
+// The customer total incl. VAT and the VAT in it, from a stored snapshot.
+// Every order — homepage (WHITE_GOODS) ones included — stores its prices ex.
+// VAT with the incl.-VAT total beside them. (websiteOrderKind is kept for the
+// callers; it no longer changes anything.)
+export function getPricingSnapshotCustomerVatTotals(
+  snapshot: unknown,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  websiteOrderKind?: string | null,
+): { totalIncVat: number; vat: number } | null {
+  const root = getSnapshotRecord(snapshot);
+  const customer = getSnapshotRecord(root?.customer);
+  const totalIncVat = getSnapshotNumber(customer?.totalIncVat);
+  if (totalIncVat === null) return null;
+  return { totalIncVat, vat: getSnapshotNumber(customer?.vat) ?? roundNok(totalIncVat - totalIncVat / 1.25) };
+}
+
+export type ChargeableOrder = {
   priceExVat: number;
   rabatt: string | null | undefined;
   leggTil: string | null | undefined;
   pricingSnapshot: unknown;
-}): number {
+  // "WHITE_GOODS" = a homepage catalog order (see websiteBookingDetails.ts).
+  websiteOrderKind?: string | null;
+};
+
+// Amount to actually charge the customer through Stripe. Prefers the order's
+// own pricingSnapshot (computed once at order creation/edit time) and only
+// recomputes from the raw fields as a fallback for orders that predate it.
+//
+// Every order stores a real ex-VAT total and is charged it plus 25%
+// Norwegian VAT. A homepage (WHITE_GOODS) order's snapshot holds its total
+// incl. VAT summed per line (lib/booking/pricing/websiteVat.ts).
+export function getOrderChargeAmountIncVatNok(order: ChargeableOrder): number {
   const snapshotTotal = getPricingSnapshotCustomerTotalIncVat(order.pricingSnapshot);
   if (snapshotTotal !== null) {
     return snapshotTotal;
@@ -181,6 +211,19 @@ export function getOrderChargeAmountIncVatNok(order: {
   });
 
   return roundNok(totalExVat * 1.25);
+}
+
+// What's still owed on an order that's already had one or more Stripe
+// charges recorded against it (see lib/orders/orderPayments.ts) — the full
+// order total minus everything paid so far, floored at 0 so an
+// over-payment/rounding edge case never produces a negative "amount owed".
+export function getOrderRemainingBalanceIncVatNok(
+  order: ChargeableOrder,
+  totalPaidCents: number,
+): number {
+  const fullTotal = getOrderChargeAmountIncVatNok(order);
+  const alreadyPaid = totalPaidCents / 100;
+  return roundNok(Math.max(0, fullTotal - alreadyPaid));
 }
 
 function getSnapshotStringArray(value: unknown): string[] {
@@ -213,6 +256,13 @@ export function getPricingSnapshotCustomDeviationDescription(snapshot: unknown):
   return getSnapshotString(root?.customDeviationDescription);
 }
 
+// null = snapshot predates adjustment lines; callers fall back to the summed
+// rabatt/leggTil/subcontractorMinus/subcontractorPlus fields.
+export function getPricingSnapshotAdjustmentLines(snapshot: unknown): AdjustmentLine[] | null {
+  const root = getSnapshotRecord(snapshot);
+  return parseAdjustmentLines(root?.adjustmentLines);
+}
+
 export function buildOrderPricingSnapshot(params: {
   lines: PricedOrderLine[];
   rabatt: string | null | undefined;
@@ -226,6 +276,11 @@ export function buildOrderPricingSnapshot(params: {
   customDeviationPrice?: number | null;
   customDeviationSubcontractorPrice?: number | null;
   customDeviationDescription?: string | null;
+  // A website order's total incl. VAT, summed per line (websiteCustomerTotals)
+  // — kept as is instead of 25% on the total, so it's exactly what the
+  // customer saw and pays.
+  customerTotalIncVat?: number;
+  adjustmentLines?: AdjustmentLine[];
 }): OrderPricingSnapshot {
   const totals = getOrderLinePriceTotals(params.lines);
   const discount = roundNok(parseNokAdjustment(params.rabatt));
@@ -256,22 +311,26 @@ export function buildOrderPricingSnapshot(params: {
   const subcontractorSubtotal = hasSubmittedSubcontractorTotal
     ? roundNok(subcontractorTotal + minus - plus)
     : totals.subcontractorSubtotal ?? 0;
-  const vat = roundNok(totalExVat * 0.25);
+  const totalIncVat =
+    typeof params.customerTotalIncVat === "number" ? roundNok(params.customerTotalIncVat) : roundNok(totalExVat + roundNok(totalExVat * 0.25));
+  const vat = roundNok(totalIncVat - totalExVat);
 
   return {
     version: 1,
+    ...(typeof params.customerTotalIncVat === "number" ? { vatBasis: "exVat" as const } : {}),
     nulledOrderExtraKeysForCustomer: params.nulledOrderExtraKeysForCustomer ?? [],
     nulledOrderExtraKeysForSubcontractor: params.nulledOrderExtraKeysForSubcontractor ?? [],
     customDeviationPrice: params.customDeviationPrice ?? null,
     customDeviationSubcontractorPrice: params.customDeviationSubcontractorPrice ?? null,
     customDeviationDescription: params.customDeviationDescription ?? null,
+    adjustmentLines: params.adjustmentLines ?? [],
     customer: {
       subtotalExVat: customerSubtotal,
       discount,
       extra,
       totalExVat,
       vat,
-      totalIncVat: roundNok(totalExVat + vat),
+      totalIncVat,
     },
     subcontractor: {
       subtotal: subcontractorSubtotal,

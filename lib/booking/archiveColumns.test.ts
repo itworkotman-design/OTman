@@ -5,8 +5,15 @@ import {
   getEffectiveArchiveSubcontractorTotal,
   getSelectedArchiveOrdersPriceTotal,
   getBookingArchiveColumns,
+  getBookingArchiveExportColumns,
+  getBookingArchiveVisibilityStorageKey,
+  getDefaultVisibleBookingArchiveColumns,
   getDnbDiscountArchiveAmount,
+  getWebsiteOrdersColumns,
+  getWebsiteOrdersVisibilityStorageKey,
+  getWebsiteOrdersVisibleColumns,
   sanitizeVisibleBookingArchiveColumns,
+  sanitizeWebsiteOrdersVisibleColumns,
 } from "@/lib/booking/archiveColumns";
 
 function buildOrderRow(overrides?: Partial<OrderRow>): OrderRow {
@@ -64,6 +71,8 @@ function buildOrderRow(overrides?: Partial<OrderRow>): OrderRow {
     createdBy: "",
     lastEditedBy: "",
     subcontractor: "",
+    priceListId: "",
+    priceListName: "",
     ...overrides,
   };
 }
@@ -119,6 +128,34 @@ describe("sanitizeVisibleBookingArchiveColumns", () => {
 
     expect(columnIds).toContain("priceSubcontractor");
     expect(columnIds).not.toContain("priceExVat");
+  });
+
+  it("includes the normalized driver column in the admin archive", () => {
+    const driverColumn = getBookingArchiveColumns("ADMIN").find(
+      (column) => column.id === "driver",
+    );
+
+    expect(driverColumn?.getExportValue?.(buildOrderRow({ driver: "0" }))).toBe(
+      "No driver",
+    );
+    expect(driverColumn?.getExportValue?.(buildOrderRow({ driver: "RONALDS" }))).toBe(
+      "Ronalds",
+    );
+    expect(
+      getBookingArchiveColumns("SUBCONTRACTOR").map((column) => column.id),
+    ).not.toContain("driver");
+    expect(
+      getBookingArchiveColumns("ORDER_CREATOR").map((column) => column.id),
+    ).not.toContain("driver");
+  });
+
+  it("uses the driver-column visibility version only for admin layouts", () => {
+    expect(getBookingArchiveVisibilityStorageKey("ADMIN")).toBe(
+      "booking-archive-visible-columns:ADMIN:v2",
+    );
+    expect(getBookingArchiveVisibilityStorageKey("SUBCONTRACTOR")).toBe(
+      "booking-archive-visible-columns:SUBCONTRACTOR",
+    );
   });
 
   it("exports admin prices as numbers without NOK text", () => {
@@ -369,5 +406,151 @@ describe("sanitizeVisibleBookingArchiveColumns", () => {
     expect(
       getSelectedArchiveOrdersPriceTotal(orders, ["order-2"], "SUBCONTRACTOR"),
     ).toBe(800);
+  });
+});
+
+describe("pricelist column (includePricelist option)", () => {
+  it("excludes the pricelist column by default for every view mode", () => {
+    expect(
+      getBookingArchiveColumns("ADMIN").map((column) => column.id),
+    ).not.toContain("pricelist");
+    expect(
+      getBookingArchiveColumns("SUBCONTRACTOR").map((column) => column.id),
+    ).not.toContain("pricelist");
+    expect(
+      getBookingArchiveColumns("ORDER_CREATOR").map((column) => column.id),
+    ).not.toContain("pricelist");
+  });
+
+  it("includes the pricelist column immediately before priceExVat for ADMIN when opted in", () => {
+    const ids = getBookingArchiveColumns("ADMIN", { includePricelist: true }).map(
+      (column) => column.id,
+    );
+    expect(ids.indexOf("pricelist")).toBe(ids.indexOf("priceExVat") - 1);
+  });
+
+  it("includes the pricelist column immediately before priceExVat for ORDER_CREATOR when opted in", () => {
+    const ids = getBookingArchiveColumns("ORDER_CREATOR", {
+      includePricelist: true,
+    }).map((column) => column.id);
+    expect(ids.indexOf("pricelist")).toBe(ids.indexOf("priceExVat") - 1);
+  });
+
+  it("includes the pricelist column immediately before priceSubcontractor for SUBCONTRACTOR when opted in", () => {
+    const ids = getBookingArchiveColumns("SUBCONTRACTOR", {
+      includePricelist: true,
+    }).map((column) => column.id);
+    expect(ids.indexOf("pricelist")).toBe(ids.indexOf("priceSubcontractor") - 1);
+  });
+
+  it("excludes the pricelist id from the default and sanitized visible columns by default", () => {
+    expect(getDefaultVisibleBookingArchiveColumns("ADMIN")).not.toContain(
+      "pricelist",
+    );
+    expect(
+      sanitizeVisibleBookingArchiveColumns("ADMIN", ["displayId", "pricelist"]),
+    ).not.toContain("pricelist");
+  });
+
+  it("includes the pricelist id in the default and sanitized visible columns when opted in", () => {
+    expect(
+      getDefaultVisibleBookingArchiveColumns("ADMIN", { includePricelist: true }),
+    ).toContain("pricelist");
+    expect(
+      sanitizeVisibleBookingArchiveColumns("ADMIN", ["displayId", "pricelist"], {
+        includePricelist: true,
+      }),
+    ).toContain("pricelist");
+  });
+
+  it("renders the pricelist name for export, falling back to a dash when empty", () => {
+    const withName = getBookingArchiveColumns("ADMIN", {
+      includePricelist: true,
+    }).find((column) => column.id === "pricelist");
+
+    expect(withName?.getExportValue?.(buildOrderRow({ priceListName: "Standard" }))).toBe(
+      "Standard",
+    );
+    expect(withName?.getExportValue?.(buildOrderRow({ priceListName: "" }))).toBe("-");
+  });
+
+  it("excludes the pricelist column from export columns unless opted in", () => {
+    const exportColumns = getBookingArchiveExportColumns("ADMIN", [
+      "displayId",
+      "pricelist",
+    ]);
+    expect(exportColumns.map((column) => column.id)).not.toContain("pricelist");
+
+    const exportColumnsIncluded = getBookingArchiveExportColumns(
+      "ADMIN",
+      ["displayId", "pricelist"],
+      { includePricelist: true },
+    );
+    expect(exportColumnsIncluded.map((column) => column.id)).toContain("pricelist");
+  });
+});
+
+describe("homepage (WHITE_GOODS) orders in the Price ex. VAT column", () => {
+  // Website orders store their prices ex. VAT like every other order, so the
+  // column shows the stored total as it is.
+  it("shows the stored total ex. VAT", () => {
+    expect(getEffectiveArchiveCustomerTotal(buildOrderRow({ websiteOrderKind: "WHITE_GOODS", priceExVat: 35156 }))).toBe(35156);
+  });
+
+  it("uses the pricing snapshot's total the same way", () => {
+    expect(
+      getEffectiveArchiveCustomerTotal(
+        buildOrderRow({ websiteOrderKind: "WHITE_GOODS", priceExVat: 1, pricingSnapshot: { customer: { totalExVat: 1000 } } }),
+      ),
+    ).toBe(1000);
+  });
+
+  it("leaves every other order (real ex-VAT totals) and the partner price alone", () => {
+    expect(getEffectiveArchiveCustomerTotal(buildOrderRow({ priceExVat: 43945 }))).toBe(43945);
+    expect(getEffectiveArchiveSubcontractorTotal(buildOrderRow({ websiteOrderKind: "WHITE_GOODS", priceSubcontractor: 567 }))).toBe(567);
+  });
+
+  it("sums the selection ex. VAT too", () => {
+    const rows = [buildOrderRow({ id: "a", websiteOrderKind: "WHITE_GOODS", priceExVat: 1000 }), buildOrderRow({ id: "b", priceExVat: 100 })];
+    expect(getSelectedArchiveOrdersPriceTotal(rows, ["a", "b"], "ADMIN")).toBe(1100);
+  });
+});
+
+describe("getWebsiteOrdersVisibleColumns", () => {
+  it("shows the public order number the customer was given", () => {
+    expect(getWebsiteOrdersVisibleColumns()).toContain("orderNumber");
+  });
+
+  it("hides the store/cashier/DNB columns that never apply to website orders", () => {
+    const columns = getWebsiteOrdersVisibleColumns();
+    for (const hidden of ["createdBy", "cashierName", "cashierPhone", "dnbDiscount"] as const) {
+      expect(columns).not.toContain(hidden);
+    }
+  });
+});
+
+describe("getWebsiteOrdersColumns", () => {
+  it("offers only the website-relevant columns in the column picker", () => {
+    const ids = getWebsiteOrdersColumns().map((column) => column.id);
+    expect(ids).toEqual(getWebsiteOrdersVisibleColumns());
+    expect(ids).toContain("orderNumber");
+    expect(ids).not.toContain("cashierName");
+  });
+});
+
+describe("sanitizeWebsiteOrdersVisibleColumns", () => {
+  it("drops store/cashier/DNB and unknown ids from a saved layout", () => {
+    expect(sanitizeWebsiteOrdersVisibleColumns(["cashierName", "phone", "bogus", "orderNumber"])).toEqual(["orderNumber", "phone"]);
+  });
+
+  it("falls back to the website defaults when nothing usable is left", () => {
+    expect(sanitizeWebsiteOrdersVisibleColumns([])).toEqual(getWebsiteOrdersVisibleColumns());
+    expect(sanitizeWebsiteOrdersVisibleColumns(["cashierName", "dnbDiscount"])).toEqual(getWebsiteOrdersVisibleColumns());
+  });
+});
+
+describe("getWebsiteOrdersVisibilityStorageKey", () => {
+  it("keeps the website page's column layout separate from the main admin archive", () => {
+    expect(getWebsiteOrdersVisibilityStorageKey()).not.toBe(getBookingArchiveVisibilityStorageKey("ADMIN"));
   });
 });

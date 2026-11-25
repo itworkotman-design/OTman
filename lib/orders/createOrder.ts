@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { Order } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { resolveIncludedKm } from "@/lib/booking/pricing/distanceCharges";
 import { reserveNextManualOrderNumber } from "@/lib/orders/orderNumber";
 import { buildOrderSummaries } from "@/lib/orders/buildOrderSummaries";
 import { getBookingCatalog } from "@/lib/booking/catalog/getBookingCatalog";
@@ -34,6 +35,7 @@ import {
   getSavedOrderPricingSnapshot,
 } from "@/lib/booking/pricing/snapshot";
 import { buildOrderPricingSnapshot, clampOrderPrice } from "@/lib/orders/orderTotals";
+import { resolveOrderAdjustments } from "@/lib/booking/pricing/adjustmentLines";
 import { computeFullOrderTotal } from "@/lib/booking/pricing/computeOrderTotal";
 
 export type CreateOrderFields = {
@@ -45,9 +47,26 @@ export type CreateOrderFields = {
   contactCustomerForCustomTimeWindow: boolean;
   customTimeContactNote: string | null;
   pickupAddress: string | null;
+  // Set only when the pickup came from a custom pickup address; the route
+  // handler has already re-resolved these server-side against the address's
+  // current record, so they're authoritative and safe to persist as-is.
+  customPickupAddressId?: string | null;
+  customPickupAddressName?: string | null;
+  customPickupAddressPhone?: string | null;
+  pickupLatitude?: number | null;
+  pickupLongitude?: number | null;
   extraPickups: ExtraPickupInput[];
   returnAddress: string | null;
+  // Same server-resolved-and-authoritative pattern as the pickup fields
+  // above, but for the return address.
+  customReturnAddressId?: string | null;
+  customReturnAddressName?: string | null;
+  customReturnAddressPhone?: string | null;
+  returnLatitude?: number | null;
+  returnLongitude?: number | null;
   deliveryAddress: string | null;
+  deliveryLatitude?: number | null;
+  deliveryLongitude?: number | null;
   drivingDistance: string | null;
   customerName: string | null;
   phone: string | null;
@@ -76,6 +95,9 @@ export type CreateOrderFields = {
   leggTil: string | null;
   subcontractorMinus: string | null;
   subcontractorPlus: string | null;
+  // Raw submitted lines; when present they override the four summed fields
+  // above (see resolveOrderAdjustments).
+  adjustmentLines?: unknown;
   nulledOrderExtraKeysForCustomer?: string[];
   nulledOrderExtraKeysForSubcontractor?: string[];
   customDeviationPrice?: number | null;
@@ -114,14 +136,40 @@ export type CreateOrderInput = {
 // callers (the HTTP route, or the recurring-order generator) are
 // responsible for catching and translating failures for their own context.
 export async function createOrder(input: CreateOrderInput): Promise<Order> {
-  const { fields } = input;
+  const resolvedAdjustments = resolveOrderAdjustments({
+    submittedLines: input.fields.adjustmentLines,
+    fields: {
+      rabatt: input.fields.rabatt,
+      leggTil: input.fields.leggTil,
+      subcontractorMinus: input.fields.subcontractorMinus,
+      subcontractorPlus: input.fields.subcontractorPlus,
+    },
+    fieldsWereSubmitted: true,
+    existingLines: null,
+  });
+  const fields = { ...input.fields, ...resolvedAdjustments.fields };
 
   const catalog = await getBookingCatalog(input.priceListId);
+  const hasSubmittedTotal = typeof fields.priceExVat === "number";
+  // Only needed when the total is computed here (no client total): the
+  // customer store's free km — its override, else the price list's value.
+  const storeIncludedKm = hasSubmittedTotal
+    ? undefined
+    : resolveIncludedKm(
+        (
+          await prisma.membership.findUnique({
+            where: { id: fields.customerMembershipId },
+            select: { includedKm: true },
+          })
+        )?.includedKm,
+        catalog.priceListSettings,
+      );
   const pricingSource = applyOrderPricingSnapshot({
     catalogProducts: catalog.products,
     catalogSpecialOptions: catalog.specialOptions,
     priceListSettings: catalog.priceListSettings,
     pricingSnapshot: getSavedOrderPricingSnapshot(input.productCards),
+    includedKm: storeIncludedKm,
   });
 
   const summaries = buildOrderSummaries(
@@ -144,7 +192,6 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   // order generator) needs the same full computation run server-side,
   // otherwise the stored total silently under-counts everything BookingEditor
   // shows under "Order extras".
-  const hasSubmittedTotal = typeof fields.priceExVat === "number";
   const computedFullTotal = hasSubmittedTotal
     ? null
     : computeFullOrderTotal({
@@ -165,6 +212,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         subcontractorPlus: fields.subcontractorPlus,
         customDeviationPrice: fields.customDeviationPrice,
         customDeviationSubcontractorPrice: fields.customDeviationSubcontractorPrice,
+        includedKm: pricingSource.includedKm,
       });
 
   const pricingSnapshot = buildOrderPricingSnapshot({
@@ -184,6 +232,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     customDeviationPrice: fields.customDeviationPrice,
     customDeviationSubcontractorPrice: fields.customDeviationSubcontractorPrice,
     customDeviationDescription: fields.customDeviationDescription,
+    adjustmentLines: resolvedAdjustments.lines,
   });
   const finalCustomerTotalExVat = pricingSnapshot.customer.totalExVat;
   const finalSubcontractorTotal = pricingSnapshot.subcontractor.total;
@@ -227,10 +276,22 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       customTimeContactNote: fields.customTimeContactNote,
 
       pickupAddress: fields.pickupAddress,
+      customPickupAddressId: fields.customPickupAddressId ?? null,
+      customPickupAddressName: fields.customPickupAddressName ?? null,
+      customPickupAddressPhone: fields.customPickupAddressPhone ?? null,
+      pickupLatitude: fields.pickupLatitude ?? null,
+      pickupLongitude: fields.pickupLongitude ?? null,
       extraPickupAddress: fields.extraPickups.map((pickup) => pickup.address),
       extraPickupContacts: fields.extraPickups as unknown as Prisma.InputJsonValue,
       deliveryAddress: fields.deliveryAddress,
+      deliveryLatitude: fields.deliveryLatitude ?? null,
+      deliveryLongitude: fields.deliveryLongitude ?? null,
       returnAddress: fields.returnAddress,
+      customReturnAddressId: fields.customReturnAddressId ?? null,
+      customReturnAddressName: fields.customReturnAddressName ?? null,
+      customReturnAddressPhone: fields.customReturnAddressPhone ?? null,
+      returnLatitude: fields.returnLatitude ?? null,
+      returnLongitude: fields.returnLongitude ?? null,
       drivingDistance: fields.drivingDistance,
 
       phone: fields.phone,

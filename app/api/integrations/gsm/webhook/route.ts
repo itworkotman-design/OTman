@@ -312,13 +312,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    // Orders that are completed, invoiced, or paid are considered finalised.
+    // Orders that are completed, invoiced, paid or refunded are considered
+    // finalised (a refunded order's money has gone back — a late GSM
+    // assignment must not reopen it the way it can a cancelled one).
     // GSM webhooks must not alter their status, fields, or events in any way.
     const normalisedOrderStatus = normalizeOrderStatus(orderBeforeUpdate.status);
     const isOrderFinalised =
       normalisedOrderStatus === "completed" ||
       normalisedOrderStatus === "invoiced" ||
-      normalisedOrderStatus === "paid";
+      normalisedOrderStatus === "paid" ||
+      normalisedOrderStatus === "refunded";
 
     if (isOrderFinalised) {
       await prisma.gsmWebhookEvent.update({
@@ -457,6 +460,14 @@ export async function POST(req: Request) {
         gsmLastTaskState: taskState ?? undefined,
         gsmLastWebhookAt: new Date(),
         status: nextStatus ?? undefined,
+        statusChangedAt:
+          nextStatus && normalizeOrderStatus(nextStatus) !== normalizeOrderStatus(orderBeforeUpdate.status)
+            ? new Date()
+            : undefined,
+        // Marks a GSM auto-completion (finalised orders returned early above,
+        // so this is always a fresh completion). The review-request SMS only
+        // fires off this, never off manual status changes.
+        gsmCompletedAt: nextStatus && normalizeOrderStatus(nextStatus) === "completed" ? new Date() : undefined,
       },
     });
 

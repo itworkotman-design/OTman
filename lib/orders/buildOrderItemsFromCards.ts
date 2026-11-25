@@ -4,6 +4,7 @@ import type {
   CatalogSpecialOption,
 } from "@/app/_components/Dahsboard/booking/create/_types/productCard";
 import { DELIVERY_TYPES, OPTION_CODES } from "@/lib/booking/constants";
+import { normalizeHoursInput } from "@/lib/booking/hoursInput";
 import { normalizeProductAutoDeliveryPrice } from "@/lib/products/autoDeliveryPrice";
 import {
   getProductDeliveryTypeCode,
@@ -15,6 +16,7 @@ import {
   canApplyReturnOption,
   findAutomaticXtraSpecialOption,
   getAutomaticXtraDeliveryCardIds,
+  type SharedDeliveryOptions,
   isTransportDeliveryType,
 } from "@/lib/booking/pricing/sharedDeliveryLogic";
 import {
@@ -25,6 +27,10 @@ import {
   normalizedUpper,
 } from "@/lib/booking/pricing/rules";
 import { computeLineKey } from "@/lib/booking/pricing/lineKey";
+import { shouldZeroBaseDeliveryPrice } from "@/lib/booking/pricing/fromProductCards";
+import { resolveSizeBracketCharge, splitSizeBracketOptionIds } from "@/lib/booking/pricing/sizeBrackets";
+import { otherManufacturerLabel } from "@/lib/booking/otherManufacturer";
+import { withTvSetupProvider } from "@/lib/booking/tvSetup";
 
 const PALLET_EXTRA_CODE = "PALLXTRAS1";
 const PALLET_EXTRA_LABEL = "Ekstra pall";
@@ -90,7 +96,7 @@ function getPeopleCount(card: SavedProductCard, product: CatalogProduct | null) 
 
 function getHoursInput(card: SavedProductCard, product: CatalogProduct | null) {
   if (!product?.allowHoursInput) return 1;
-  return Math.max(0.5, card.hoursInput || 1);
+  return normalizeHoursInput(card.hoursInput || 1);
 }
 
 function findBaseProductOption(product: CatalogProduct | null) {
@@ -166,11 +172,19 @@ export function buildOrderItemsFromCards(
   productCards: SavedProductCard[],
   catalogProducts: CatalogProduct[],
   catalogSpecialOptions: CatalogSpecialOption[],
+  options: SharedDeliveryOptions & {
+    // Same flag the pricing engine gets (buildProductBreakdowns): over 100 km
+    // the delivery line is stored at 0 kr, so the lines add up to the total.
+    zeroBaseDeliveryPricesOver100Km?: boolean;
+  } = {},
 ): BuiltOrderItem[] {
+  const zeroBaseDelivery = (deliveryType: SavedProductCard["deliveryType"]) =>
+    shouldZeroBaseDeliveryPrice(deliveryType, false, options.zeroBaseDeliveryPricesOver100Km ?? false);
   const items: BuiltOrderItem[] = [];
   const automaticXtraDeliveryCardIds = getAutomaticXtraDeliveryCardIds(
     productCards,
     catalogProducts,
+    options,
   );
 
   for (const card of productCards) {
@@ -283,7 +297,10 @@ export function buildOrderItemsFromCards(
           })
         : null;
 
-      const customerPriceCents = useXtraDeliveryPricing
+      const zeroed = zeroBaseDelivery(card.deliveryType);
+      const customerPriceCents = zeroed
+        ? 0
+        : useXtraDeliveryPricing
         ? xtraOption
           ? decimalStringToCents(xtraOption.effectiveCustomerPrice)
           : safeInt32Cents(Math.round(
@@ -300,7 +317,9 @@ export function buildOrderItemsFromCards(
             }) * 100,
           ));
 
-      const subcontractorPriceCents = useXtraDeliveryPricing
+      const subcontractorPriceCents = zeroed
+        ? 0
+        : useXtraDeliveryPricing
         ? xtraOption
           ? decimalStringToCents(xtraOption.subcontractorPrice)
           : safeInt32Cents(Math.round(
@@ -319,7 +338,9 @@ export function buildOrderItemsFromCards(
             }) * 100,
           ));
 
-      if (customerPriceCents !== null && customerPriceCents > 0) {
+      // A zeroed (over 100 km) delivery line is kept at 0 kr so the order
+      // still shows which delivery was booked.
+      if (customerPriceCents !== null && (customerPriceCents > 0 || zeroed)) {
         const deliveryTypeCode = getProductDeliveryTypeCode(
           product.deliveryTypes,
           card.deliveryType,
@@ -333,7 +354,9 @@ export function buildOrderItemsFromCards(
           deliveryType: deliveryTypeLabel,
           itemType: "EXTRA_OPTION",
           optionId: xtraOption?.id ?? null,
-          optionCode: xtraOption?.code ?? deliveryTypeCode,
+          // An extra-rate line is XTRA in the calculator too (fromProductCards),
+          // so a "Set to 0" on it (code:XTRA) also nulls this stored line.
+          optionCode: xtraOption?.code ?? (useXtraDeliveryPricing ? OPTION_CODES.XTRA : deliveryTypeCode),
           optionLabel: deliveryTypeLabel ?? "",
           quantity: 1,
           customerPriceCents,
@@ -558,6 +581,18 @@ export function buildOrderItemsFromCards(
     if (product?.allowInstallOptions && product.productType === "PHYSICAL") {
       for (const optionId of card.selectedInstallOptionIds) {
       const option = product?.options.find((o) => o.id === optionId) ?? null;
+      // "— Other manufacturer" assembly is stored with the company the
+      // customer typed, in both the English label and the Norwegian
+      // description (what the archive summary and GSM task print).
+      const named = option
+        ? {
+            ...option,
+            label: otherManufacturerLabel(option.label, option.code, card.modelNumber),
+            description: option.description
+              ? otherManufacturerLabel(option.description, option.code, card.modelNumber)
+              : option.description,
+          }
+        : null;
 
       items.push({
         cardId: card.cardId,
@@ -568,7 +603,7 @@ export function buildOrderItemsFromCards(
         itemType: "INSTALL_OPTION",
         optionId,
         optionCode: option?.code ?? null,
-        optionLabel: option?.label ?? null,
+        optionLabel: named?.label ?? null,
         quantity: amount,
         customerPriceCents: option
           ? decimalStringToCents(getEffectiveCustomerPrice(option))
@@ -576,19 +611,27 @@ export function buildOrderItemsFromCards(
         subcontractorPriceCents: option
           ? decimalStringToCents(option.subcontractorPrice)
           : null,
-        rawData: option ?? undefined,
+        rawData: named ?? undefined,
       });
     }
     }
 
+    // Size brackets (volume / weight) ride along in selectedExtraOptionIds but
+    // are handled separately below, independent of the extras gate.
+    const { sizeIds: sizeBracketIds, otherIds: ordinaryExtraIds } = product
+      ? splitSizeBracketOptionIds(product, card.selectedExtraOptionIds)
+      : { sizeIds: [] as string[], otherIds: card.selectedExtraOptionIds };
+
     if (product?.allowExtraServices && !installSelected) {
-      for (const optionId of card.selectedExtraOptionIds) {
+      for (const optionId of ordinaryExtraIds) {
         const productOption =
           product?.options.find((o) => o.id === optionId) ?? null;
         const specialOption =
           catalogSpecialOptions.find((o) => o.id === optionId) ?? null;
 
-        const option = productOption ?? specialOption;
+        // TV setup is stored with the customer's TV provider, like
+        // "— Other manufacturer" assembly above.
+        const option = productOption ? withTvSetupProvider(productOption, card.tvSetup) : specialOption;
 
         items.push({
           cardId: card.cardId,
@@ -607,6 +650,34 @@ export function buildOrderItemsFromCards(
           subcontractorPriceCents: option
             ? decimalStringToCents(option.subcontractorPrice)
             : null,
+          rawData: option ?? undefined,
+        });
+      }
+    }
+
+    // Both brackets stay on the order (staff and drivers need the real
+    // weight and volume); only the pricier one is charged — the same choice
+    // fromProductCards makes, via lib/booking/pricing/sizeBrackets.ts.
+    if (product && sizeBracketIds.length > 0) {
+      const { chargeableId } = resolveSizeBracketCharge(product, sizeBracketIds);
+
+      for (const optionId of sizeBracketIds) {
+        const option = product.options.find((o) => o.id === optionId) ?? null;
+        const charged = optionId === chargeableId;
+
+        items.push({
+          cardId: card.cardId,
+          productId: card.productId ?? null,
+          productCode: product.code ?? null,
+          productName: product.label ?? null,
+          deliveryType: deliveryTypeLabel,
+          itemType: "EXTRA_OPTION",
+          optionId,
+          optionCode: option?.code ?? null,
+          optionLabel: option?.label ?? null,
+          quantity: amount,
+          customerPriceCents: option ? (charged ? decimalStringToCents(getEffectiveCustomerPrice(option)) : 0) : null,
+          subcontractorPriceCents: option ? (charged ? decimalStringToCents(option.subcontractorPrice) : 0) : null,
           rawData: option ?? undefined,
         });
       }
@@ -651,10 +722,17 @@ export function buildOrderItemsFromCards(
         });
 
     if (product && showReturnOptionForCard && card.selectedReturnOptionId) {
+      // The dashboard's global return choice (RETURNSTORE/RETURNREC) or, for
+      // the website catalog, the product's own return option — same lookup
+      // order as the pricing engine (findSelectedReturnOption).
       const special =
         catalogSpecialOptions.find(
           (o) => o.id === card.selectedReturnOptionId,
-        ) ?? null;
+        ) ??
+        product.options.find(
+          (o) => o.active && isReturnOption(o.category, o.code) && o.id === card.selectedReturnOptionId,
+        ) ??
+        null;
 
       items.push({
         cardId: card.cardId,
@@ -679,6 +757,14 @@ export function buildOrderItemsFromCards(
 
   }
 
+  return applyNulledLineKeys(items, productCards);
+}
+
+// The booking app's "Set to 0" choices (card.nulledLineKeysFor…): a stored
+// line nulled for the customer or the partner is priced 0 on that side.
+// Exported so lines built elsewhere for the same cards (the website's
+// extra-unit and assembly-extra lines) are nulled the same way.
+export function applyNulledLineKeys(items: BuiltOrderItem[], productCards: SavedProductCard[]): BuiltOrderItem[] {
   const nulledLineKeysByCardId = new Map(
     productCards
       .filter((card) => !card.wordpressImportReadOnly)

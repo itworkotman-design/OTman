@@ -27,6 +27,8 @@ export type MembershipUser = {
   logoPath: string | null;
   usernameDisplayColor: string | null;
   status: UserStatus;
+  mainPickupAddressId: string | null;
+  mainPickupAddress: { id: string; name: string; isActive: boolean } | null;
 };
 
 export type Membership = {
@@ -39,6 +41,8 @@ export type Membership = {
   user: MembershipUser;
   priceListIds: string[];
   warehouseEmail: string | null;
+  // Free km override; null = the price list's value (resolveIncludedKm).
+  includedKm: number | null;
   permissions: { permission: AppPermission }[];
   appAccess: AppModuleAccess[];
   dashboardSections: DashboardSectionAccess[];
@@ -61,4 +65,24 @@ export type UserOption = {
   name: string;
   email: string;
   address?: string;
+  // Order creators only: free km override; null = the price list's value
+  // (resolveIncludedKm).
+  includedKm?: number | null;
+  mainPickupAddress?: {
+    id: string;
+    name: string;
+    address: string;
+    latitude: number;
+    longitude: number;
+  } | null;
+  // Global main return to gjenvinning; only set for stores (users with a
+  // main pickup address). Preferred over mainPickupAddress as the default
+  // return address.
+  mainReturnAddress?: {
+    id: string;
+    name: string;
+    address: string;
+    latitude: number;
+    longitude: number;
+  } | null;
 };

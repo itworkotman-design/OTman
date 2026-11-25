@@ -3,11 +3,17 @@
 import { useMemo } from "react";
 import AddressAutocompleteInput from "@/app/_components/Dahsboard/booking/create/AddressAutocompleteInput";
 import {
+  PickupAddressCombobox,
+  type CustomPickupAddressOption,
+} from "@/app/_components/Dahsboard/booking/create/PickupAddressCombobox";
+import { PlusIcon, SearchIcon } from "@/app/_components/Dahsboard/booking/create/fieldIcons";
+import {
   createEmptyExtraPickup,
   getExtraPickupValidation,
   type ExtraPickupInput,
 } from "@/lib/orders/extraPickups";
 import { bookingText, type BookingUiLocale } from "@/lib/booking/bookingUiText";
+import CopyButton from "@/app/_components/utils/CopyButton";
 import type { AddressSelectionMeta } from "@/lib/orders/addressPrecision";
 
 type Pickup = {
@@ -22,6 +28,9 @@ export function PickupLocations({
   mainAddressError,
   mainAddressImprecise = false,
   onMainAddressChange,
+  customPickupAddressId,
+  onSelectCustomPickupAddress,
+  canClearMainAddress = false,
   pickups,
   onPickupsChange,
   locale = "en",
@@ -33,6 +42,11 @@ export function PickupLocations({
   mainAddressError?: string | null;
   mainAddressImprecise?: boolean;
   onMainAddressChange: (value: string, wasSelected?: boolean, meta?: AddressSelectionMeta) => void;
+  customPickupAddressId?: string | null;
+  onSelectCustomPickupAddress?: (address: CustomPickupAddressOption | null) => void;
+  // Shows a remove button on the confirmed main pickup, for admins who need
+  // to leave an order without any pickup (e.g. a direct-to-customer delivery).
+  canClearMainAddress?: boolean;
   pickups: Pickup[];
   onPickupsChange: (pickups: Pickup[]) => void;
   locale?: BookingUiLocale;
@@ -79,17 +93,32 @@ export function PickupLocations({
         <label className="font-bold">
           {t("Pickup address")}
           {required ? <span className="text-red-600">*</span> : null}
+          {!disabled ? <CopyButton value={mainAddress} ariaLabel={t("Copy pickup address")} className="ml-2" /> : null}
         </label>
-        <AddressAutocompleteInput
-          inputId="order-pickup-address"
-          value={disabled ? (overrideValue ?? "") : mainAddress}
-          onChange={(value, wasSelected, meta) => {
-            if (!disabled) handleMainChange(value, wasSelected, meta);
-          }}
-          disabled={disabled}
-          placeholder={t("Enter a location")}
-          locale={locale}
-        />
+        {!disabled && onSelectCustomPickupAddress ? (
+          <PickupAddressCombobox
+            inputId="order-pickup-address"
+            value={mainAddress}
+            onChange={handleMainChange}
+            customPickupAddressId={customPickupAddressId}
+            onSelectCustomPickupAddress={onSelectCustomPickupAddress}
+            onClear={canClearMainAddress ? () => handleMainChange("", false) : undefined}
+            placeholder={t("Enter a location")}
+            locale={locale}
+          />
+        ) : (
+          <AddressAutocompleteInput
+            inputId="order-pickup-address"
+            value={disabled ? (overrideValue ?? "") : mainAddress}
+            onChange={(value, wasSelected, meta) => {
+              if (!disabled) handleMainChange(value, wasSelected, meta);
+            }}
+            disabled={disabled}
+            placeholder={t("Enter a location")}
+            locale={locale}
+            icon={<SearchIcon />}
+          />
+        )}
         {mainAddressError ? (
           <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             {mainAddressError}
@@ -106,10 +135,6 @@ export function PickupLocations({
 
       {!disabled && (
         <div>
-          <div className="flex items-center justify-between py-2">
-            <label className="font-bold">{t("Additional pickup locations")}</label>
-          </div>
-
           <div
             className={[
               additionalDisabled ? "pointer-events-none opacity-50" : "",
@@ -127,6 +152,7 @@ export function PickupLocations({
                     <span className="text-md pl-1 font-semibold">
                       {idx === 0 ? t("Extra pickup") : `${t("Extra pickup")} ${idx + 1}`}
                       {required ? <span className="text-red-600">*</span> : null}
+                      <CopyButton value={pickup.address} ariaLabel={t("Copy pickup address")} className="ml-2" />
                     </span>
 
                     <button
@@ -140,11 +166,39 @@ export function PickupLocations({
                   </div>
 
                   <div className="mb-3">
-                    <AddressAutocompleteInput
+                    <PickupAddressCombobox
                       inputId={`extra-pickup-${pickup.id}-address`}
                       value={pickup.address}
-                      onChange={(value, wasSelected) =>
-                        updatePickup(pickup.id, { address: value, addressSelected: Boolean(wasSelected) })
+                      onChange={(value, wasSelected, meta) =>
+                        updatePickup(pickup.id, {
+                          address: value,
+                          addressSelected: Boolean(wasSelected),
+                          customPickupAddressId: null,
+                          customPickupAddressName: null,
+                          latitude: meta?.latitude ?? null,
+                          longitude: meta?.longitude ?? null,
+                        })
+                      }
+                      customPickupAddressId={pickup.customPickupAddressId}
+                      onSelectCustomPickupAddress={(option) =>
+                        updatePickup(
+                          pickup.id,
+                          option
+                            ? {
+                                address: option.address,
+                                addressSelected: true,
+                                customPickupAddressId: option.id,
+                                customPickupAddressName: option.name,
+                                latitude: option.latitude,
+                                longitude: option.longitude,
+                              }
+                            : {
+                                customPickupAddressId: null,
+                                customPickupAddressName: null,
+                                latitude: null,
+                                longitude: null,
+                              },
+                        )
                       }
                       placeholder={t("Enter a location")}
                       locale={locale}
@@ -227,8 +281,9 @@ export function PickupLocations({
               type="button"
               onClick={addPickup}
               disabled={additionalDisabled}
-              className="customButtonDefault h-10 w-full"
+              className="my-4 flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-lineSecondary p-4 font-medium text-logoblue hover:border-logoblue/50 bg-logoblue/5 disabled:cursor-auto disabled:opacity-50"
             >
+              <PlusIcon />
               {t("Add additional pickup")}
             </button>
           </div>

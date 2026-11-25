@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React from "react";
 import { OrderFields, shown, type HiddenMask } from "@/app/_components/Dahsboard/booking/create/orderFields";
 import { PickupLocations } from "@/app/_components/Dahsboard/booking/create/PickupLocations";
 import { UserOption } from "@/lib/users/types";
-import AddressAutocompleteInput from "@/app/_components/Dahsboard/booking/create/AddressAutocompleteInput";
+import { PickupAddressCombobox } from "@/app/_components/Dahsboard/booking/create/PickupAddressCombobox";
 import OrderAttachmentsSection from "@/app/_components/Dahsboard/booking/create/OrderAttachmentsSection";
+import { RouteIcon } from "@/app/_components/Dahsboard/booking/create/fieldIcons";
 import { type AttachmentCategory, type AttachmentItem } from "@/lib/orders/attachmentCategories";
 import { CUSTOM_DEVIATION_CODE, DEVIATION_FEE_OPTIONS } from "@/lib/booking/pricing/deviationFees";
 import {
@@ -15,6 +16,10 @@ import {
 } from "@/lib/booking/bookingUiText";
 import type { AddressSelectionMeta } from "@/lib/orders/addressPrecision";
 import { ORDER_STATUS_OPTIONS } from "@/lib/orders/statusPresentation";
+import { PRESET_TIME_WINDOWS } from "@/lib/booking/timeWindows";
+import DatePicker from "@/app/_components/utils/DatePicker";
+import CopyButton from "@/app/_components/utils/CopyButton";
+import { toIsoDate } from "@/lib/dates/isoDate";
 
 const LIMITED_CUSTOM_TIME_OPTIONS = Array.from({ length: 48 }, (_, index) => {
   const hours = String(Math.floor(index / 2)).padStart(2, "0");
@@ -117,9 +122,6 @@ type Props = {
 
   orderNumber: string;
   setOrderNumber: React.Dispatch<React.SetStateAction<string>>;
-  showDnbDiscount: boolean;
-  dnbDiscount: boolean;
-  setDnbDiscount: React.Dispatch<React.SetStateAction<boolean>>;
   description: string;
   setDescription: React.Dispatch<React.SetStateAction<string>>;
   modelNr: string;
@@ -146,6 +148,10 @@ type Props = {
   pickupAddress: string;
   setPickupAddress: (value: string, wasSelected?: boolean, meta?: AddressSelectionMeta) => void;
   pickupAddressImprecise?: boolean;
+  customPickupAddressId?: string | null;
+  onSelectCustomPickupAddress?: (
+    address: { id: string; name: string; address: string; latitude: number; longitude: number } | null,
+  ) => void;
   extraPickups: {
     id: string;
     address: string;
@@ -153,6 +159,11 @@ type Props = {
     email: string;
     sendEmail: boolean;
     addressSelected: boolean;
+    customPickupAddressId: string | null;
+    customPickupAddressName: string | null;
+    customPickupAddressPhone: string | null;
+    latitude: number | null;
+    longitude: number | null;
   }[];
   setExtraPickups: React.Dispatch<
     React.SetStateAction<
@@ -163,12 +174,21 @@ type Props = {
         email: string;
         sendEmail: boolean;
         addressSelected: boolean;
+        customPickupAddressId: string | null;
+        customPickupAddressName: string | null;
+        customPickupAddressPhone: string | null;
+        latitude: number | null;
+        longitude: number | null;
       }[]
     >
   >;
   returnAddress: string;
   setReturnAddress: (value: string, wasSelected?: boolean, meta?: AddressSelectionMeta) => void;
   returnAddressImprecise?: boolean;
+  customReturnAddressId?: string | null;
+  onSelectCustomReturnAddress?: (
+    address: { id: string; name: string; address: string; latitude: number; longitude: number } | null,
+  ) => void;
   shouldShowReturnAddress: boolean;
 
   customerLabel: string;
@@ -272,9 +292,6 @@ export default function OrderFieldsForm({
 
   orderNumber,
   setOrderNumber,
-  showDnbDiscount,
-  dnbDiscount,
-  setDnbDiscount,
   description,
   setDescription,
   deliveryDate,
@@ -299,11 +316,15 @@ export default function OrderFieldsForm({
   pickupAddress,
   setPickupAddress,
   pickupAddressImprecise = false,
+  customPickupAddressId = null,
+  onSelectCustomPickupAddress,
   extraPickups,
   setExtraPickups,
   returnAddress,
   setReturnAddress,
   returnAddressImprecise = false,
+  customReturnAddressId = null,
+  onSelectCustomReturnAddress,
   shouldShowReturnAddress,
   customerName,
   setCustomerName,
@@ -380,10 +401,8 @@ export default function OrderFieldsForm({
   isOrderCreator = false,
 }: Props) {
   const t = (text: string) => bookingText(locale, text);
-  const [sundayBlocked, setSundayBlocked] = useState(false);
   const customDeviationOption = DEVIATION_FEE_OPTIONS.find((o) => o.code === CUSTOM_DEVIATION_CODE);
   const isCustomDeviationSelected = Boolean(customDeviationOption) && deviation === customDeviationOption?.englishLabel;
-  const sundayBlockedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showLiftField = shown(hidden, OrderFields.Lift) && floorNo.trim().length > 0;
   const customTimeFromMinutes = parseCustomTimeToMinutes(customTimeFrom);
   const customTimeToMinutes = parseCustomTimeToMinutes(customTimeTo);
@@ -408,22 +427,12 @@ export default function OrderFieldsForm({
     <div className="customContainer mb-20">
       {submitError ? <FieldErrorMessage message={submitError} /> : null}
 
-      {showDnbDiscount ? (
-        <label className="mb-3 flex w-fit items-center gap-2 text-sm font-semibold text-white bg-red-700 px-4 py-2 rounded-2xl">
-          <input
-            type="checkbox"
-            checked={dnbDiscount}
-            onChange={(event) => setDnbDiscount(event.target.checked)}
-          />
-          Add 20% discount
-        </label>
-      ) : null}
-
       {shown(hidden, OrderFields.OrderNumber) && (
         <>
           <h1 className="font-bold py-2">
             {t("Order number")}
             {!allowIncompleteRequiredFields ? <span className="text-red-600">*</span> : null}
+            <CopyButton value={orderNumber} ariaLabel={t("Copy order number")} className="ml-2" />
           </h1>
           <input
             id="order-number"
@@ -449,34 +458,16 @@ export default function OrderFieldsForm({
             {t("Delivery date")}
             {!allowIncompleteRequiredFields ? <span className="text-red-600">*</span> : null}
           </h1>
-          <input
+          <DatePicker
             id="order-delivery-date"
-            type="date"
-            lang={locale === "nb" ? "nb" : "en-GB"}
+            locale={locale}
             value={deliveryDate}
-            min={allowPastDeliveryDates ? undefined : new Date().toISOString().slice(0, 10)}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (isOrderCreator && val) {
-                const [y, m, d] = val.split("-").map(Number);
-                if (new Date(y, m - 1, d).getDay() === 0) {
-                  if (sundayBlockedTimerRef.current) clearTimeout(sundayBlockedTimerRef.current);
-                  setSundayBlocked(true);
-                  sundayBlockedTimerRef.current = setTimeout(() => setSundayBlocked(false), 10000);
-                  return;
-                }
-              }
-              setSundayBlocked(false);
-              setDeliveryDate(val);
-            }}
-            className="customInput w-full"
+            min={allowPastDeliveryDates ? undefined : toIsoDate(new Date())}
+            // Order creators can't book Sundays.
+            disabledWeekdays={isOrderCreator ? [0] : undefined}
+            onChange={setDeliveryDate}
           />
           {deliveryDate ? <DeliveryDayLabel dateStr={deliveryDate} locale={locale} /> : null}
-          {sundayBlocked ? (
-            <span className="mt-1 block text-sm font-medium text-red-600">
-              {locale === "nb" ? "Søndager er ikke tilgjengelige." : "Sundays are not available."}
-            </span>
-          ) : null}
           <FieldErrorMessage message={deliveryDateError} />
           <FieldErrorMessage message={deliveryDateWarning} />
         </>
@@ -505,8 +496,11 @@ export default function OrderFieldsForm({
             className="customInput w-full"
           >
             <option value="">{t("Choose")}</option>
-            <option value="10:00-16:00">10:00-16:00</option>
-            <option value="16:00-21:00">16:00-21:00</option>
+            {PRESET_TIME_WINDOWS.map((preset) => (
+              <option key={preset} value={preset}>
+                {preset}
+              </option>
+            ))}
             <option value="custom">{t("Custom")}</option>
           </select>
 
@@ -650,6 +644,11 @@ export default function OrderFieldsForm({
           mainAddressError={pickupAddressError}
           mainAddressImprecise={pickupAddressImprecise}
           onMainAddressChange={setPickupAddress}
+          customPickupAddressId={customPickupAddressId}
+          onSelectCustomPickupAddress={onSelectCustomPickupAddress}
+          // allowIncompleteRequiredFields is the OWNER/ADMIN flag — only they
+          // may leave an order without a pickup address.
+          canClearMainAddress={allowIncompleteRequiredFields}
           pickups={extraPickups}
           onPickupsChange={setExtraPickups}
           locale={locale}
@@ -662,25 +661,36 @@ export default function OrderFieldsForm({
           <h1 className="font-bold py-2">
             {t("Delivery address")}
             {!allowIncompleteRequiredFields ? <span className="text-red-600">*</span> : null}
+            <CopyButton value={deliveryAddress} ariaLabel={t("Copy delivery address")} className="ml-2" />
           </h1>
-          <AddressAutocompleteInput
+          <PickupAddressCombobox
             inputId="order-delivery-address"
             value={deliveryAddress}
             onChange={setDeliveryAddress}
+            onClear={allowIncompleteRequiredFields ? () => setDeliveryAddress("", false) : undefined}
+            clearLabel="Remove delivery address"
             placeholder={t("Enter a location")}
             locale={locale}
             prioritizeAddresses
+            allowSavedLocations={false}
           />
           <FieldErrorMessage message={deliveryAddressError} />
           <ImpreciseAddressWarning show={deliveryAddressImprecise} locale={locale} />
 
           {shouldShowReturnAddress && (
             <>
-              <h1 className="font-bold py-2">{t("Return address")}</h1>
-              <AddressAutocompleteInput
+              <h1 className="font-bold py-2">
+                {t("Return address")}
+                <CopyButton value={returnAddress} ariaLabel={t("Copy return address")} className="ml-2" />
+              </h1>
+              <PickupAddressCombobox
                 inputId="order-return-address"
                 value={returnAddress}
                 onChange={setReturnAddress}
+                customPickupAddressId={customReturnAddressId}
+                onSelectCustomPickupAddress={onSelectCustomReturnAddress}
+                onClear={allowIncompleteRequiredFields ? () => setReturnAddress("", false) : undefined}
+                clearLabel="Remove return address"
                 placeholder={t("Enter a return location")}
                 locale={locale}
               />
@@ -694,7 +704,19 @@ export default function OrderFieldsForm({
       {shown(hidden, OrderFields.DrivingDistance) && (
         <>
           <h1 className="font-bold py-2">{t("Total driving distance")}</h1>
-          <input value={drivingDistance} onChange={(e) => setDrivingDistance(e.target.value)} className="customInput w-full" />
+          <div className="relative">
+            <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-textColorThird">
+              <RouteIcon />
+            </span>
+            <input
+              value={drivingDistance}
+              onChange={(e) => setDrivingDistance(e.target.value)}
+              className="w-full rounded-xl border border-lineSecondary bg-white py-3 pl-11 pr-12 outline-none focus:border-logoblue/50"
+            />
+            <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-textColorSecond">
+              km
+            </span>
+          </div>
         </>
       )}
 
@@ -712,6 +734,7 @@ export default function OrderFieldsForm({
           <h1 className="font-bold py-2">
             {t("Customer's phone")}
             {!allowIncompleteRequiredFields ? <span className="text-red-600">*</span> : null}
+            <CopyButton value={phone} ariaLabel={t("Copy phone number")} className="ml-2" />
           </h1>
           <input id="order-customer-phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="customInput w-full" />
           <FieldErrorMessage message={phoneError} />
@@ -720,7 +743,10 @@ export default function OrderFieldsForm({
 
       {shown(hidden, OrderFields.CustomerPhone2) && (
         <>
-          <h1 className="font-bold py-2">{t("Additional customer's phone")}</h1>
+          <h1 className="font-bold py-2">
+            {t("Additional customer's phone")}
+            <CopyButton value={phoneTwo} ariaLabel={t("Copy phone number")} className="ml-2" />
+          </h1>
           <input
             id="order-customer-phone-two"
             type="tel"

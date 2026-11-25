@@ -24,6 +24,8 @@ type OrderItemWithRawData = Pick<
 
 type OrderSummaryItem = OrderItemWithRawData & {
   rawData?: unknown;
+  // Appended after the label + quantity, e.g. " (DISCOUNTED)".
+  detailSuffix?: string;
 };
 
 function formatQuantity(quantity: number | null | undefined) {
@@ -72,7 +74,18 @@ function getOptionDetail(item: OrderSummaryItem) {
     return "";
   }
 
-  return `${baseLabel}${formatQuantity(item.quantity)}`;
+  return `${baseLabel}${formatQuantity(item.quantity)}${item.detailSuffix ?? ""}`;
+}
+
+// The priced split of the card's own delivery (full-price unit + extra
+// units): the card line already says which delivery and how many.
+const DELIVERY_PRICE_SOURCES = new Set(["delivery_type_price", "white_goods_extra_unit"]);
+
+function isDeliveryPriceLine(item: OrderSummaryItem) {
+  const raw = item.rawData;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const source = (raw as { source?: unknown }).source;
+  return typeof source === "string" && DELIVERY_PRICE_SOURCES.has(source);
 }
 
 function getModelNumber(rawData: unknown): string | null {
@@ -128,6 +141,9 @@ export function buildOrderSummaryGroups(
 
     for (const item of cardItems) {
       if (item.itemType === "PRODUCT_CARD") {
+        continue;
+      }
+      if (productItem?.deliveryType?.trim() && isDeliveryPriceLine(item)) {
         continue;
       }
 

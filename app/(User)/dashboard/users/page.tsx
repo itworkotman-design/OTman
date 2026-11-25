@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import UserModal from "@/app/_components/Dahsboard/users/UserModal";
 import { AppsRolesTab } from "@/app/_components/Dahsboard/users/AppsRolesTab";
+import { WebsiteUsersTab } from "@/app/_components/Dahsboard/users/WebsiteUsersTab";
 import { useRouter } from "next/navigation";
 import type { AppModule, Role, Membership, PendingInvite } from "@/lib/users/types";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
@@ -11,6 +12,7 @@ import { ALL_MODULES, MODULE_LABELS } from "@/lib/users/appAccessDefaults";
 import { getModuleAccess } from "@/lib/users/access";
 import { canManageTarget } from "@/lib/users/userModal";
 import { getUserLogoDisplayPath } from "@/lib/users/profileAppearance";
+import { pickerPriceLists } from "@/lib/products/websitePriceLists";
 import {
   normalizedIncludes,
   normalizeSearchText,
@@ -30,6 +32,7 @@ const MODULE_BADGE_LABELS: Record<AppModule, string> = {
   SCHEDULER: "SC",
   USER_MANAGEMENT: "UM",
   DASHBOARD: "DA",
+  ACCOUNTING: "AC",
 };
 
 const APP_ICON_STACK_LIMIT = 3;
@@ -115,7 +118,7 @@ function formatLastSeen(lastSeenAt: string | null | undefined, isOnline: boolean
   return new Date(lastSeenAt).toLocaleDateString();
 }
 
-type PageTab = "USERS" | "APPS_ROLES";
+type PageTab = "USERS" | "APPS_ROLES" | "WEBSITE_USERS";
 
 export default function UserPage() {
   const currentUser = useCurrentUser();
@@ -346,6 +349,7 @@ export default function UserPage() {
           [
             { id: "USERS" as const, label: "Users" },
             ...(isUmAdmin ? [{ id: "APPS_ROLES" as const, label: "Apps & roles" }] : []),
+            ...(isUmAdmin ? [{ id: "WEBSITE_USERS" as const, label: "Website users" }] : []),
           ]
         ).map((tab) => (
           <button
@@ -364,6 +368,7 @@ export default function UserPage() {
       </div>
 
       {isUmAdmin && activeTab === "APPS_ROLES" && <AppsRolesTab memberships={users} />}
+      {isUmAdmin && activeTab === "WEBSITE_USERS" && <WebsiteUsersTab />}
 
     {activeTab === "USERS" && (
     <div className="mx-auto min-w-0 w-full max-w-1800">
@@ -383,6 +388,7 @@ export default function UserPage() {
           initialValueWarehouseEmail={selectedUser?.warehouseEmail ?? ""}
           initialValuePhoneNumber={selectedUser?.user.phoneNumber ?? ""}
           initialValueAddress={selectedUser?.user.address ?? ""}
+          initialValueMainPickupAddress={selectedUser?.user.mainPickupAddress ?? null}
           initialValueDescription={selectedUser?.user.description ?? ""}
           initialValueLogoPath={selectedUser?.user.logoPath ?? null}
           initialValueUsernameDisplayColor={
@@ -394,8 +400,12 @@ export default function UserPage() {
           }
           initialValueAppAccess={selectedUser?.appAccess}
           initialValueDashboardSections={selectedUser?.dashboardSections}
-          priceLists={priceLists}
+          priceLists={pickerPriceLists(
+            priceLists,
+            selectedUser?.priceListIds ?? [],
+          )}
           initialPriceListIds={selectedUser?.priceListIds ?? []}
+          initialValueIncludedKm={selectedUser?.includedKm ?? null}
           onSave={async (data) => {
             let logoPath = data.logoPath;
 
@@ -490,6 +500,7 @@ export default function UserPage() {
                   logoPath,
                   usernameDisplayColor: data.usernameDisplayColor || null,
                   priceListIds: data.priceListIds,
+                  includedKm: data.includedKm.trim() === "" ? null : data.includedKm,
                 }),
               },
             );

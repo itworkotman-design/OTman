@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   findUniqueMock: vi.fn(),
   productFindManyMock: vi.fn(),
   queryRawMock: vi.fn(),
+  configFindManyMock: vi.fn(),
   getEffectivePriceMock: vi.fn(),
 }));
 
@@ -29,6 +30,9 @@ vi.mock("@/lib/db", () => ({
     product: {
       findMany: mocks.productFindManyMock,
     },
+    priceListProductConfig: {
+      findMany: mocks.configFindManyMock,
+    },
   },
 }));
 
@@ -41,6 +45,7 @@ import { GET } from "./route";
 describe("GET /api/booking/catalog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.configFindManyMock.mockResolvedValue([]);
     mocks.getEffectivePriceMock.mockImplementation(
       ({ basePrice, discountAmount = null }) =>
         typeof discountAmount === "number" ? basePrice - discountAmount : basePrice,
@@ -118,12 +123,17 @@ describe("GET /api/booking/catalog", () => {
           subcontractorPriceCents: 9000,
           discountAmountCents: 2000,
           discountEndsAt: new Date("2030-01-10T00:00:00.000Z"),
+          customerRatePerUnitCents: null,
+          subcontractorRatePerUnitCents: null,
+          customerMaxChargeCents: null,
+          subcontractorMaxChargeCents: null,
           productOption: {
             id: "option-1",
             code: "OPT-1",
             label: "Small",
             description: "Small van",
             category: "vans",
+            pricingMode: "FIXED",
             product: {
               id: "product-1",
               code: "PROD-1",
@@ -184,6 +194,7 @@ describe("GET /api/booking/catalog", () => {
             description: "Small van",
             category: "vans",
             isActive: true,
+            pricingMode: "FIXED",
           },
         ],
       },
@@ -248,6 +259,11 @@ describe("GET /api/booking/catalog", () => {
               subcontractorPrice: "90",
               effectiveCustomerPrice: "100",
               active: true,
+              pricingMode: "FIXED",
+              customerRatePerUnitCents: null,
+              subcontractorRatePerUnitCents: null,
+              customerMaxChargeCents: null,
+              subcontractorMaxChargeCents: null,
             },
           ],
         },
@@ -293,6 +309,11 @@ describe("GET /api/booking/catalog", () => {
     expect(mocks.findUniqueMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "requested-list" },
+      }),
+    );
+    expect(mocks.configFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ priceListId: "price-list-1" }),
       }),
     );
   });

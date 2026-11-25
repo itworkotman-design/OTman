@@ -42,6 +42,7 @@ async function findPriceListById(
               code: true,
               label: true,
               description: true,
+              descriptionEn: true,
               category: true,
               sortOrder: true,
               product: {
@@ -60,6 +61,7 @@ async function findPriceListById(
                   allowHoursInput: true,
                   allowModelNumber: true,
                   autoXtraPerPallet: true,
+                  weightClass: true,
                 },
               },
             },

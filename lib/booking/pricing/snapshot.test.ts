@@ -189,6 +189,31 @@ describe("order pricing snapshots", () => {
     expect(Object.keys(snapshot.productOptions)).toEqual(["install-1"]);
   });
 
+  // A return kept on the product itself (category "return", e.g. the website
+  // catalogs) is priced from product.options, so it must be frozen there too.
+  it("freezes a selected return option that lives on the product", () => {
+    const product = buildProduct("300");
+    product.options.push({
+      id: "return-1",
+      code: "RETURN_RECYCLING",
+      label: "Return",
+      description: "Return",
+      category: "return",
+      customerPrice: "260",
+      subcontractorPrice: "155",
+      effectiveCustomerPrice: "260",
+      active: true,
+    });
+    const snapshot = buildOrderPricingSnapshot({
+      productCards: [{ ...buildCard(), selectedReturnOptionId: "return-1" }],
+      catalogProducts: [product],
+      catalogSpecialOptions: specialOptions,
+      priceListSettings: createDefaultPriceListSettings(),
+    });
+
+    expect(snapshot.productOptions["return-1"]).toMatchObject({ customerPrice: "260", subcontractorPrice: "155" });
+  });
+
   it("ignores unselected prices from older saved snapshots", () => {
     const card = buildCard();
     const priceListSettings = createDefaultPriceListSettings();
@@ -217,5 +242,59 @@ describe("order pricing snapshots", () => {
     };
 
     expect(pricingSnapshotsEqual(olderSavedSnapshot, current)).toBe(true);
+  });
+});
+
+describe("order pricing snapshots — included km", () => {
+  const priceListSettings = createDefaultPriceListSettings();
+  const build = (includedKm?: number) =>
+    buildOrderPricingSnapshot({
+      productCards: [buildCard()],
+      catalogProducts: [buildProduct("300")],
+      catalogSpecialOptions: specialOptions,
+      priceListSettings,
+      ...(includedKm === undefined ? {} : { includedKm }),
+    });
+  const apply = (pricingSnapshot: OrderPricingSnapshot | null, includedKm?: number) =>
+    applyOrderPricingSnapshot({
+      catalogProducts: [buildProduct("300")],
+      catalogSpecialOptions: specialOptions,
+      priceListSettings,
+      pricingSnapshot,
+      ...(includedKm === undefined ? {} : { includedKm }),
+    });
+
+  // A snapshot saved before included km existed.
+  const withoutIncludedKm = (snapshot: OrderPricingSnapshot): OrderPricingSnapshot => {
+    const copy = { ...snapshot };
+    delete copy.includedKm;
+    return copy;
+  };
+
+  it("stores the included km and keeps it when the store's value changes", () => {
+    const snapshot = build(28);
+    expect(snapshot.includedKm).toBe(28);
+    expect(apply(snapshot, 15).includedKm).toBe(28);
+  });
+
+  it("uses the current value for an order without a snapshot", () => {
+    expect(apply(null, 15).includedKm).toBe(15);
+    expect(apply(null).includedKm).toBe(20);
+  });
+
+  it("treats a snapshot saved before included km existed as 20 km", () => {
+    const olderSnapshot = withoutIncludedKm(build(28));
+    expect(apply(olderSnapshot, 28).includedKm).toBe(20);
+  });
+
+  it("flags a changed included km as a price change", () => {
+    expect(pricingSnapshotsEqual(build(20), build(28))).toBe(false);
+    expect(pricingSnapshotsEqual(build(28), build(28))).toBe(true);
+  });
+
+  it("an older snapshot without included km equals a current 20 km", () => {
+    const olderSnapshot = withoutIncludedKm(build(20));
+    expect(pricingSnapshotsEqual(olderSnapshot, build(20))).toBe(true);
+    expect(pricingSnapshotsEqual(olderSnapshot, build(28))).toBe(false);
   });
 });

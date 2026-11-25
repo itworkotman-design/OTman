@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   membershipFindFirstMock: vi.fn(),
   membershipFindManyMock: vi.fn(),
   priceListFindFirstMock: vi.fn(),
+  priceListFindManyMock: vi.fn(),
   orderFindManyMock: vi.fn(),
   orderCreateMock: vi.fn(),
   orderNotificationFindFirstMock: vi.fn(),
@@ -33,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   pendingDeleteManyMock: vi.fn(),
   transactionMock: vi.fn(),
   queryRawMock: vi.fn(),
+  getVisibleCustomPickupAddressMock: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/session", () => ({
@@ -73,6 +75,10 @@ vi.mock("@/lib/orders/orderNotifications", () => ({
   createOrderNotification: mocks.createOrderNotificationMock,
 }));
 
+vi.mock("@/lib/pickupAddresses/visibility", () => ({
+  getVisibleCustomPickupAddress: mocks.getVisibleCustomPickupAddressMock,
+}));
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     membership: {
@@ -81,6 +87,7 @@ vi.mock("@/lib/db", () => ({
     },
     priceList: {
       findFirst: mocks.priceListFindFirstMock,
+      findMany: mocks.priceListFindManyMock,
     },
     order: {
       findMany: mocks.orderFindManyMock,
@@ -135,6 +142,7 @@ describe("routes in /api/orders", () => {
     mocks.priceListFindFirstMock.mockResolvedValue({
       id: "selected-price-list",
     });
+    mocks.priceListFindManyMock.mockResolvedValue([]);
     mocks.orderNotificationFindFirstMock.mockResolvedValue(null);
     mocks.orderNotificationFindManyMock.mockResolvedValue([]);
     mocks.pendingFindManyMock.mockResolvedValue([]);
@@ -642,6 +650,177 @@ describe("routes in /api/orders", () => {
     });
   });
 
+  describe("GSM / prepare email / SMS markers for the alerts column", () => {
+    function archiveOrder(overrides: Record<string, unknown> = {}) {
+      return {
+        id: "order-1",
+        displayId: 20001,
+        status: "processing",
+        statusNotes: null,
+        deliveryDate: "2030-01-15",
+        timeWindow: "08-12",
+        customerLabel: "Acme",
+        customerName: "Alice",
+        orderNumber: "PO-1",
+        phone: "12345678",
+        email: null,
+        pickupAddress: "Pickup 1",
+        extraPickupAddress: [],
+        extraPickupContacts: null,
+        deliveryAddress: "Delivery 1",
+        returnAddress: null,
+        items: [],
+        productsSummary: "Van",
+        deliveryTypeSummary: "Standard",
+        servicesSummary: "Carry",
+        description: null,
+        cashierName: null,
+        cashierPhone: null,
+        customerComments: null,
+        driverInfo: null,
+        subcontractorMembershipId: null,
+        subcontractor: null,
+        driver: null,
+        createdAt: new Date("2030-01-01T00:00:00.000Z"),
+        updatedAt: new Date("2030-01-02T00:00:00.000Z"),
+        lastInboundEmailAt: null,
+        lastOutboundEmailAt: null,
+        lastNotificationAt: null,
+        needsEmailAttention: false,
+        unreadInboundEmailCount: 0,
+        needsNotificationAttention: false,
+        unreadNotificationCount: 0,
+        priceExVat: 1000,
+        priceSubcontractor: 700,
+        createdByMembershipId: "membership-1",
+        lastEditedByMembershipId: null,
+        customerMembershipId: "membership-1",
+        legacyWordpressAuthorId: null,
+        customerMembership: null,
+        createdByMembership: { user: { username: "store", email: "store@example.com" } },
+        lastEditedByMembership: null,
+        gsmSentAt: new Date("2030-01-03T00:00:00.000Z"),
+        prepareEmailSentAt: new Date("2030-01-03T12:00:00.000Z"),
+        _count: { smsMessages: 2 },
+        smsMessages: [
+          {
+            status: "DELIVERED",
+            createdAt: new Date("2030-01-04T09:00:00.000Z"),
+            sentAt: new Date("2030-01-04T09:00:01.000Z"),
+            statusUpdatedAt: new Date("2030-01-04T09:00:05.000Z"),
+          },
+        ],
+        ...overrides,
+      };
+    }
+
+    beforeEach(() => {
+      mocks.getAuthenticatedSessionMock.mockResolvedValue({ userId: "user-1", activeCompanyId: "company-1" });
+      mocks.membershipFindManyMock.mockResolvedValue([]);
+    });
+
+    it("GET only sends the detailed marker fields (no separate yes/no flags)", async () => {
+      mocks.membershipFindFirstMock.mockResolvedValue({
+        id: "membership-1",
+        companyId: "company-1",
+        role: "ADMIN",
+        permissions: [],
+      });
+      mocks.orderFindManyMock.mockResolvedValue([archiveOrder()]);
+
+      const json = await (await GET(new Request("http://localhost/api/orders"))).json();
+
+      expect(json.orders[0]).not.toHaveProperty("sentToGsm");
+      expect(json.orders[0]).not.toHaveProperty("smsSent");
+      // Failed SMS don't count towards smsCount.
+      expect(mocks.orderFindManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            gsmSentAt: true,
+            prepareEmailSentAt: true,
+            _count: { select: { smsMessages: { where: { status: { not: "FAILED" } } } } },
+          }),
+        }),
+      );
+    });
+
+    it("GET gives admins the GSM send time and the latest SMS status, time and sent count", async () => {
+      mocks.membershipFindFirstMock.mockResolvedValue({
+        id: "membership-1",
+        companyId: "company-1",
+        role: "ADMIN",
+        permissions: [],
+      });
+      mocks.orderFindManyMock.mockResolvedValue([
+        archiveOrder(),
+        archiveOrder({
+          id: "order-2",
+          displayId: 20002,
+          gsmSentAt: null,
+          prepareEmailSentAt: null,
+          _count: { smsMessages: 0 },
+          smsMessages: [
+            { status: "FAILED", createdAt: new Date("2030-01-05T10:00:00.000Z"), sentAt: null, statusUpdatedAt: null },
+          ],
+        }),
+        archiveOrder({ id: "order-3", displayId: 20003, _count: { smsMessages: 0 }, smsMessages: [] }),
+      ]);
+
+      const json = await (await GET(new Request("http://localhost/api/orders"))).json();
+
+      expect(json.orders).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "order-1",
+            gsmSentAt: "2030-01-03T00:00:00.000Z",
+            prepareEmailSentAt: "2030-01-03T12:00:00.000Z",
+            smsStatus: "DELIVERED",
+            // Status time wins over send time.
+            smsAt: "2030-01-04T09:00:05.000Z",
+            smsCount: 2,
+          }),
+          // Falls back to createdAt when the SMS never got sent.
+          expect.objectContaining({ id: "order-2", gsmSentAt: null, prepareEmailSentAt: null, smsStatus: "FAILED", smsAt: "2030-01-05T10:00:00.000Z", smsCount: 0 }),
+          expect.objectContaining({ id: "order-3", smsStatus: null, smsAt: null, smsCount: 0 }),
+        ]),
+      );
+      expect(mocks.orderFindManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            smsMessages: {
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: { status: true, createdAt: true, sentAt: true, statusUpdatedAt: true },
+            },
+          }),
+        }),
+      );
+    });
+
+    it("GET never exposes the markers to order creators", async () => {
+      mocks.membershipFindFirstMock.mockResolvedValue({
+        id: "membership-1",
+        companyId: "company-1",
+        role: "USER",
+        permissions: [{ permission: "BOOKING_CREATE" }],
+      });
+      mocks.orderFindManyMock.mockResolvedValue([archiveOrder()]);
+
+      const json = await (await GET(new Request("http://localhost/api/orders"))).json();
+
+      expect(json.orders).toEqual([
+        expect.objectContaining({
+          id: "order-1",
+          gsmSentAt: null,
+          prepareEmailSentAt: null,
+          smsStatus: null,
+          smsAt: null,
+          smsCount: 0,
+        }),
+      ]);
+    });
+  });
+
   it("GET filters the admin store dropdown by assigned customer membership", async () => {
     mocks.getAuthenticatedSessionMock.mockResolvedValue({
       userId: "admin-1",
@@ -672,6 +851,500 @@ describe("routes in /api/orders", () => {
               createdByMembershipId: "store-membership",
             },
           ],
+        }),
+      }),
+    );
+  });
+
+  it("GET filters and normalizes equivalent driver names", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "admin-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "admin-membership",
+      role: "ADMIN",
+      permissions: [],
+    });
+
+    const candidateBase = {
+      displayId: 20001,
+      deliveryDate: "2030-01-15",
+      timeWindow: "08-12",
+      extraPickupAddress: [],
+      needsEmailAttention: false,
+      unreadInboundEmailCount: 0,
+      needsNotificationAttention: false,
+      unreadNotificationCount: 0,
+      createdByMembership: {
+        user: { username: "creator", email: "creator@example.com" },
+      },
+      customerMembership: null,
+    };
+    const candidates = [
+      { ...candidateBase, id: "order-1", driver: "Ronalds" },
+      { ...candidateBase, id: "order-2", displayId: 20002, driver: "ronallds" },
+      { ...candidateBase, id: "order-3", displayId: 20003, driver: "Alice" },
+    ];
+    const fullOrders = candidates.slice(0, 2).map((candidate) => ({
+      ...candidate,
+      status: "processing",
+      items: [],
+      customerLabel: "Acme",
+      customerName: "Customer",
+      createdAt: new Date("2030-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2030-01-02T00:00:00.000Z"),
+      createdByMembershipId: "admin-membership",
+      customerMembershipId: null,
+      lastEditedByMembershipId: null,
+      lastEditedByMembership: null,
+      legacyWordpressAuthorId: null,
+      events: [],
+    }));
+    mocks.orderFindManyMock
+      .mockResolvedValueOnce(candidates)
+      .mockResolvedValueOnce(fullOrders);
+
+    const res = await GET(
+      new Request("http://localhost/api/orders?driver=Ronalds&page=1&rowsPerPage=10"),
+    );
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.orders).toHaveLength(2);
+    expect(data.orders.map((order: { driver: string }) => order.driver)).toEqual([
+      "Ronalds",
+      "Ronalds",
+    ]);
+  });
+
+  it("GET ignores the driver filter for non-admin members", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "user-membership",
+      role: "USER",
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+
+    const candidateBase = {
+      displayId: 20001,
+      deliveryDate: "2030-01-15",
+      timeWindow: "08-12",
+      extraPickupAddress: [],
+      needsEmailAttention: false,
+      unreadInboundEmailCount: 0,
+      needsNotificationAttention: false,
+      unreadNotificationCount: 0,
+      createdByMembership: {
+        user: { username: "creator", email: "creator@example.com" },
+      },
+      customerMembership: null,
+    };
+    const candidates = [
+      { ...candidateBase, id: "order-1", driver: "Ronalds" },
+      { ...candidateBase, id: "order-2", displayId: 20002, driver: "Alice" },
+    ];
+    const fullOrders = candidates.map((candidate) => ({
+      ...candidate,
+      status: "processing",
+      items: [],
+      customerLabel: "Acme",
+      customerName: "Customer",
+      createdAt: new Date("2030-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2030-01-02T00:00:00.000Z"),
+      createdByMembershipId: "user-membership",
+      customerMembershipId: "user-membership",
+      lastEditedByMembershipId: null,
+      lastEditedByMembership: null,
+      legacyWordpressAuthorId: null,
+      events: [],
+    }));
+    mocks.orderFindManyMock
+      .mockResolvedValueOnce(candidates)
+      .mockResolvedValueOnce(fullOrders);
+
+    const res = await GET(
+      new Request("http://localhost/api/orders?driver=Ronalds&page=1&rowsPerPage=10"),
+    );
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.orders).toHaveLength(2);
+  });
+
+  it("GET resolves the pricelist name for orders that reference one", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      companyId: "company-1",
+      role: "USER",
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+    mocks.orderFindManyMock.mockResolvedValue([
+      {
+        id: "order-1",
+        displayId: 20001,
+        status: "processing",
+        statusNotes: null,
+        deliveryDate: "2030-01-15",
+        timeWindow: "08-12",
+        customerLabel: "Acme",
+        customerName: "Alice",
+        orderNumber: "PO-1",
+        phone: "12345678",
+        email: null,
+        pickupAddress: "Pickup 1",
+        extraPickupAddress: [],
+        extraPickupContacts: null,
+        deliveryAddress: "Delivery 1",
+        returnAddress: null,
+        items: [],
+        productsSummary: "Van",
+        deliveryTypeSummary: "Standard",
+        servicesSummary: "Carry",
+        description: null,
+        cashierName: null,
+        cashierPhone: null,
+        customerComments: null,
+        driverInfo: null,
+        subcontractorMembershipId: null,
+        subcontractor: null,
+        driver: null,
+        createdAt: new Date("2030-01-01T00:00:00.000Z"),
+        updatedAt: new Date("2030-01-02T00:00:00.000Z"),
+        lastInboundEmailAt: null,
+        lastOutboundEmailAt: null,
+        lastNotificationAt: null,
+        needsEmailAttention: false,
+        unreadInboundEmailCount: 0,
+        needsNotificationAttention: false,
+        unreadNotificationCount: 0,
+        priceExVat: 1000,
+        priceSubcontractor: 700,
+        priceListId: "price-list-1",
+        createdByMembershipId: "membership-1",
+        lastEditedByMembershipId: null,
+        customerMembershipId: "membership-1",
+        legacyWordpressAuthorId: null,
+        customerMembership: {
+          user: { username: "assigned-store", email: "store@example.com" },
+        },
+        createdByMembership: {
+          user: { username: "creator", email: "creator@example.com" },
+        },
+        lastEditedByMembership: null,
+      },
+    ]);
+    mocks.priceListFindManyMock.mockResolvedValue([
+      { id: "price-list-1", name: "Standard" },
+    ]);
+
+    const res = await GET(new Request("http://localhost/api/orders"));
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      ok: true,
+      orders: [
+        expect.objectContaining({
+          id: "order-1",
+          priceListId: "price-list-1",
+          priceListName: "Standard",
+        }),
+      ],
+      page: 1,
+      rowsPerPage: 25,
+    });
+    expect(mocks.priceListFindManyMock).toHaveBeenCalledWith({
+      where: { id: { in: ["price-list-1"] } },
+      select: { id: true, name: true },
+    });
+  });
+
+  it("GET maps orders without a pricelist to empty id/name instead of crashing", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      companyId: "company-1",
+      role: "USER",
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+    mocks.orderFindManyMock.mockResolvedValue([
+      {
+        id: "order-1",
+        displayId: 20001,
+        status: "processing",
+        statusNotes: null,
+        deliveryDate: "2030-01-15",
+        timeWindow: "08-12",
+        customerLabel: "Acme",
+        customerName: "Alice",
+        orderNumber: "PO-1",
+        phone: "12345678",
+        email: null,
+        pickupAddress: "Pickup 1",
+        extraPickupAddress: [],
+        extraPickupContacts: null,
+        deliveryAddress: "Delivery 1",
+        returnAddress: null,
+        items: [],
+        productsSummary: "Van",
+        deliveryTypeSummary: "Standard",
+        servicesSummary: "Carry",
+        description: null,
+        cashierName: null,
+        cashierPhone: null,
+        customerComments: null,
+        driverInfo: null,
+        subcontractorMembershipId: null,
+        subcontractor: null,
+        driver: null,
+        createdAt: new Date("2030-01-01T00:00:00.000Z"),
+        updatedAt: new Date("2030-01-02T00:00:00.000Z"),
+        lastInboundEmailAt: null,
+        lastOutboundEmailAt: null,
+        lastNotificationAt: null,
+        needsEmailAttention: false,
+        unreadInboundEmailCount: 0,
+        needsNotificationAttention: false,
+        unreadNotificationCount: 0,
+        priceExVat: 1000,
+        priceSubcontractor: 700,
+        priceListId: null,
+        createdByMembershipId: "membership-1",
+        lastEditedByMembershipId: null,
+        customerMembershipId: "membership-1",
+        legacyWordpressAuthorId: null,
+        customerMembership: {
+          user: { username: "assigned-store", email: "store@example.com" },
+        },
+        createdByMembership: {
+          user: { username: "creator", email: "creator@example.com" },
+        },
+        lastEditedByMembership: null,
+      },
+    ]);
+
+    const res = await GET(new Request("http://localhost/api/orders"));
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      ok: true,
+      orders: [
+        expect.objectContaining({
+          id: "order-1",
+          priceListId: "",
+          priceListName: "",
+        }),
+      ],
+      page: 1,
+      rowsPerPage: 25,
+    });
+    expect(mocks.priceListFindManyMock).not.toHaveBeenCalled();
+  });
+
+  it("GET marks which rows are website orders, so the table can tint them", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      companyId: "company-1",
+      role: "USER",
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+    mocks.orderFindManyMock.mockResolvedValue([
+      {
+        id: "order-1",
+        displayId: 20001,
+        status: "processing",
+        statusNotes: null,
+        deliveryDate: "2030-01-15",
+        timeWindow: "08-12",
+        customerLabel: "Acme",
+        customerName: "Alice",
+        orderNumber: "PO-1",
+        phone: "12345678",
+        email: null,
+        pickupAddress: "Pickup 1",
+        extraPickupAddress: [],
+        extraPickupContacts: null,
+        deliveryAddress: "Delivery 1",
+        returnAddress: null,
+        items: [],
+        productsSummary: "Van",
+        deliveryTypeSummary: "Standard",
+        servicesSummary: "Carry",
+        description: null,
+        cashierName: null,
+        cashierPhone: null,
+        customerComments: null,
+        driverInfo: null,
+        subcontractorMembershipId: null,
+        subcontractor: null,
+        driver: null,
+        createdAt: new Date("2030-01-01T00:00:00.000Z"),
+        updatedAt: new Date("2030-01-02T00:00:00.000Z"),
+        lastInboundEmailAt: null,
+        lastOutboundEmailAt: null,
+        lastNotificationAt: null,
+        needsEmailAttention: false,
+        unreadInboundEmailCount: 0,
+        needsNotificationAttention: false,
+        unreadNotificationCount: 0,
+        priceExVat: 1000,
+        priceSubcontractor: 700,
+        priceListId: null,
+        createdByMembershipId: "membership-1",
+        lastEditedByMembershipId: null,
+        customerMembershipId: "membership-1",
+        legacyWordpressAuthorId: null,
+        isWebsiteOrder: true,
+        customerMembership: {
+          user: { username: "assigned-store", email: "store@example.com" },
+        },
+        createdByMembership: {
+          user: { username: "creator", email: "creator@example.com" },
+        },
+        lastEditedByMembership: null,
+      },
+    ]);
+
+    const res = await GET(new Request("http://localhost/api/orders"));
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      ok: true,
+      orders: [
+        expect.objectContaining({ id: "order-1", isWebsiteOrder: true }),
+      ],
+      page: 1,
+      rowsPerPage: 25,
+    });
+  });
+
+  it("GET filters orders by the selected pricelist id", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "admin-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "admin-membership",
+      role: "ADMIN",
+      permissions: [],
+    });
+    mocks.orderFindManyMock.mockResolvedValue([]);
+
+    const res = await GET(
+      new Request(
+        "http://localhost/api/orders?pricelistId=price-list-1&page=1&rowsPerPage=10",
+      ),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.orderFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          companyId: "company-1",
+          priceListId: "price-list-1",
+        }),
+      }),
+    );
+  });
+
+  it("GET filters orders with no pricelist assigned via the none sentinel", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "admin-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "admin-membership",
+      role: "ADMIN",
+      permissions: [],
+    });
+    mocks.orderFindManyMock.mockResolvedValue([]);
+
+    const res = await GET(
+      new Request(
+        "http://localhost/api/orders?pricelistId=__none__&page=1&rowsPerPage=10",
+      ),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.orderFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          companyId: "company-1",
+          priceListId: null,
+        }),
+      }),
+    );
+  });
+
+  it("GET applies the pricelist filter for a subcontractor's own scoped orders too", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "sub-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "sub-membership",
+      role: "USER",
+      permissions: [],
+    });
+    mocks.canCreateOrdersMock.mockReturnValue(false);
+    mocks.orderFindManyMock.mockResolvedValue([]);
+
+    const res = await GET(
+      new Request(
+        "http://localhost/api/orders?pricelistId=price-list-1&page=1&rowsPerPage=10",
+      ),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.orderFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          companyId: "company-1",
+          subcontractorMembershipId: "sub-membership",
+          priceListId: "price-list-1",
+        }),
+      }),
+    );
+  });
+
+  it("GET filters orders by the selected custom pickup address id", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "admin-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "admin-membership",
+      role: "ADMIN",
+      permissions: [],
+    });
+    mocks.orderFindManyMock.mockResolvedValue([]);
+
+    const res = await GET(
+      new Request(
+        "http://localhost/api/orders?customPickupAddressId=cpa-1&page=1&rowsPerPage=10",
+      ),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.orderFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          companyId: "company-1",
+          customPickupAddressId: "cpa-1",
         }),
       }),
     );
@@ -971,6 +1644,51 @@ describe("routes in /api/orders", () => {
     );
   });
 
+  it("POST stores adjustment lines and derives the summed fields from them", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "USER",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "creator", email: "creator@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+
+    const adjustmentLines = [
+      { id: "d1", kind: "discount", description: "Damaged box", amount: 500 },
+      { id: "d2", kind: "discount", description: "Loyal customer", amount: 100 },
+      { id: "e1", kind: "extra", description: "Stairs", amount: 250 },
+    ];
+
+    const res = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          productCards: [{ cardId: 1, productId: "product-1" }],
+          orderNumber: "PO-1",
+          rabatt: "1",
+          adjustmentLines,
+          priceExVat: 1000,
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.orderCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          rabatt: "600",
+          leggTil: "250",
+          subcontractorMinus: null,
+          pricingSnapshot: expect.objectContaining({ adjustmentLines }),
+        }),
+      }),
+    );
+  });
+
   it("POST treats a bare +47 prefix as an empty optional phone field", async () => {
     mocks.getAuthenticatedSessionMock.mockResolvedValue({
       userId: "user-1",
@@ -1185,6 +1903,469 @@ describe("routes in /api/orders", () => {
         }),
       }),
     );
+  });
+
+  it("POST stores a custom pickup address reference and its authoritative snapshot", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "USER",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "creator", email: "creator@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+    mocks.getVisibleCustomPickupAddressMock.mockResolvedValue({
+      id: "cpa-1",
+      name: "Power Storo",
+      address: "Storo Storsenter 1, 0587 Oslo",
+      latitude: 59.945,
+      longitude: 10.7669,
+    });
+
+    const res = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          productCards: [{ cardId: 1, productId: "product-1" }],
+          orderNumber: "PO-1",
+          customPickupAddressId: "cpa-1",
+          // A manipulated client value here must be ignored — the server
+          // always re-resolves the authoritative address/coordinates by id.
+          pickupAddress: "Some other address the client typed",
+        }),
+      }),
+    );
+
+    expect(mocks.getVisibleCustomPickupAddressMock).toHaveBeenCalledWith(
+      "cpa-1",
+      "user-1",
+      "company-1",
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.orderCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          customPickupAddressId: "cpa-1",
+          customPickupAddressName: "Power Storo",
+          pickupAddress: "Storo Storsenter 1, 0587 Oslo",
+          pickupLatitude: 59.945,
+          pickupLongitude: 10.7669,
+        }),
+      }),
+    );
+  });
+
+  it("POST rejects a custom pickup address that isn't visible to the caller's store", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "USER",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "creator", email: "creator@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+    mocks.getVisibleCustomPickupAddressMock.mockResolvedValue(null);
+
+    const res = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          productCards: [{ cardId: 1, productId: "product-1" }],
+          orderNumber: "PO-1",
+          customPickupAddressId: "cpa-unauthorized",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toEqual({
+      ok: false,
+      reason: "PICKUP_ADDRESS_NOT_AVAILABLE",
+    });
+    expect(mocks.orderCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("POST ignores a leftover custom pickup address id when the order has no pickup (install/return only)", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "USER",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "creator", email: "creator@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+    mocks.getVisibleCustomPickupAddressMock.mockResolvedValue({
+      id: "cpa-1",
+      name: "Power Storo",
+      address: "Storo Storsenter 1, 0587 Oslo",
+      latitude: 59.945,
+      longitude: 10.7669,
+    });
+
+    const res = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          productCards: [{ cardId: 1, productId: "product-1", deliveryType: "INSTALL_ONLY" }],
+          orderNumber: "PO-1",
+          customPickupAddressId: "cpa-1",
+          pickupAddress: "No shop pickup address",
+          pickupLatitude: 59.945,
+          pickupLongitude: 10.7669,
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.getVisibleCustomPickupAddressMock).not.toHaveBeenCalled();
+    expect(mocks.orderCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          pickupAddress: "No shop pickup address",
+          customPickupAddressId: null,
+          customPickupAddressName: null,
+          pickupLatitude: null,
+          pickupLongitude: null,
+        }),
+      }),
+    );
+  });
+
+  it("POST rejects a blank pickup or delivery address from a non-admin", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "USER",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "creator", email: "creator@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+
+    for (const body of [{ pickupAddress: "", deliveryAddress: "Delivery 1" }, { pickupAddress: "Pickup 1", deliveryAddress: "" }]) {
+      const res = await POST(
+        new Request("http://localhost/api/orders", {
+          method: "POST",
+          body: JSON.stringify({ productCards: [{ cardId: 1, productId: "product-1" }], orderNumber: "PO-1", ...body }),
+        }),
+      );
+
+      expect(res.status).toBe(403);
+      await expect(res.json()).resolves.toMatchObject({ ok: false, reason: "ADDRESS_REMOVAL_ADMIN_ONLY" });
+    }
+
+    expect(mocks.orderCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("POST allows an admin to create an order with no pickup or delivery address", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "ADMIN",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "admin", email: "admin@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+
+    const res = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          productCards: [{ cardId: 1, productId: "product-1" }],
+          orderNumber: "PO-1",
+          pickupAddress: "",
+          deliveryAddress: "",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+  });
+
+  it("POST ignores a leftover custom return address id when the return address is empty", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "USER",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "creator", email: "creator@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+    mocks.getVisibleCustomPickupAddressMock.mockResolvedValue({
+      id: "cra-1",
+      name: "Power Retur",
+      address: "Retur Storo, 0587 Oslo",
+      latitude: 59.9,
+      longitude: 10.7,
+    });
+
+    const res = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          productCards: [{ cardId: 1, productId: "product-1" }],
+          orderNumber: "PO-1",
+          customReturnAddressId: "cra-1",
+          returnAddress: "",
+          returnLatitude: 59.9,
+          returnLongitude: 10.7,
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.getVisibleCustomPickupAddressMock).not.toHaveBeenCalled();
+    expect(mocks.orderCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          returnAddress: null,
+          customReturnAddressId: null,
+          customReturnAddressName: null,
+          returnLatitude: null,
+          returnLongitude: null,
+        }),
+      }),
+    );
+  });
+
+  it("POST leaves the custom pickup address reference and snapshot fields empty for a normal searched address", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "USER",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "creator", email: "creator@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+
+    const res = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          productCards: [{ cardId: 1, productId: "product-1" }],
+          orderNumber: "PO-1",
+          pickupAddress: "Some normal searched address",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.getVisibleCustomPickupAddressMock).not.toHaveBeenCalled();
+    expect(mocks.orderCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          customPickupAddressId: null,
+          customPickupAddressName: null,
+          pickupAddress: "Some normal searched address",
+          pickupLatitude: null,
+          pickupLongitude: null,
+        }),
+      }),
+    );
+  });
+
+  it("POST keeps a manually-submitted pickup/return/delivery coordinate for a normal searched address", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "USER",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "creator", email: "creator@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+
+    const res = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          productCards: [{ cardId: 1, productId: "product-1" }],
+          orderNumber: "PO-1",
+          pickupAddress: "Some normal searched address",
+          pickupLatitude: 59.9,
+          pickupLongitude: 10.7,
+          returnAddress: "Some other searched address",
+          returnLatitude: 60.1,
+          returnLongitude: 11.1,
+          deliveryAddress: "Delivery address",
+          deliveryLatitude: 59.8,
+          deliveryLongitude: 10.6,
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.orderCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          pickupLatitude: 59.9,
+          pickupLongitude: 10.7,
+          returnLatitude: 60.1,
+          returnLongitude: 11.1,
+          deliveryLatitude: 59.8,
+          deliveryLongitude: 10.6,
+        }),
+      }),
+    );
+  });
+
+  it("POST drops an out-of-range manually-submitted coordinate", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "USER",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "creator", email: "creator@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+
+    const res = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          productCards: [{ cardId: 1, productId: "product-1" }],
+          orderNumber: "PO-1",
+          deliveryAddress: "Delivery address",
+          deliveryLatitude: 999,
+          deliveryLongitude: 10.6,
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.orderCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          deliveryLatitude: null,
+          deliveryLongitude: 10.6,
+        }),
+      }),
+    );
+  });
+
+  it("POST stores an extra pickup's saved-address reference and its authoritative snapshot", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "USER",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "creator", email: "creator@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+    mocks.getVisibleCustomPickupAddressMock.mockResolvedValue({
+      id: "cpa-2",
+      name: "Power Slependen",
+      address: "Slependen 1, 1341 Slependen",
+      latitude: 59.85,
+      longitude: 10.45,
+    });
+
+    const res = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          productCards: [{ cardId: 1, productId: "product-1" }],
+          orderNumber: "PO-1",
+          extraPickups: [
+            {
+              address: "Some other address the client typed",
+              phone: "",
+              email: "",
+              sendEmail: true,
+              customPickupAddressId: "cpa-2",
+            },
+          ],
+        }),
+      }),
+    );
+
+    expect(mocks.getVisibleCustomPickupAddressMock).toHaveBeenCalledWith("cpa-2", "user-1", "company-1");
+    expect(res.status).toBe(200);
+    expect(mocks.orderCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          extraPickupAddress: ["Slependen 1, 1341 Slependen"],
+          extraPickupContacts: [
+            expect.objectContaining({
+              address: "Slependen 1, 1341 Slependen",
+              customPickupAddressId: "cpa-2",
+              customPickupAddressName: "Power Slependen",
+              latitude: 59.85,
+              longitude: 10.45,
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("POST rejects an extra pickup's saved address that isn't visible to the caller's store", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      id: "membership-1",
+      role: "USER",
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+      user: { username: "creator", email: "creator@example.com" },
+      permissions: [{ permission: "BOOKING_CREATE" }],
+    });
+    mocks.getVisibleCustomPickupAddressMock.mockResolvedValue(null);
+
+    const res = await POST(
+      new Request("http://localhost/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          productCards: [{ cardId: 1, productId: "product-1" }],
+          orderNumber: "PO-1",
+          extraPickups: [
+            {
+              address: "Store 2",
+              phone: "",
+              email: "",
+              sendEmail: true,
+              customPickupAddressId: "cpa-unauthorized",
+            },
+          ],
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toEqual({
+      ok: false,
+      reason: "PICKUP_ADDRESS_NOT_AVAILABLE",
+    });
+    expect(mocks.orderCreateMock).not.toHaveBeenCalled();
   });
 
   it("POST sends an internal notification email after a successful create", async () => {

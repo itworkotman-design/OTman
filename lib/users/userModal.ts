@@ -1,6 +1,6 @@
 import React from "react";
 import type { AppModule, DashboardSection, Role } from "@/lib/users/types";
-import { defaultAppAccessRows } from "@/lib/users/appAccessDefaults";
+import { ALL_MODULES, defaultAppAccessRows } from "@/lib/users/appAccessDefaults";
 import { ALL_DASHBOARD_SECTIONS } from "@/lib/users/dashboardSections";
 
 export type { Role };
@@ -31,6 +31,8 @@ export interface UserFormData {
   logoFile: File | null;
   usernameDisplayColor: string;
   priceListIds: string[];
+  // Free km override as typed; "" = use the price list's value.
+  includedKm: string;
   appAccess: AppAccessFormRow[];
   dashboardSections: DashboardSectionFormRow[];
   provisionMode: UserProvisionMode;
@@ -49,6 +51,10 @@ export interface UserModalProps {
   initialValueWarehouseEmail?: string;
   initialValuePhoneNumber: string;
   initialValueAddress: string;
+  // Read-only: when set, the address field displays this address's name and
+  // can't be edited here — assignment happens on the pickup-addresses
+  // settings page, not in this modal.
+  initialValueMainPickupAddress?: { id: string; name: string; isActive: boolean } | null;
   initialValueDescription: string;
   initialValueLogoPath?: string | null;
   initialValueUsernameDisplayColor?: string | null;
@@ -61,6 +67,7 @@ export interface UserModalProps {
   targetRole: Role;
   priceLists?: { id: string; name: string }[];
   initialPriceListIds?: string[];
+  initialValueIncludedKm?: number | null;
 }
 
 export type UserFormSource = Pick<
@@ -78,7 +85,16 @@ export type UserFormSource = Pick<
   | "initialValueAppAccess"
   | "initialValueDashboardSections"
   | "initialPriceListIds"
+  | "initialValueIncludedKm"
 >;
+
+// The saved rows, one per module in ALL_MODULES order. A module the user has no saved row for (one added after the
+// user was created, e.g. ACCOUNTING) is shown as off, which is what getModuleAccess reads a missing row as; without
+// it the module wouldn't show at all, and saving would fail normalizeAppAccessInput's "every module" check.
+function completeAppAccess(saved: AppAccessFormRow[], role: Role): AppAccessFormRow[] {
+  const defaults = new Map(defaultAppAccessRows(role, []).map((r) => [r.module, r]));
+  return ALL_MODULES.map((module) => saved.find((r) => r.module === module) ?? { module, enabled: false, level: defaults.get(module)?.level ?? "VIEWER" });
+}
 
 export function buildInitialForm(source: UserFormSource): UserFormData {
   const role = (source.initialValueRole || "USER") as Role;
@@ -96,9 +112,11 @@ export function buildInitialForm(source: UserFormSource): UserFormData {
     role,
     active: source.initialValueActive,
     priceListIds: source.initialPriceListIds ?? [],
+    includedKm:
+      source.initialValueIncludedKm == null ? "" : String(source.initialValueIncludedKm),
     appAccess:
       source.initialValueAppAccess && source.initialValueAppAccess.length > 0
-        ? source.initialValueAppAccess
+        ? completeAppAccess(source.initialValueAppAccess, role)
         : defaultAppAccessRows(role, []),
     dashboardSections:
       source.initialValueDashboardSections && source.initialValueDashboardSections.length > 0

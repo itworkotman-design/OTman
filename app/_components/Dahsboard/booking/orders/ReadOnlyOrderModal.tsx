@@ -24,8 +24,16 @@ import {
   parseDistanceKm,
   parsePriceSetting,
 } from "@/lib/booking/pricing/orderCalculatorExtras";
+import { usesFullDistanceKmPricing } from "@/lib/booking/pricing/distanceCharges";
 import type { PriceListSettings } from "@/lib/products/priceListSettings";
 import type { PriceLookup } from "@/lib/booking/pricing/types";
+import WebsitePartnerOrderView, { downloadWebsitePartnerPdf, useWebsitePartnerView } from "./WebsitePartnerOrderView";
+import {
+  adjustmentLinesForView,
+  adjustmentLinesFromLegacy,
+  type AdjustmentLine,
+} from "@/lib/booking/pricing/adjustmentLines";
+import { renderAdjustmentRowsHtml } from "./adjustmentRowsHtml";
 
 type ReadOnlyOrder = {
   id: string;
@@ -80,6 +88,7 @@ type FullOrderResponse = {
     id: string;
     legacyWordpressOrderId?: number | null;
     legacyWordpressDrivingDistance?: string | null;
+    createdAt?: string | null;
     priceListId: string;
     productCards: SavedProductCard[];
     pickupAddress: string;
@@ -104,6 +113,7 @@ type FullOrderResponse = {
     customDeviationPrice?: number | null;
     customDeviationSubcontractorPrice?: number | null;
     customDeviationDescription?: string;
+    adjustmentLines?: AdjustmentLine[];
   };
   reason?: string;
 };
@@ -122,6 +132,7 @@ type AdminCalculatorState = {
   priceExVat: number;
   priceSubcontractor: number;
   hasWordpressReadOnlyRows: boolean;
+  adjustmentLines: AdjustmentLine[] | null;
 };
 
 type PdfDetailRow = {
@@ -166,8 +177,7 @@ function roundMoney(value: number) {
 }
 
 function formatQty(qty: number) {
-  const rounded = Math.round(qty * 2) / 2;
-  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+  return String(Math.round(qty * 4) / 4);
 }
 
 function escapeHtml(value: string | number | null | undefined) {
@@ -210,7 +220,21 @@ function getPdfDetailRows(order: ReadOnlyOrder): PdfDetailRow[] {
 }
 
 
-function renderAdminCalculatorHtml(state: AdminCalculatorState, isSubcontractor: boolean) {
+// The viewer's own adjustment lines: customer discount/extra for order
+// creators and admins, partner minus/plus for partners. Partners viewing a
+// WordPress-imported order with read-only rows don't get adjustments, same
+// as the on-screen calculator.
+function getViewerAdjustmentLines(
+  state: AdminCalculatorState,
+  isSubcontractor: boolean,
+  legacyFields: Pick<ReadOnlyOrder, "rabatt" | "leggTil" | "subcontractorMinus" | "subcontractorPlus">,
+): AdjustmentLine[] {
+  if (isSubcontractor && state.hasWordpressReadOnlyRows) return [];
+  const lines = state.adjustmentLines ?? adjustmentLinesFromLegacy(legacyFields);
+  return adjustmentLinesForView(lines, isSubcontractor ? "partner" : "customer");
+}
+
+function renderAdminCalculatorHtml(state: AdminCalculatorState, isSubcontractor: boolean, order: ReadOnlyOrder) {
   const result = calculateBookingPricing({
     productBreakdowns: state.productBreakdowns,
     priceLookup: state.priceLookup,
@@ -255,10 +279,15 @@ function renderAdminCalculatorHtml(state: AdminCalculatorState, isSubcontractor:
   const totalExVat = roundMoney(isSubcontractor ? state.priceSubcontractor : state.priceExVat);
   const vat = roundMoney(totalExVat * 0.25);
   const totalIncVat = roundMoney(totalExVat + vat);
+  const adjustmentRowsHtml = renderAdjustmentRowsHtml(
+    getViewerAdjustmentLines(state, isSubcontractor, order),
+    isSubcontractor ? "partner" : "customer",
+  );
 
   return `
     <aside class="calculator-card">
       <div class="calculator-lines">${groupsHtml}</div>
+      ${adjustmentRowsHtml ? `<div class="calculator-adjustments">${adjustmentRowsHtml}</div>` : ""}
       <div class="calculator-summary">
         <div class="priceRow total-row"><div>Total</div><strong>${escapeHtml(formatMoney(totalExVat, { forceDecimals: true }))}</strong></div>
         <div class="priceRow"><div>MVA (25%)</div><strong>${escapeHtml(formatMoney(vat, { forceDecimals: true }))}</strong></div>
@@ -341,6 +370,7 @@ function downloadOrderPdf(order: ReadOnlyOrder, viewMode: BookingArchiveViewMode
           .priceRow:last-child {
             border-bottom: 0;
           }
+          .calculator-adjustments { border-bottom: 2px solid #d8dee8; padding: 8px 0; }
           .calculator-summary { padding-top: 12px; }
           .total-row { font-size: 20px; font-weight: 700; }
           .empty-calculator { margin: 0; color: #64748b; }
@@ -350,7 +380,7 @@ function downloadOrderPdf(order: ReadOnlyOrder, viewMode: BookingArchiveViewMode
         <h1>Ordredetaljer</h1>
         <div class="pdf-layout">
           <table><tbody>${detailRowsHtml}</tbody></table>
-          ${calculatorState ? renderAdminCalculatorHtml(calculatorState, isSubcontractor) : `<p>Calculator missing data.</p>`}
+          ${calculatorState ? renderAdminCalculatorHtml(calculatorState, isSubcontractor, order) : `<p>Calculator missing data.</p>`}
         </div>
         <script>window.onload = function() { window.print(); }</script>
       </body>
@@ -576,6 +606,9 @@ function useAdminCalculatorState(order: ReadOnlyOrder | null) {
         feeExtraWork: fullOrder.feeExtraWork,
         extraPickups: fullOrder.extraPickups,
         shouldUseNativeDistancePricing,
+        useFullDistanceKmPricing: usesFullDistanceKmPricing(fullOrder.createdAt),
+        // Frozen on the order's snapshot; 20 for orders saved before it existed.
+        includedKm: pricingSource.includedKm,
         nulledOrderExtraKeysForCustomer: fullOrder.nulledOrderExtraKeysForCustomer,
         nulledOrderExtraKeysForSubcontractor: fullOrder.nulledOrderExtraKeysForSubcontractor,
         customDeviationPrice: fullOrder.customDeviationPrice,
@@ -586,6 +619,7 @@ function useAdminCalculatorState(order: ReadOnlyOrder | null) {
       priceExVat: fullOrder.priceExVat,
       priceSubcontractor: fullOrder.priceSubcontractor,
       hasWordpressReadOnlyRows,
+      adjustmentLines: fullOrder.adjustmentLines ?? null,
     };
   }, [catalog, fullOrder]);
 
@@ -620,9 +654,15 @@ function AdminStyleReadOnlyCalculator({
   const isSubcontractor = viewMode === "SUBCONTRACTOR";
   const hideWordpressImportWarnings = viewMode === "SUBCONTRACTOR" || viewMode === "ORDER_CREATOR";
 
-  const hideSubcontractorAdjustments = isSubcontractor && calculatorState.hasWordpressReadOnlyRows;
 
   const calculatorLocale = locale ?? "nb";
+
+  const adjustmentLines = getViewerAdjustmentLines(calculatorState, isSubcontractor, {
+    rabatt,
+    leggTil,
+    subcontractorMinus,
+    subcontractorPlus,
+  });
 
   return (
     <CalculatorDisplayNew
@@ -633,10 +673,7 @@ function AdminStyleReadOnlyCalculator({
       adminView={false}
       hideWordpressImportWarnings={hideWordpressImportWarnings}
       showSubcontractorPrices={isSubcontractor}
-      rabatt={isSubcontractor ? "" : rabatt}
-      leggTil={isSubcontractor ? "" : leggTil}
-      subcontractorMinus={isSubcontractor && !hideSubcontractorAdjustments ? subcontractorMinus : ""}
-      subcontractorPlus={isSubcontractor && !hideSubcontractorAdjustments ? subcontractorPlus : ""}
+      adjustmentLines={adjustmentLines}
       sidebarMode={false}
       locale={calculatorLocale}
     />
@@ -644,7 +681,13 @@ function AdminStyleReadOnlyCalculator({
 }
 
 export default function ReadOnlyOrderModal({ open, order, viewMode, locale, onClose }: Props) {
-  const { calculatorState, loading: calculatorLoading, error: calculatorError } = useAdminCalculatorState(order);
+  // A homepage website order (delivery or move) is shown from what's stored
+  // on it (partner-view), never re-priced with the dashboard engine below —
+  // which doesn't know website pricing (and a move has no product cards).
+  const website = useWebsitePartnerView(open ? (order?.id ?? null) : null);
+  const { calculatorState, loading: calculatorLoading, error: calculatorError } = useAdminCalculatorState(
+    website.status === "other" ? order : null,
+  );
   const allAttachments = useOrderAttachments(order?.id ?? null);
   const podAttachments = allAttachments.filter((a) => a.filename.startsWith("pod-"));
   const receiptAttachments = allAttachments.filter((a) => a.category === "RECEIPT");
@@ -668,7 +711,11 @@ export default function ReadOnlyOrderModal({ open, order, viewMode, locale, onCl
           </button>
         </div>
 
-        {usePdfCalculatorLayout ? (
+        {website.status === "loading" ? (
+          <p className="text-sm text-textColorThird">Laster ordre...</p>
+        ) : website.view ? (
+          <WebsitePartnerOrderView view={website.view} locale={locale ?? "nb"} />
+        ) : usePdfCalculatorLayout ? (
           <div className="grid max-h-[72vh] gap-4 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_340px]">
             <table className="w-full border-collapse text-sm text-slate-800">
               <tbody>
@@ -841,8 +888,10 @@ export default function ReadOnlyOrderModal({ open, order, viewMode, locale, onCl
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
-            disabled={usePdfCalculatorLayout && (!calculatorState || calculatorLoading)}
-            onClick={() => downloadOrderPdf(order, viewMode, calculatorState)}
+            disabled={website.status === "loading" || (!website.view && usePdfCalculatorLayout && (!calculatorState || calculatorLoading))}
+            onClick={() =>
+              website.view ? downloadWebsitePartnerPdf(website.view, locale ?? "nb") : downloadOrderPdf(order, viewMode, calculatorState)
+            }
             className="customButtonEnabled disabled:cursor-not-allowed disabled:opacity-50"
           >
             Last ned PDF

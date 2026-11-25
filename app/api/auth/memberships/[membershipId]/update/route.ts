@@ -5,6 +5,7 @@ import { getAuthenticatedSession } from "@/lib/auth/session";
 import { getActiveMembership } from "@/lib/auth/membership";
 import { isUserManagementAdmin } from "@/lib/users/access";
 import { prisma } from "@/lib/db";
+import { normalizeIncludedKm } from "@/lib/booking/pricing/distanceCharges";
 import {
   deleteAttachmentFromS3,
   isS3StoragePath,
@@ -88,6 +89,21 @@ export async function PATCH(
     );
   }
 
+  // Free km override for this user's orders (see resolveIncludedKm). Left
+  // out = unchanged; null/"" = clear, so the price list's value applies.
+  const includedKmProvided = body?.includedKm !== undefined;
+  const includedKmCleared =
+    body?.includedKm === null ||
+    (typeof body?.includedKm === "string" && body.includedKm.trim() === "");
+  const includedKm = includedKmCleared ? null : normalizeIncludedKm(body?.includedKm);
+
+  if (includedKmProvided && !includedKmCleared && includedKm === null) {
+    return NextResponse.json(
+      { ok: false, reason: "INVALID_INCLUDED_KM" },
+      { status: 400 }
+    );
+  }
+
   const targetMembership = await prisma.membership.findUnique({
     where: { id: membershipId },
     select: {
@@ -154,10 +170,20 @@ export async function PATCH(
 
     const previousLogoPath = previousUser?.logoPath ?? null;
 
+    // Logos can be reused across users (picked from "Previously used" in the
+    // user modal), so only remove the file once nothing references it anymore.
+    const previousLogoStillUsed =
+      previousLogoPath && previousLogoPath !== user.logoPath
+        ? (await prisma.user.count({ where: { logoPath: previousLogoPath } })) > 0 ||
+          (await prisma.invite.count({
+            where: { logoPath: previousLogoPath, status: "PENDING" },
+          })) > 0
+        : true;
+
     if (
       previousLogoPath &&
       isManagedUserLogoPath(previousLogoPath) &&
-      previousLogoPath !== user.logoPath
+      !previousLogoStillUsed
     ) {
       if (isS3StoragePath(previousLogoPath)) {
         deleteAttachmentFromS3(previousLogoPath).catch(() => {});
@@ -176,6 +202,7 @@ export async function PATCH(
       where: { id: targetMembership.id },
       data: {
         warehouseEmail,
+        ...(includedKmProvided ? { includedKm } : {}),
       },
     });
 

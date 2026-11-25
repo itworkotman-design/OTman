@@ -5,6 +5,7 @@ import { getAuthenticatedSession } from "@/lib/auth/session";
 import { canCreateOrders } from "@/lib/users/orderAccess";
 import {
   optionalBoolean,
+  optionalCoordinate,
   optionalPriceNumber,
   optionalString,
   optionalStringArray,
@@ -22,11 +23,15 @@ import {
   normalizeExtraPickups,
   parseExtraPickups,
 } from "@/lib/orders/extraPickups";
+import { resolveExtraPickupCustomAddresses } from "@/lib/orders/resolveExtraPickupCustomAddresses";
 import {
   normalizeSavedProductCard,
   type SavedProductCard,
 } from "@/app/_components/Dahsboard/booking/create/_types/productCard";
 import { createOrder } from "@/lib/orders/createOrder";
+import { getVisibleCustomPickupAddress } from "@/lib/pickupAddresses/visibility";
+import { isNoPickupAddress } from "@/lib/orders/noPickupAddress";
+import { findForbiddenAddressRemoval, isPickupLockedForCards } from "@/lib/orders/addressRemovalAccess";
 import {
   buildLegacyOrderSummaryGroups,
   buildOrderSummaryGroups,
@@ -43,6 +48,10 @@ import {
 } from "@/lib/integrations/wordpress/orderMeta";
 import { buildArchiveCalculatorItems } from "@/lib/orders/buildArchiveCalculatorItems";
 import { NONE_FILTER_VALUE } from "@/lib/orders/archiveFilters";
+import {
+  getDriverDisplayLabel,
+  matchesDriverFilter,
+} from "@/lib/orders/driverNormalization";
 
 const orderArchiveSelect = Prisma.validator<Prisma.OrderSelect>()({
   id: true,
@@ -86,6 +95,8 @@ const orderArchiveSelect = Prisma.validator<Prisma.OrderSelect>()({
   servicesSummary: true,
   productCardsSnapshot: true,
   pricingSnapshot: true,
+  websiteOrderKind: true,
+  paymentStatus: true,
   description: true,
   cashierName: true,
   cashierPhone: true,
@@ -104,8 +115,20 @@ const orderArchiveSelect = Prisma.validator<Prisma.OrderSelect>()({
   unreadInboundEmailCount: true,
   needsNotificationAttention: true,
   unreadNotificationCount: true,
+  // Alerts-column marker strip (admin only): GSM send time, last prepare
+  // email time, count of SMS that didn't fail, and the latest SMS's
+  // status/time.
+  gsmSentAt: true,
+  prepareEmailSentAt: true,
+  _count: { select: { smsMessages: { where: { status: { not: "FAILED" } } } } },
+  smsMessages: {
+    orderBy: { createdAt: "desc" },
+    take: 1,
+    select: { status: true, createdAt: true, sentAt: true, statusUpdatedAt: true },
+  },
   priceExVat: true,
   priceSubcontractor: true,
+  priceListId: true,
   rabatt: true,
   dnbDiscount: true,
   leggTil: true,
@@ -115,6 +138,7 @@ const orderArchiveSelect = Prisma.validator<Prisma.OrderSelect>()({
   lastEditedByMembershipId: true,
   customerMembershipId: true,
   legacyWordpressAuthorId: true,
+  isWebsiteOrder: true,
   customerMembership: {
     select: {
       user: {
@@ -608,7 +632,21 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  const extraPickups = normalizeExtraPickups(parsedExtraPickups);
+  const normalizedExtraPickups = normalizeExtraPickups(parsedExtraPickups);
+  const extraPickupResolution = await resolveExtraPickupCustomAddresses(
+    normalizedExtraPickups,
+    session.userId,
+    session.activeCompanyId,
+  );
+
+  if (extraPickupResolution.invalidPickupIndex !== null) {
+    return NextResponse.json(
+      { ok: false, reason: "PICKUP_ADDRESS_NOT_AVAILABLE" },
+      { status: 403 },
+    );
+  }
+
+  const extraPickups = extraPickupResolution.extraPickups;
   const submittedOrderNumber = optionalString(body.orderNumber);
 
   if (
@@ -628,6 +666,19 @@ export async function POST(req: Request) {
 
   const isAdminOrOwner =
     membership.role === "OWNER" || membership.role === "ADMIN";
+  if (
+    findForbiddenAddressRemoval({
+      isAdmin: isAdminOrOwner,
+      pickupLocked: isPickupLockedForCards(productCards),
+      submitted: { pickupAddress: body.pickupAddress, deliveryAddress: body.deliveryAddress },
+    })
+  ) {
+    return NextResponse.json(
+      { ok: false, reason: "ADDRESS_REMOVAL_ADMIN_ONLY", message: "Only admins can remove the pickup or delivery address." },
+      { status: 403 },
+    );
+  }
+
   const dnbDiscount = isAdminOrOwner && optionalBoolean(body.dnbDiscount);
 
   const customerMembershipId =
@@ -698,6 +749,81 @@ export async function POST(req: Request) {
 
   const orderEmailsEnabled = membership.company?.orderEmailsEnabled !== false;
 
+  // An order that needs no pickup (install/return only) must never carry a
+  // saved pickup location, even if the client still submits a stale id —
+  // otherwise the id below would re-fill the address and GSM would dispatch
+  // the driver to that store.
+  const hasNoPickup = typeof body.pickupAddress === "string" && isNoPickupAddress(body.pickupAddress);
+  const requestedCustomPickupAddressId = hasNoPickup ? null : optionalString(body.customPickupAddressId);
+  let pickupAddress = optionalString(body.pickupAddress);
+  let customPickupAddressId: string | null = null;
+  let customPickupAddressName: string | null = null;
+  let customPickupAddressPhone: string | null = null;
+  // Trusts the client's own submitted coordinate (from Mapbox, via our
+  // retrieve proxy) for a manually-found address the same way its address
+  // text already is — overridden below with the authoritative record when
+  // this pickup is actually a saved custom address instead.
+  let pickupLatitude = hasNoPickup ? null : optionalCoordinate(body.pickupLatitude, -90, 90);
+  let pickupLongitude = hasNoPickup ? null : optionalCoordinate(body.pickupLongitude, -180, 180);
+
+  if (requestedCustomPickupAddressId) {
+    const customPickupAddress = await getVisibleCustomPickupAddress(
+      requestedCustomPickupAddressId,
+      session.userId,
+      session.activeCompanyId,
+    );
+
+    if (!customPickupAddress) {
+      return NextResponse.json(
+        { ok: false, reason: "PICKUP_ADDRESS_NOT_AVAILABLE" },
+        { status: 403 },
+      );
+    }
+
+    // The client-submitted pickupAddress/coordinates are never trusted for a
+    // custom pickup address — always re-derive the snapshot from the
+    // authoritative server-side record looked up above.
+    pickupAddress = customPickupAddress.address;
+    customPickupAddressId = customPickupAddress.id;
+    customPickupAddressName = customPickupAddress.name;
+    customPickupAddressPhone = customPickupAddress.phone;
+    pickupLatitude = customPickupAddress.latitude;
+    pickupLongitude = customPickupAddress.longitude;
+  }
+
+  // A blank return address must never carry a saved return location — the id
+  // below would otherwise re-fill it and GSM would create a return task.
+  const hasNoReturn = typeof body.returnAddress === "string" && !body.returnAddress.trim();
+  const requestedCustomReturnAddressId = hasNoReturn ? null : optionalString(body.customReturnAddressId);
+  let returnAddress = optionalString(body.returnAddress);
+  let customReturnAddressId: string | null = null;
+  let customReturnAddressName: string | null = null;
+  let customReturnAddressPhone: string | null = null;
+  let returnLatitude = hasNoReturn ? null : optionalCoordinate(body.returnLatitude, -90, 90);
+  let returnLongitude = hasNoReturn ? null : optionalCoordinate(body.returnLongitude, -180, 180);
+
+  if (requestedCustomReturnAddressId) {
+    const customReturnAddress = await getVisibleCustomPickupAddress(
+      requestedCustomReturnAddressId,
+      session.userId,
+      session.activeCompanyId,
+    );
+
+    if (!customReturnAddress) {
+      return NextResponse.json(
+        { ok: false, reason: "RETURN_ADDRESS_NOT_AVAILABLE" },
+        { status: 403 },
+      );
+    }
+
+    returnAddress = customReturnAddress.address;
+    customReturnAddressId = customReturnAddress.id;
+    customReturnAddressName = customReturnAddress.name;
+    customReturnAddressPhone = customReturnAddress.phone;
+    returnLatitude = customReturnAddress.latitude;
+    returnLongitude = customReturnAddress.longitude;
+  }
+
   const order = await createOrder({
     companyId: session.activeCompanyId,
     membershipId: membership.id,
@@ -721,10 +847,22 @@ export async function POST(req: Request) {
         body.contactCustomerForCustomTimeWindow,
       ),
       customTimeContactNote: optionalString(body.customTimeContactNote),
-      pickupAddress: optionalString(body.pickupAddress),
+      pickupAddress,
+      customPickupAddressId,
+      customPickupAddressName,
+      customPickupAddressPhone,
+      pickupLatitude,
+      pickupLongitude,
       extraPickups,
-      returnAddress: optionalString(body.returnAddress),
+      returnAddress,
+      customReturnAddressId,
+      customReturnAddressName,
+      customReturnAddressPhone,
+      returnLatitude,
+      returnLongitude,
       deliveryAddress: optionalString(body.deliveryAddress),
+      deliveryLatitude: optionalCoordinate(body.deliveryLatitude, -90, 90),
+      deliveryLongitude: optionalCoordinate(body.deliveryLongitude, -180, 180),
       drivingDistance: optionalString(body.drivingDistance),
       customerName,
       phone,
@@ -753,6 +891,7 @@ export async function POST(req: Request) {
       leggTil: optionalString(body.leggTil),
       subcontractorMinus: optionalString(body.subcontractorMinus),
       subcontractorPlus: optionalString(body.subcontractorPlus),
+      adjustmentLines: body.adjustmentLines,
       nulledOrderExtraKeysForCustomer: optionalStringArray(body.nulledOrderExtraKeysForCustomer),
       nulledOrderExtraKeysForSubcontractor: optionalStringArray(body.nulledOrderExtraKeysForSubcontractor),
       customDeviationPrice: optionalPriceNumber(body.customDeviationPrice),
@@ -825,6 +964,11 @@ export async function GET(req: Request) {
   );
   const subcontractorId = optionalString(searchParams.get("subcontractorId"));
   const createdById = optionalString(searchParams.get("createdById"));
+  const pricelistId = optionalString(searchParams.get("pricelistId"));
+  const customPickupAddressId = optionalString(
+    searchParams.get("customPickupAddressId"),
+  );
+  const requestedDriver = optionalString(searchParams.get("driver"));
   const fromDate = optionalString(searchParams.get("fromDate"));
   const toDate = optionalString(searchParams.get("toDate"));
   const search = optionalString(searchParams.get("search"));
@@ -839,6 +983,7 @@ export async function GET(req: Request) {
 
   const isAdminOrOwner =
     membership.role === "OWNER" || membership.role === "ADMIN";
+  const driver = isAdminOrOwner ? requestedDriver : null;
   const isOrderCreator =
     !isAdminOrOwner && canCreateOrders(membership.role, permissions);
 
@@ -869,6 +1014,14 @@ export async function GET(req: Request) {
     ];
   } else {
     where.subcontractorMembershipId = membership.id;
+  }
+
+  if (pricelistId) {
+    where.priceListId = pricelistId === NONE_FILTER_VALUE ? null : pricelistId;
+  }
+
+  if (customPickupAddressId) {
+    where.customPickupAddressId = customPickupAddressId;
   }
 
   if (status) {
@@ -935,9 +1088,12 @@ export async function GET(req: Request) {
 
   const todayDateKey = getTodayDateKey();
   const sortedOrders = orderCandidates.toSorted(compareArchiveOrders(todayDateKey));
-  const matchedOrders = normalizedSearch
+  const searchMatchedOrders = normalizedSearch
     ? sortedOrders.filter((order) => orderMatchesSearch(order, normalizedSearch))
     : sortedOrders;
+  const matchedOrders = driver
+    ? searchMatchedOrders.filter((order) => matchesDriverFilter(order.driver, driver))
+    : searchMatchedOrders;
   const pageOrderIds = matchedOrders
     .slice((page - 1) * rowsPerPage, page * rowsPerPage)
     .map((order) => order.id);
@@ -1008,6 +1164,26 @@ export async function GET(req: Request) {
         getMembershipUserLabel(legacyCreatorMembership.user),
       ]),
   );
+
+  const priceListIds = Array.from(
+    new Set(
+      orders
+        .map((order) => order.priceListId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  );
+
+  const priceListNames = new Map(
+    priceListIds.length > 0
+      ? (
+          await prisma.priceList.findMany({
+            where: { id: { in: priceListIds } },
+            select: { id: true, name: true },
+          })
+        ).map((priceList) => [priceList.id, priceList.name])
+      : [],
+  );
+
   return NextResponse.json({
     ok: true,
     orders: orders.map((order) => {
@@ -1037,6 +1213,7 @@ export async function GET(req: Request) {
       const assignedStore = getMembershipUserLabel(order.customerMembership?.user);
       const storeLabel = assignedStore || legacyCreatedBy || createdBy;
       const latestEvent = order.events?.[0];
+      const latestSms = order.smsMessages?.[0];
       const latestActionTitle = getLatestActionTitle(latestEvent?.payload);
       const emailAttention = getArchiveEmailAttention(order, isOrderCreator);
 
@@ -1074,7 +1251,7 @@ export async function GET(req: Request) {
         driverInfo: order.driverInfo ?? "",
         subcontractorMembershipId: order.subcontractorMembershipId ?? "",
         subcontractor: order.subcontractor ?? "",
-        driver: order.driver ?? "",
+        driver: getDriverDisplayLabel(order.driver, ""),
         createdAt: order.createdAt,
         updatedAt: order.updatedAt,
         lastInboundEmailAt: order.lastInboundEmailAt,
@@ -1084,9 +1261,22 @@ export async function GET(req: Request) {
         unreadInboundEmailCount: emailAttention.unreadInboundEmailCount,
         needsNotificationAttention: isOrderCreator ? false : order.needsNotificationAttention,
         unreadNotificationCount: isOrderCreator ? 0 : order.unreadNotificationCount,
+        // Alerts-column marker strip (admin only). smsAt is the latest
+        // SMS's status time, else its send time, else when it was created.
+        gsmSentAt: isAdminOrOwner ? (order.gsmSentAt ?? null) : null,
+        prepareEmailSentAt: isAdminOrOwner ? (order.prepareEmailSentAt ?? null) : null,
+        smsStatus: isAdminOrOwner ? (latestSms?.status ?? null) : null,
+        smsAt: isAdminOrOwner && latestSms ? (latestSms.statusUpdatedAt ?? latestSms.sentAt ?? latestSms.createdAt) : null,
+        smsCount: isAdminOrOwner ? (order._count?.smsMessages ?? 0) : 0,
         priceExVat: order.priceExVat,
         priceSubcontractor: order.priceSubcontractor,
+        priceListId: order.priceListId ?? "",
+        priceListName: order.priceListId
+          ? (priceListNames.get(order.priceListId) ?? "")
+          : "",
         pricingSnapshot: order.pricingSnapshot,
+        websiteOrderKind: order.websiteOrderKind,
+        paymentStatus: order.paymentStatus ?? null,
         rabatt: order.rabatt ?? "",
         dnbDiscount: order.dnbDiscount,
         leggTil: order.leggTil ?? "",
@@ -1097,6 +1287,8 @@ export async function GET(req: Request) {
         lastEditedByMembershipId: order.lastEditedByMembershipId ?? "",
         customerMembershipId: order.customerMembershipId ?? "",
         createdBy: storeLabel,
+        // Placed through the public website — tinted in the orders table.
+        isWebsiteOrder: order.isWebsiteOrder === true,
         lastEditedBy: latestActionTitle || getMembershipUserLabel(order.lastEditedByMembership?.user),
       };
     }),

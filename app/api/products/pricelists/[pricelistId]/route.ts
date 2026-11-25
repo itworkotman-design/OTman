@@ -3,6 +3,7 @@ import { getAuthenticatedSession } from "@/lib/auth/session";
 import { requireFullAccessMembership } from "@/lib/products/pricelistAccess";
 import { getPriceListById } from "@/lib/products/priceLists";
 import { getProductConfigMap } from "@/lib/products/productConfig";
+import { getDeliveryOnlyProducts } from "@/lib/products/deliveryOnlyProducts";
 import { prisma } from "@/lib/db";
 import {
   getEffectivePrice,
@@ -108,7 +109,10 @@ export async function GET(
 
   const productConfigMap = await getProductConfigMap(
     priceList.items.map((item) => item.productOption.product.id),
+    priceList.id,
   );
+
+  const deliveryOnlyProducts = await getDeliveryOnlyProducts(priceList.id);
 
   return NextResponse.json(
     {
@@ -120,8 +124,9 @@ export async function GET(
         description: priceList.description,
         settings: parsePriceListSettings(priceList.description),
         isActive: priceList.isActive,
+        deliveryOnlyProducts,
 
-        items: priceList.items.map((item) => {
+        items:priceList.items.map((item) => {
           const product = item.productOption.product;
           const productConfig = productConfigMap.get(product.id);
           const effectiveCustomerPriceCents = getEffectivePrice({
@@ -142,6 +147,7 @@ export async function GET(
             optionCode: item.productOption.code,
             optionLabel: item.productOption.label,
             description: item.productOption.description,
+            descriptionEn: item.productOption.descriptionEn,
             category: item.productOption.category,
             sortOrder: item.productOption.sortOrder,
             customerPrice: centsToNokString(item.customerPriceCents),
@@ -176,6 +182,7 @@ export async function GET(
               createDefaultProductAutoDeliveryPrice(),
             deliveryTypes: productConfig?.deliveryTypes ?? [],
             customSections: productConfig?.customSections ?? [],
+            weightClass: product.weightClass ?? null,
           };
         }),
 

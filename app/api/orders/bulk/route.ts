@@ -9,7 +9,11 @@ import {
   diffOrderEventSnapshots,
 } from "@/lib/orders/orderEvents";
 import { resolveAllOrderNotifications } from "@/lib/orders/orderNotifications";
-import { normalizeOrderStatus } from "@/lib/orders/statusPresentation";
+import { isAllowedWebsiteOrderStatus, normalizeOrderStatus } from "@/lib/orders/statusPresentation";
+import { findCancelledOrderPartner } from "@/lib/orders/cancelledOrderPartner";
+import { refundOrderDifference } from "@/lib/orders/refundOrderDifference";
+import { refreshOrderPaymentStatus } from "@/lib/invoices/orderInvoices";
+import { hasPartner, isPartnerTrackedOrder } from "@/lib/orders/partnerRequirement";
 import { createOrderActionToken } from "@/lib/orders/orderActionToken";
 
 export async function PATCH(req: Request) {
@@ -223,6 +227,7 @@ export async function PATCH(req: Request) {
       cashierName: true,
       cashierPhone: true,
       subcontractor: true,
+      subcontractorMembershipId: true,
       driver: true,
       secondDriver: true,
       driverInfo: true,
@@ -257,6 +262,17 @@ export async function PATCH(req: Request) {
   ) {
     return NextResponse.json(
       { ok: false, reason: "NOT_A_WEBSITE_ORDER" },
+      { status: 400 },
+    );
+  }
+
+  if (
+    normalizedStatus &&
+    !isAllowedWebsiteOrderStatus(normalizedStatus) &&
+    ordersBeforeUpdate.some((order) => order.isWebsiteOrder)
+  ) {
+    return NextResponse.json(
+      { ok: false, reason: "WEBSITE_ORDER_STATUS_NOT_ALLOWED" },
       { status: 400 },
     );
   }
@@ -338,6 +354,44 @@ export async function PATCH(req: Request) {
     });
   }
 
+  const needsStatusChangedAtStamp = normalizedStatus
+    ? effectiveOrdersBeforeUpdate
+        .filter((order) => normalizeOrderStatus(order.status) !== normalizedStatus)
+        .map((order) => order.id)
+    : [];
+
+  if (needsStatusChangedAtStamp.length > 0) {
+    await prisma.order.updateMany({
+      where: { id: { in: needsStatusChangedAtStamp }, companyId: session.activeCompanyId },
+      data: { statusChangedAt: new Date() },
+    });
+  }
+
+  // Cancelling without choosing a bulk partner: orders that still have no
+  // partner get the configured placeholder (CANCELLED_ORDER_PARTNER_EMAIL).
+  if (normalizedStatus === "cancelled" && !subcontractorId) {
+    const needsCancelledPartner = effectiveOrdersBeforeUpdate
+      .filter(
+        (order) =>
+          isPartnerTrackedOrder(order.displayId) &&
+          normalizeOrderStatus(order.status) !== "cancelled" &&
+          !hasPartner(order),
+      )
+      .map((order) => order.id);
+
+    const cancelledPartner =
+      needsCancelledPartner.length > 0
+        ? await findCancelledOrderPartner(prisma, session.activeCompanyId)
+        : null;
+
+    if (cancelledPartner) {
+      await prisma.order.updateMany({
+        where: { id: { in: needsCancelledPartner }, companyId: session.activeCompanyId },
+        data: cancelledPartner,
+      });
+    }
+  }
+
   // actionToken must be unique per row, so it can't go through updateMany —
   // only touch rows that don't have one yet, one at a time.
   if (normalizedStatus === "approved" || normalizedStatus === "rejected") {
@@ -412,9 +466,43 @@ export async function PATCH(req: Request) {
 
   await createManyOrderStatusChangedEvents(prisma, statusOnlyEvents);
 
+  // A website order set (back) to confirmed whose customer has overpaid —
+  // they made it cheaper in "My order" after paying — gets the difference
+  // refunded now that staff have reviewed it. Reported, never failing the
+  // status change.
+  const refunds: { orderId: string; refundedCents: number }[] = [];
+  const refundFailures: { orderId: string; reason: string }[] = [];
+  if (normalizedStatus === "confirmed") {
+    const newlyConfirmed = effectiveOrdersBeforeUpdate.filter(
+      (order) => order.isWebsiteOrder && normalizeOrderStatus(order.status) !== "confirmed",
+    );
+    for (const order of newlyConfirmed) {
+      try {
+        const refund = await refundOrderDifference({ orderId: order.id, companyId: order.companyId, actor });
+        if (refund.ok) refunds.push({ orderId: order.id, refundedCents: refund.refundedCents });
+        else if (refund.reason !== "NOTHING_TO_REFUND") refundFailures.push({ orderId: order.id, reason: refund.reason });
+      } catch (error) {
+        console.error("[orders bulk] Refund on confirm failed", order.id, error);
+        refundFailures.push({ orderId: order.id, reason: "REFUND_FAILED" });
+      }
+    }
+  }
+
+  // A website order whose status changed: its payment badge again — e.g. a
+  // declined (refunded) order set back to processing owes the full price.
+  for (const order of effectiveOrdersBeforeUpdate) {
+    if (!order.isWebsiteOrder || normalizeOrderStatus(order.status) === normalizedStatus) continue;
+    try {
+      await refreshOrderPaymentStatus(order.id);
+    } catch (error) {
+      console.error("[orders bulk] payment status refresh failed", order.id, error);
+    }
+  }
+
   return NextResponse.json({
     ok: true,
     updatedCount: result.count,
     skippedHeldCount: heldOrderIds.length,
+    ...(normalizedStatus === "confirmed" ? { refunds, refundFailures } : {}),
   });
 }

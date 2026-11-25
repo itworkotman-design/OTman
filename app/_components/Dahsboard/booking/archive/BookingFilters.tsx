@@ -6,6 +6,7 @@ import type { BookingArchiveFilters, BookingArchiveOption } from "./types";
 import {
   DEFAULT_BOOKING_ARCHIVE_FILTERS,
   NONE_FILTER_VALUE,
+  getAfterTomorrowRange,
   getLastMonthRange,
   getThisMonthRange,
   getThisWeekRange,
@@ -18,6 +19,15 @@ import {
   type BookingUiLocale,
 } from "@/lib/booking/bookingUiText";
 import { parseIsoDate, toIsoDate } from "@/lib/dates/isoDate";
+import {
+  WEEKDAY_LABELS,
+  addMonths,
+  buildCalendarDays,
+  getMonthLabel,
+  startOfMonth,
+} from "@/lib/dates/calendarMonth";
+
+const DEFAULT_STATUS_OPTIONS = ["pending", "processing", "confirmed", "active", "cancelled", "failed", "completed", "invoiced", "paid"] as const;
 
 type Props = {
   initialApplied: BookingArchiveFilters;
@@ -29,6 +39,14 @@ type Props = {
   };
   subcontractors: BookingArchiveOption[];
   creators: BookingArchiveOption[];
+  drivers?: BookingArchiveOption[];
+  showDriverFilter?: boolean;
+  pricelists?: BookingArchiveOption[];
+  showPricelistFilter?: boolean;
+  pickupAddresses?: BookingArchiveOption[];
+  showPickupAddressFilter?: boolean;
+  // Website orders also use approved/rejected, which B2B orders never reach.
+  statusOptions?: readonly string[];
   onApply: (filters: BookingArchiveFilters) => void;
   onReset: () => void;
   onRefresh?: () => void;
@@ -39,50 +57,7 @@ type Props = {
   locale?: BookingUiLocale;
 };
 
-type CalendarDay = {
-  iso: string;
-  dayOfMonth: number;
-  inCurrentMonth: boolean;
-};
-
 const MAX_ARCHIVE_ROWS_PER_PAGE = 10000;
-
-const WEEKDAY_LABELS: Record<BookingUiLocale, string[]> = {
-  en: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-  nb: ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"],
-};
-
-function startOfMonth(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), 1);
-}
-
-function addMonths(date: Date, count: number): Date {
-  return new Date(date.getFullYear(), date.getMonth() + count, 1);
-}
-
-function buildCalendarDays(month: Date): CalendarDay[] {
-  const firstDay = startOfMonth(month);
-  const firstWeekday = (firstDay.getDay() + 6) % 7;
-  const startDate = new Date(
-    firstDay.getFullYear(),
-    firstDay.getMonth(),
-    1 - firstWeekday,
-  );
-
-  return Array.from({ length: 42 }, (_, index) => {
-    const current = new Date(
-      startDate.getFullYear(),
-      startDate.getMonth(),
-      startDate.getDate() + index,
-    );
-
-    return {
-      iso: toIsoDate(current),
-      dayOfMonth: current.getDate(),
-      inCurrentMonth: current.getMonth() === month.getMonth(),
-    };
-  });
-}
 
 function formatDisplayDate(value: string): string {
   const date = parseIsoDate(value);
@@ -111,13 +86,6 @@ function formatRangeLabel(
   return locale === "nb" ? "Velg datoperiode" : "Select date range";
 }
 
-function getMonthLabel(month: Date, locale: BookingUiLocale): string {
-  return month.toLocaleDateString(locale === "nb" ? "nb-NO" : "en-GB", {
-    month: "long",
-    year: "numeric",
-  });
-}
-
 function isIsoWithinRange(value: string, fromDate: string, toDate: string): boolean {
   if (!fromDate || !toDate) return false;
   return value >= fromDate && value <= toDate;
@@ -132,6 +100,13 @@ export default function BookingFilters({
   access,
   subcontractors,
   creators,
+  drivers = [],
+  showDriverFilter = false,
+  pricelists = [],
+  showPricelistFilter = false,
+  pickupAddresses = [],
+  showPickupAddressFilter = false,
+  statusOptions = DEFAULT_STATUS_OPTIONS,
   onApply,
   onReset,
   onDownloadSelectedTable,
@@ -152,6 +127,11 @@ export default function BookingFilters({
   );
   const [subcontractorId, setSubcontractorId] = useState(
     access.lockedSubcontractorId ?? initialApplied.subcontractorId,
+  );
+  const [driver, setDriver] = useState(initialApplied.driver);
+  const [pricelistId, setPricelistId] = useState(initialApplied.pricelistId);
+  const [customPickupAddressId, setCustomPickupAddressId] = useState(
+    initialApplied.customPickupAddressId,
   );
   const [fromDate, setFromDate] = useState(initialApplied.fromDate);
   const [toDate, setToDate] = useState(initialApplied.toDate);
@@ -200,6 +180,9 @@ export default function BookingFilters({
         status,
         createdById: access.lockedCreatedById ?? createdById,
         subcontractorId: access.lockedSubcontractorId ?? subcontractorId,
+        driver,
+        pricelistId,
+        customPickupAddressId,
         fromDate,
         toDate,
         search,
@@ -213,7 +196,10 @@ export default function BookingFilters({
     access.lockedCreatedById,
     access.lockedSubcontractorId,
     createdById,
+    customPickupAddressId,
+    driver,
     fromDate,
+    pricelistId,
     rowsPerPage,
     search,
     status,
@@ -231,6 +217,9 @@ export default function BookingFilters({
       access.lockedSubcontractorId ??
         DEFAULT_BOOKING_ARCHIVE_FILTERS.subcontractorId,
     );
+    setDriver(DEFAULT_BOOKING_ARCHIVE_FILTERS.driver);
+    setPricelistId(DEFAULT_BOOKING_ARCHIVE_FILTERS.pricelistId);
+    setCustomPickupAddressId(DEFAULT_BOOKING_ARCHIVE_FILTERS.customPickupAddressId);
     setFromDate(DEFAULT_BOOKING_ARCHIVE_FILTERS.fromDate);
     setToDate(DEFAULT_BOOKING_ARCHIVE_FILTERS.toDate);
     setSearch(DEFAULT_BOOKING_ARCHIVE_FILTERS.search);
@@ -257,6 +246,12 @@ export default function BookingFilters({
 
   const setTomorrow = () => {
     const range = getTomorrowRange();
+    setRowsPerPage(MAX_ARCHIVE_ROWS_PER_PAGE);
+    applyRange(range.fromDate, range.toDate);
+  };
+
+  const setAfterTomorrow = () => {
+    const range = getAfterTomorrowRange();
     setRowsPerPage(MAX_ARCHIVE_ROWS_PER_PAGE);
     applyRange(range.fromDate, range.toDate);
   };
@@ -303,62 +298,154 @@ export default function BookingFilters({
     setDatePickerOpen(false);
   };
 
+  const showStore = access.canFilterCreatedBy;
+  const showPartner = access.canFilterSubcontractor;
+  const showDriver = showDriverFilter;
+  const showPricelist = showPricelistFilter;
+  const showPickupAddress = showPickupAddressFilter;
+
+  const dateQuickFilters = [
+    { key: "today", label: t("Today"), onClick: setToday },
+    { key: "tomorrow", label: t("Tomorrow"), onClick: setTomorrow },
+    { key: "afterTomorrow", label: t("After tomorrow"), onClick: setAfterTomorrow },
+    { key: "thisWeek", label: t("This week"), onClick: setThisWeek },
+    { key: "thisMonth", label: t("This month"), onClick: setThisMonth },
+    {
+      key: "lastMonth",
+      label: locale === "nb" ? "Forrige måned" : "Last month",
+      onClick: setLastMonth,
+    },
+  ];
+
+  const setRowsPerPageQuick = (n: number) => {
+    setFromDate("");
+    setToDate("");
+    setRowsPerPage(n);
+  };
+
   return (
-    <section className="customContainer w-full max-w-[1000] padding-weird-landscape [@media_(orientation:landscape)_and_(max-height:800px)_and_(min-width:900px)]:max-w-[700] [@media_(orientation:landscape)_and_(max-height:800px)_and_(min-width:900px)]:shadow-none!">
+    <section className="customContainer padding-weird-landscape [@media_(orientation:landscape)_and_(max-height:800px)_and_(min-width:900px)]:shadow-none!">
       <div>
-        <div className={`grid grid-cols-1 gap-3 ${access.canFilterSubcontractor ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
-          <Field label={t("Status")}>
-            <select value={status} onChange={(e) => setStatus(e.target.value)} className="customInput padding-weird-landscape text-weird-landscape w-full">
-              <option value="">{t("All statuses")}</option>
-              <option value="processing">{bookingStatusText(locale, "processing")}</option>
-              <option value="confirmed">{bookingStatusText(locale, "confirmed")}</option>
-              <option value="active">{bookingStatusText(locale, "active")}</option>
-              <option value="cancelled">{bookingStatusText(locale, "cancelled")}</option>
-              <option value="failed">{bookingStatusText(locale, "failed")}</option>
-              <option value="completed">{bookingStatusText(locale, "completed")}</option>
-              <option value="invoiced">{bookingStatusText(locale, "invoiced")}</option>
-              <option value="paid">{bookingStatusText(locale, "paid")}</option>
-            </select>
-          </Field>
-
-          {access.canFilterCreatedBy && (
-            <Field label={t("Store")}>
-              <select
-                value={createdById}
-                onChange={(e) => setCreatedById(e.target.value)}
-                className="customInput padding-weird-landscape text-weird-landscape w-full"
-              >
-                <option value="">{t("All stores")}</option>
-                <option value={NONE_FILTER_VALUE}>{t("No store")}</option>
-                {creators.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {/* Row 1: status + pricelist + pickup address / partner + store */}
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              [showPricelist, showPickupAddress].filter(Boolean).length > 0 ? "sm:grid-cols-2" : ""
+            }`}
+          >
+            <Field label={t("Status")}>
+              <select value={status} onChange={(e) => setStatus(e.target.value)} className="customInput padding-weird-landscape text-weird-landscape w-full">
+                <option value="">{t("All statuses")}</option>
+                {statusOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {bookingStatusText(locale, option)}
                   </option>
                 ))}
               </select>
             </Field>
+
+            {showPricelist && (
+              <Field label={t("Pricelist")}>
+                <select
+                  value={pricelistId}
+                  onChange={(e) => setPricelistId(e.target.value)}
+                  className="customInput padding-weird-landscape text-weird-landscape w-full"
+                >
+                  <option value="">{t("All pricelists")}</option>
+                  {pricelists.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+
+            {showPickupAddress && (
+              <Field label={t("Pickup address")}>
+                <select
+                  value={customPickupAddressId}
+                  onChange={(e) => setCustomPickupAddressId(e.target.value)}
+                  className="customInput padding-weird-landscape text-weird-landscape w-full"
+                >
+                  <option value="">{t("All pickup addresses")}</option>
+                  {pickupAddresses.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+          </div>
+
+          {showPartner || showStore || showDriver ? (
+            <div
+              className={`grid grid-cols-1 gap-3 ${
+                [showPartner, showStore, showDriver].filter(Boolean).length > 1
+                  ? "sm:grid-cols-2"
+                  : ""
+              }`}
+            >
+              {showPartner && (
+                <Field label={t("Partner")}>
+                  <select
+                    value={subcontractorId}
+                    onChange={(e) => setSubcontractorId(e.target.value)}
+                    className="customInput padding-weird-landscape text-weird-landscape w-full"
+                  >
+                    <option value="">{t("All partners")}</option>
+                    <option value={NONE_FILTER_VALUE}>{t("No partner")}</option>
+                    {subcontractors.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+
+              {showStore && (
+                <Field label={t("Store")}>
+                  <select
+                    value={createdById}
+                    onChange={(e) => setCreatedById(e.target.value)}
+                    className="customInput padding-weird-landscape text-weird-landscape w-full"
+                  >
+                    <option value="">{t("All stores")}</option>
+                    <option value={NONE_FILTER_VALUE}>{t("No store")}</option>
+                    {creators.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+
+              {showDriver && (
+                <Field label={t("Drivers")}>
+                  <select
+                    value={driver}
+                    onChange={(e) => setDriver(e.target.value)}
+                    className="customInput padding-weird-landscape text-weird-landscape w-full"
+                  >
+                    <option value="">{t("All drivers")}</option>
+                    <option value={NONE_FILTER_VALUE}>{t("No driver")}</option>
+                    {drivers.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+            </div>
+          ) : (
+            <div />
           )}
 
-          {access.canFilterSubcontractor && (
-            <Field label={t("Partner")}>
-              <select
-                value={subcontractorId}
-                onChange={(e) => setSubcontractorId(e.target.value)}
-                className="customInput padding-weird-landscape text-weird-landscape w-full"
-              >
-                <option value="">{t("All partners")}</option>
-                <option value={NONE_FILTER_VALUE}>{t("No partner")}</option>
-                {subcontractors.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-        </div>
-
-        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+          {/* Row 2: dates / date quick-select buttons */}
           <Field label={t("Dates")} className="min-w-0">
             <div className="relative">
               <button
@@ -418,7 +505,7 @@ export default function BookingFilters({
                                 key={day.iso}
                                 type="button"
                                 onClick={() => handleDaySelect(day.iso)}
-                                className={`h-10 rounded-md text-sm transition height-weird-landscape text-weird-landscape ${
+                                className={`h-10  rounded-md text-sm transition height-weird-landscape text-weird-landscape ${
                                   isBoundary || isPendingStart
                                     ? "bg-logoblue! text-white font-bold "
                                     : inRange
@@ -441,42 +528,40 @@ export default function BookingFilters({
             </div>
           </Field>
 
-          <div className="flex items-end gap-2 md:flex-nowrap">
-            <button type="button" onClick={setToday} className="customButtonDefault h-10 whitespace-nowrap px-3 text-weird-landscape padding-weird-landscape">
-              {t("Today")}
-            </button>
-            <button
-              type="button"
-              onClick={setTomorrow}
-              className="customButtonDefault h-10 whitespace-nowrap px-3 text-weird-landscape padding-weird-landscape"
-            >
-              {t("Tomorrow")}
-            </button>
-            <button
-              type="button"
-              onClick={setThisWeek}
-              className="customButtonDefault h-10 whitespace-nowrap px-3 text-weird-landscape padding-weird-landscape"
-            >
-              {t("This week")}
-            </button>
-            <button
-              type="button"
-              onClick={setThisMonth}
-              className="customButtonDefault h-10 whitespace-nowrap px-3 text-weird-landscape padding-weird-landscape"
-            >
-              {t("This month")}
-            </button>
-            <button
-              type="button"
-              onClick={setLastMonth}
-              className="customButtonDefault h-10 whitespace-nowrap px-3 text-weird-landscape padding-weird-landscape"
-            >
-              {locale === "nb" ? "Forrige måned" : "Last month"}
-            </button>
-          </div>
-        </div>
+          <div>
+            {/* Phone: 2-up grid; center the final button only when the count is odd. */}
+            <div className="grid grid-cols-2 gap-2 sm:hidden">
+              {dateQuickFilters.map((filter, index) => (
+                <button
+                  key={filter.key}
+                  type="button"
+                  onClick={filter.onClick}
+                  className={`customButtonDefault h-10 whitespace-nowrap px-3 text-weird-landscape padding-weird-landscape ${
+                    dateQuickFilters.length % 2 === 1 && index === dateQuickFilters.length - 1
+                      ? "col-span-2 w-[calc(50%-0.25rem)] justify-self-center"
+                      : "w-full"
+                  }`}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
 
-        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3 [@media_(orientation:landscape)_and_(max-height:800px)_and_(min-width:900px)]:gap-1">
+            <div className="hidden flex-wrap items-end gap-2 sm:flex">
+              {dateQuickFilters.map((filter) => (
+                <button
+                  key={filter.key}
+                  type="button"
+                  onClick={filter.onClick}
+                  className="customButtonDefault h-10 whitespace-nowrap px-3 text-weird-landscape padding-weird-landscape"
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Row 3: search / orders per page */}
           <Field label={t("Search")}>
             <input
               value={search}
@@ -487,58 +572,92 @@ export default function BookingFilters({
           </Field>
 
           <Field label={t("Orders per page")}>
-            <div className="space-y-2">
-              <input
-                type="text"
-                inputMode="numeric"
-                value={rowsPerPageInputValue}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === "") return;
-                  const n = Number(raw);
-                  if (!Number.isFinite(n)) return;
-                  setRowsPerPage(Math.max(1, Math.min(MAX_ARCHIVE_ROWS_PER_PAGE, Math.floor(n))));
-                }}
-                onBlur={(e) => {
-                  if (e.target.value === "") {
-                    setRowsPerPage(DEFAULT_BOOKING_ARCHIVE_FILTERS.rowsPerPage);
-                  }
-                }}
-                className="customInput w-full text-weird-landscape padding-weird-landscape"
-                placeholder={rowsPerPagePlaceholder}
-              />
-              <div className="flex flex-wrap gap-2 [@media_(orientation:landscape)_and_(max-height:800px)_and_(min-width:900px)]:gap-1">
-                {[10, 25, 50, 100, 250].map((n) => (
+            <input
+              type="text"
+              inputMode="numeric"
+              value={rowsPerPageInputValue}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === "") return;
+                const n = Number(raw);
+                if (!Number.isFinite(n)) return;
+                setRowsPerPage(Math.max(1, Math.min(MAX_ARCHIVE_ROWS_PER_PAGE, Math.floor(n))));
+              }}
+              onBlur={(e) => {
+                if (e.target.value === "") {
+                  setRowsPerPage(DEFAULT_BOOKING_ARCHIVE_FILTERS.rowsPerPage);
+                }
+              }}
+              className="customInput w-full text-weird-landscape padding-weird-landscape"
+              placeholder={rowsPerPagePlaceholder}
+            />
+          </Field>
+
+          {/* Row 4: (empty) / orders-per-page quick buttons + reset filters */}
+          <div />
+          <div>
+            {/* Phone: 3-up then 2-up grid so the page-size buttons fill each row; Reset Filters centered below */}
+            <div className="flex flex-col gap-2 sm:hidden">
+              <div className="grid grid-cols-3 gap-2">
+                {[10, 25, 50].map((n) => (
                   <button
                     key={n}
                     type="button"
-                    onClick={() => {
-                      setFromDate("");
-                      setToDate("");
-                      setRowsPerPage(n);
-                    }}
-                    className="customButtonDefault mx-auto h-8 px-2 text-xs text-weird-landscape padding-weird-landscape height-weird-landscape"
+                    onClick={() => setRowsPerPageQuick(n)}
+                    className="customButtonDefault h-8 w-full px-2 text-xs text-weird-landscape padding-weird-landscape height-weird-landscape"
                   >
                     {n}
                   </button>
                 ))}
               </div>
+              <div className="grid grid-cols-2 gap-2">
+                {[100, 250].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setRowsPerPageQuick(n)}
+                    className="customButtonDefault h-8 w-full px-2 text-xs text-weird-landscape padding-weird-landscape height-weird-landscape"
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={handleReset}
+                className="customButtonEnabled h-10 w-full text-weird-landscape padding-weird-landscape height-weird-landscape"
+              >
+                {t("Reset Filters")}
+              </button>
             </div>
-          </Field>
 
-          <div className="flex items-end justify-end gap-2">
-            <button
-              type="button"
-              onClick={handleReset}
-              className="customButtonEnabled h-10 text-weird-landscape padding-weird-landscape height-weird-landscape"
-            >
-              {t("Reset Filters")}
-            </button>
+            <div className="hidden items-center justify-between gap-2 sm:flex [@media_(orientation:landscape)_and_(max-height:800px)_and_(min-width:900px)]:gap-1">
+              <div className="flex flex-wrap gap-2 [@media_(orientation:landscape)_and_(max-height:800px)_and_(min-width:900px)]:gap-1">
+                {[10, 25, 50, 100, 250].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setRowsPerPageQuick(n)}
+                    className="customButtonDefault h-8 px-2 text-xs text-weird-landscape padding-weird-landscape height-weird-landscape"
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleReset}
+                className="customButtonEnabled h-10 text-weird-landscape padding-weird-landscape height-weird-landscape"
+              >
+                {t("Reset Filters")}
+              </button>
+            </div>
           </div>
         </div>
       </div>
-      <div className="mt-4 margin-weird-landscape">
-        {onDownloadSelectedTable ? (
+      {onDownloadSelectedTable ? (
+        <div className="mt-4 margin-weird-landscape">
           <button
             type="button"
             onClick={onDownloadSelectedTable}
@@ -547,11 +666,11 @@ export default function BookingFilters({
           >
             {downloadSelectedTableLabel ?? "Last ned valgte"}
           </button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </section>
   );
-  
+
 }
 
 

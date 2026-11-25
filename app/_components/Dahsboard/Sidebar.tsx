@@ -72,15 +72,17 @@ const ICONS = {
   browserBar: "M4 8h16M7.5 5.5h.01M10.5 5.5h.01",
   folderOpen:
     "m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
+  calculator: "M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM9 6h6v3H9V6Zm0 7h.01M12 13h.01M15 13h.01M9 16h.01M12 16h.01M15 16h.01",
 };
 
-// Any of the three destinations grouped under the "All orders" dropdown —
+// Any of the destinations grouped under the "All orders" dropdown —
 // shared by the dropdown's initial-open state (so a direct/deep link into
 // one of these lands with the dropdown already expanded) and by the
 // re-open-on-navigation check below.
 function isOrderRoutePath(path: string) {
   return (
     path === "/dashboard/booking" ||
+    path === "/dashboard/booking/insurance-cases" ||
     path === "/dashboard/website-orders" ||
     path.startsWith("/dashboard/website-orders/") ||
     path === "/dashboard/scheduler-orders" ||
@@ -123,10 +125,13 @@ export default function Sidebar({ open, width, onOpenChange, lockBodyScrollWhenO
   const showUserManagement = !currentUser || getModuleAccess(currentUser, "USER_MANAGEMENT").enabled;
   const showWebsiteEditor = !currentUser || getModuleAccess(currentUser, "WEBSITE_EDITOR").enabled;
   const showArchive = !currentUser || getModuleAccess(currentUser, "ARCHIVE").enabled;
+  // No fail-open: the link leaves for the accounting app, so only show it once access is known.
+  const showAccounting = Boolean(currentUser && getModuleAccess(currentUser, "ACCOUNTING").enabled);
   // Matches NavbarBooking's own gating for this link — no fail-open, since
   // it's a rarer sub-feature and NavbarBooking never showed it while
   // currentUser was still loading either.
   const showScheduler = Boolean(currentUser && getModuleAccess(currentUser, "SCHEDULER").enabled);
+  const isBookingFullAccess = !currentUser || hasFullAccess(currentUser.role);
 
   // The three "order list" destinations (main booking orders, website
   // orders, scheduler orders) are gated independently per membership, so
@@ -135,6 +140,11 @@ export default function Sidebar({ open, width, onOpenChange, lockBodyScrollWhenO
   // with no dropdown chrome when only one is.
   const orderNavEntries: { href: string; label: string; exact: boolean }[] = [
     ...(showBooking ? [{ href: "/dashboard/booking", label: "Main orders", exact: true }] : []),
+    // Admin-only: the main list locked to the insurance-cases store, see
+    // app/(User)/dashboard/booking/insurance-cases/page.tsx.
+    ...(showBooking && isBookingFullAccess
+      ? [{ href: "/dashboard/booking/insurance-cases", label: bookingText(locale, "Insurance cases"), exact: false }]
+      : []),
     ...(showWebsiteOrders
       ? [{
           href: "/dashboard/website-orders",
@@ -179,7 +189,6 @@ export default function Sidebar({ open, width, onOpenChange, lockBodyScrollWhenO
   // render as top-level buttons under the "Booking app" header instead, for
   // every tier, at every width — see the block below.
   const canCreateBooking = !currentUser || getBookingArchiveAccess(currentUser).canCreate;
-  const isBookingFullAccess = !currentUser || hasFullAccess(currentUser.role);
   const showBookingPriceLists = Boolean(
     currentUser && !hasFullAccess(currentUser.role) && (currentUser.priceListIds?.length ?? 0) > 0,
   );
@@ -376,6 +385,11 @@ export default function Sidebar({ open, width, onOpenChange, lockBodyScrollWhenO
                   Price lists
                 </Link>
               )}
+              {isBookingFullAccess && (
+                <Link href="/dashboard/settings" onClick={closeMobileDrawer} className={bookingLinkClass("/dashboard/settings")}>
+                  Settings
+                </Link>
+              )}
             </>
           )}
 
@@ -401,6 +415,22 @@ export default function Sidebar({ open, width, onOpenChange, lockBodyScrollWhenO
                 {bookingText(locale, "Archive")}
               </div>
             </Link>
+          )}
+
+          {showAccounting && (
+            // A plain link, not <Link>: the route signs the person into the accounting app and redirects there,
+            // in a new tab so Otman stays open beside it.
+            <a
+              href="/api/integrations/accounting/sso"
+              target="_blank"
+              rel="noopener"
+              className={linkClass("/api/integrations/accounting/sso")}
+            >
+              <div className="flex items-center flex-row gap-2 w-full text-weird-landscape">
+                <Icon path={ICONS.calculator} />
+                {bookingText(locale, "Accounting")}
+              </div>
+            </a>
           )}
 
           <LanguageSwitchButton

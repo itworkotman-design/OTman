@@ -63,6 +63,10 @@ export async function getBookingCatalog(
           productOptionId: true,
           customerPriceCents: true,
           subcontractorPriceCents: true,
+          customerRatePerUnitCents: true,
+          subcontractorRatePerUnitCents: true,
+          customerMaxChargeCents: true,
+          subcontractorMaxChargeCents: true,
         },
       })
     : [];
@@ -79,7 +83,10 @@ export async function getBookingCatalog(
       })
     : [];
 
-  const productConfigMap = await getProductConfigMap(products.map((p) => p.id));
+  const productConfigMap = await getProductConfigMap(
+    products.map((p) => p.id),
+    priceListId,
+  );
 
   const priceMap = new Map(
     priceListItems.map((item) => [
@@ -87,6 +94,10 @@ export async function getBookingCatalog(
       {
         customerPriceCents: item.customerPriceCents,
         subcontractorPriceCents: item.subcontractorPriceCents,
+        customerRatePerUnitCents: item.customerRatePerUnitCents,
+        subcontractorRatePerUnitCents: item.subcontractorRatePerUnitCents,
+        customerMaxChargeCents: item.customerMaxChargeCents,
+        subcontractorMaxChargeCents: item.subcontractorMaxChargeCents,
       },
     ]),
   );
@@ -132,6 +143,8 @@ export async function getBookingCatalog(
       createDefaultProductAutoDeliveryPrice(),
     deliveryTypes: productConfigMap.get(product.id)?.deliveryTypes ?? [],
     customSections: productConfigMap.get(product.id)?.customSections ?? [],
+    iconKey: product.iconKey,
+    weightClass: product.weightClass ?? null,
     options: product.options.map((option) => {
       const price = priceMap.get(option.id);
 
@@ -147,6 +160,12 @@ export async function getBookingCatalog(
         ),
         effectiveCustomerPrice: centsToDecimalString(price?.customerPriceCents),
         active: option.isActive,
+        weightClass: option.weightClass ?? null,
+        pricingMode: option.pricingMode,
+        customerRatePerUnitCents: price?.customerRatePerUnitCents ?? null,
+        subcontractorRatePerUnitCents: price?.subcontractorRatePerUnitCents ?? null,
+        customerMaxChargeCents: price?.customerMaxChargeCents ?? null,
+        subcontractorMaxChargeCents: price?.subcontractorMaxChargeCents ?? null,
       };
     }),
   }));

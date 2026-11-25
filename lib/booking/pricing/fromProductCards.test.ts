@@ -546,6 +546,36 @@ describe("buildProductBreakdowns", () => {
     });
   });
 
+  it("does not let a zero-priced install-only card steal main status from a real delivery card", () => {
+    // The website's white-goods catalog always prices INSTALL_ONLY at 0 (no
+    // separate dispatch cost — see whiteGoodsElectronics.ts), unlike the
+    // dashboard's default 590. "Install-only always wins main" made sense
+    // when it represented a real anchor-visit cost; it must not let a $0
+    // install-only item silently discount an unrelated real delivery.
+    const installOnlyProduct = buildProduct({
+      id: "install-only-product",
+      deliveryTypes: createDefaultProductDeliveryTypes().map((dt) =>
+        dt.key === DELIVERY_TYPES.INSTALL_ONLY ? { ...dt, price: "0", xtraPrice: "0" } : dt,
+      ),
+    });
+    const deliveredProduct = buildProduct({ id: "delivered-product" });
+
+    const result = buildProductBreakdowns(
+      [
+        buildCard({ cardId: 1, productId: "install-only-product", deliveryType: DELIVERY_TYPES.INSTALL_ONLY }),
+        buildCard({ cardId: 2, productId: "delivered-product", deliveryType: DELIVERY_TYPES.INDOOR }),
+      ],
+      [installOnlyProduct, deliveredProduct],
+      [],
+    );
+
+    expect(result[1]?.items[0]).toMatchObject({
+      kind: "deliveryType",
+      code: "INDOOR",
+      unitPrice: 669,
+    });
+  });
+
   it("zeros ALL base delivery prices over 100 km, including XTRA cards", () => {
     const cards = [
       buildCard({
@@ -1414,6 +1444,186 @@ describe("buildProductBreakdowns", () => {
     });
   });
 
+  it("keeps the model number when only the selected delivery type allows it", () => {
+    const product = buildProduct({
+      productType: "LABOR",
+      allowModelNumber: false,
+      deliveryTypes: createDefaultProductDeliveryTypes().map((dt) =>
+        dt.key === "INDOOR" ? { ...dt, enabled: true, allowModelNumber: true } : dt,
+      ),
+    });
+
+    const result = buildProductBreakdowns(
+      [buildCard({ modelNumber: "AP-7", deliveryType: "INDOOR" })],
+      [product],
+      [],
+    );
+
+    expect(result[0]?.productModelNumber).toBe("AP-7");
+  });
+
+  it("charges utpakking and demontering on a LABOR product", () => {
+    const product = buildProduct({
+      label: "Arbeid",
+      productType: "LABOR",
+      allowDeliveryTypes: false,
+      allowInstallOptions: false,
+      allowExtraServices: true,
+      allowDemont: true,
+      options: [
+        {
+          id: "unpack-1",
+          code: "UNPACKING",
+          label: "Utpakking",
+          description: "Utpakking",
+          category: "extra",
+          customerPrice: "150",
+          subcontractorPrice: "50",
+          effectiveCustomerPrice: "150",
+          active: true,
+        },
+        {
+          id: "demont-1",
+          code: "DEMONT",
+          label: "Demontering",
+          description: "Demontering",
+          category: "extra",
+          customerPrice: "200",
+          subcontractorPrice: "80",
+          effectiveCustomerPrice: "200",
+          active: true,
+        },
+      ],
+    });
+
+    const result = calculateProductCards(
+      [buildCard({ selectedExtraOptionIds: ["unpack-1"], demontEnabled: true })],
+      [product],
+      [],
+    );
+
+    expect(getProductLines(result, "Arbeid (1 h)")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "UNPACKING", lineTotal: 150 }),
+        expect.objectContaining({ code: "DEMONT", lineTotal: 200 }),
+      ]),
+    );
+  });
+
+  it("charges utpakking and demontering on a PALLET product", () => {
+    const product = buildProduct({
+      label: "Pall",
+      productType: "PALLET",
+      allowDeliveryTypes: false,
+      allowInstallOptions: false,
+      allowExtraServices: true,
+      allowDemont: true,
+      options: [
+        {
+          id: "unpack-1",
+          code: "UNPACKING",
+          label: "Utpakking",
+          description: "Utpakking",
+          category: "extra",
+          customerPrice: "150",
+          subcontractorPrice: "50",
+          effectiveCustomerPrice: "150",
+          active: true,
+        },
+        {
+          id: "demont-1",
+          code: "DEMONT",
+          label: "Demontering",
+          description: "Demontering",
+          category: "extra",
+          customerPrice: "200",
+          subcontractorPrice: "80",
+          effectiveCustomerPrice: "200",
+          active: true,
+        },
+      ],
+    });
+
+    const result = calculateProductCards(
+      [buildCard({ selectedExtraOptionIds: ["unpack-1"], demontEnabled: true })],
+      [product],
+      [],
+    );
+
+    expect(getProductLines(result, "Pall")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "UNPACKING", lineTotal: 150 }),
+        expect.objectContaining({ code: "DEMONT", lineTotal: 200 }),
+      ]),
+    );
+  });
+
+  it("keeps free custom section selections in the calculator as 0 kr lines", () => {
+    const product = buildProduct({
+      allowDeliveryTypes: false,
+      customSections: [
+        {
+          id: "section-free",
+          title: "Etasje",
+          usePrices: false,
+          allowMultiple: false,
+          allowDeselect: true,
+          useAsReturnOptions: false,
+          displayOnDeliveryTypes: [DELIVERY_TYPES.INSTALL_ONLY],
+          options: [
+            { id: "floor-3", code: "ETG3", label: "3. etasje", price: "0" },
+          ],
+        },
+        {
+          id: "section-paid",
+          title: "Bæring",
+          usePrices: true,
+          allowMultiple: false,
+          allowDeselect: true,
+          useAsReturnOptions: false,
+          displayOnDeliveryTypes: [DELIVERY_TYPES.INSTALL_ONLY],
+          options: [
+            {
+              id: "carry",
+              code: "BAER",
+              label: "Ekstra bæring",
+              price: "200",
+              subcontractorPrice: "100",
+            },
+          ],
+        },
+      ],
+    });
+
+    const result = calculateProductCards(
+      [
+        buildCard({
+          amount: 2,
+          customSectionSelections: [
+            { sectionId: "section-free", optionIds: ["floor-3"] },
+            { sectionId: "section-paid", optionIds: ["carry"] },
+          ],
+        }),
+      ],
+      [product],
+      [],
+    );
+
+    expect(getProductLines(result, "Seng")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: "ETG3",
+          label: "3. etasje",
+          unitPrice: 0,
+          lineTotal: 0,
+          subcontractorLineTotal: 0,
+        }),
+        expect.objectContaining({ code: "BAER", lineTotal: 400 }),
+      ]),
+    );
+    expect(result.totals.subtotalExVat).toBe(400);
+  });
+
   it("keeps imported install selections visible and prices return on install-only cards", () => {
     const product = buildProduct({
       allowReturnOptions: true,
@@ -1482,6 +1692,51 @@ describe("buildProductBreakdowns", () => {
         expect.objectContaining({
           kind: "productOption",
           productOptionId: "return-store",
+        }),
+      ]),
+    );
+  });
+
+  it("prices a per-product return option (as used by the website's white-goods catalog) even when catalogSpecialOptions has no matching entry", () => {
+    // The website's white-goods flow seeds "return old product for recycling"
+    // as a per-product ProductOption (priced differently per product, e.g.
+    // Side-by-side fridge), not as a global CatalogSpecialOption like the
+    // dashboard's own booking-create flow does. selectedReturnOptionId there
+    // holds a ProductOption id that will never be found in
+    // catalogSpecialOptions — the return line must still get priced.
+    const product = buildProduct({
+      allowReturnOptions: true,
+      options: [
+        {
+          id: "return-product-specific",
+          code: "RETURN_RECYCLE",
+          label: "Return old product for recycling",
+          description: "Return old product for recycling",
+          category: "return",
+          customerPrice: "258",
+          subcontractorPrice: "154.8",
+          effectiveCustomerPrice: "258",
+          active: true,
+        },
+      ],
+    });
+
+    const result = buildProductBreakdowns(
+      [
+        buildCard({
+          deliveryType: DELIVERY_TYPES.INDOOR,
+          selectedReturnOptionId: "return-product-specific",
+        }),
+      ],
+      [product],
+      [],
+    );
+
+    expect(result[0]?.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "productOption",
+          productOptionId: "return-product-specific",
         }),
       ]),
     );

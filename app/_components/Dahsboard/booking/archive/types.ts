@@ -13,6 +13,9 @@ export type BookingArchiveFilters = {
 
   subcontractorId: string;
   createdById: string;
+  driver: string;
+  pricelistId: string;
+  customPickupAddressId: string;
 
   page: number;
   rowsPerPage: number;
@@ -73,6 +76,12 @@ export type OrderRow = {
   lastNotificationAt: string | null;
   needsNotificationAttention: boolean;
   unreadNotificationCount: number;
+  // Alerts-column markers; only ever true for admins (see /api/orders).
+  gsmSentAt?: string | null;
+  prepareEmailSentAt?: string | null;
+  smsStatus?: "SENT" | "DELIVERED" | "FAILED" | null;
+  smsAt?: string | null;
+  smsCount?: number;
   priceExVat: number;
   priceSubcontractor: number;
   pricingSnapshot: unknown;
@@ -88,6 +97,15 @@ export type OrderRow = {
   createdBy: string;
   lastEditedBy: string;
   subcontractor: string;
+  priceListId: string;
+  priceListName: string;
+  // "WHITE_GOODS" = a homepage catalog order (priced ex. VAT like the rest;
+  // see lib/booking/pricing/websiteVat.ts).
+  websiteOrderKind?: string | null;
+  // Homepage orders paid by faktura: "pending" | "paid" (lib/orders/manualPayments.ts).
+  paymentStatus?: string | null;
+  // Placed through the public website (shown with a blue tint).
+  isWebsiteOrder?: boolean;
 };
 
 export type OrderCalculatorItem = {

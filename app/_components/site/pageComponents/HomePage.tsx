@@ -45,6 +45,7 @@ export default function HomePage({ content, statsContent: statsContentProp, loca
           src="/Logo Icon.svg"
           alt=""
           aria-hidden="true"
+          loading="eager"
           width={1280}
           height={1280}
           className="pointer-events-none absolute -right-[900px] -top-[680px] -z-10 hidden w-[1600] max-w-none opacity-[0.22] md:block"
@@ -136,7 +137,7 @@ export default function HomePage({ content, statsContent: statsContentProp, loca
               cropY: image.cropY,
             }))}
             autoplay
-            intervalSeconds={3}
+            intervalSeconds={6}
             frameClassName="aspect-[16/9] rounded-2xl bg-linePrimary/20"
           />
         </div>

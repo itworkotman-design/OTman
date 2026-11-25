@@ -218,6 +218,8 @@ describe("POST /api/integrations/gsm/webhook", () => {
         status: "processing", // unchanged
       }),
     });
+    // Status didn't change, so the missing-partner clock isn't reset.
+    expect(mocks.orderUpdateMock.mock.calls[0][0].data.statusChangedAt).toBeUndefined();
     expect(mocks.createOrderStatusChangedEventMock).not.toHaveBeenCalled();
     expect(mocks.createOrderActionEventMock).toHaveBeenCalledWith(
       expect.any(Object),
@@ -400,6 +402,8 @@ describe("POST /api/integrations/gsm/webhook", () => {
         status: "processing", // not completed — blocked by note
       }),
     });
+    // An admin completing it after review is a manual change: no review SMS.
+    expect(mocks.orderUpdateMock.mock.calls[0][0].data.gsmCompletedAt).toBeUndefined();
     expect(mocks.createOrderActionEventMock).toHaveBeenCalledWith(
       expect.any(Object),
       expect.objectContaining({
@@ -519,7 +523,9 @@ describe("POST /api/integrations/gsm/webhook", () => {
     expect(response.status).toBe(200);
     expect(mocks.orderUpdateMock).toHaveBeenCalledWith({
       where: { id: "order-1" },
-      data: expect.objectContaining({ status: "completed" }),
+      // statusChangedAt feeds the daily missing-partner cron for GSM-completed orders too;
+      // gsmCompletedAt is what the review-request SMS keys off (manual completions never set it).
+      data: expect.objectContaining({ status: "completed", statusChangedAt: expect.any(Date), gsmCompletedAt: expect.any(Date) }),
     });
     expect(mocks.createOrderActionEventMock).not.toHaveBeenCalled();
   });
@@ -642,5 +648,29 @@ describe("POST /api/integrations/gsm/webhook", () => {
         processedAt: expect.any(Date),
       },
     });
+  });
+
+  it("never touches a refunded (declined) order — a late driver assignment must not reopen it", async () => {
+    mocks.orderFindUniqueMock.mockResolvedValue({ ...buildOrderBeforeUpdate(), status: "refunded" });
+    mocks.fetchGsmTaskMock.mockResolvedValue({ id: "task-1", external_id: "order:order-1", state: "assigned", metafields: {} });
+    mocks.orderGsmTaskFindManyMock.mockResolvedValue([{ state: "assigned", hasNotes: false }]);
+
+    const response = await POST(
+      new Request("http://localhost/api/integrations/gsm/webhook", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-otman-secret": "test-secret",
+          "x-gsmtasks-topic": "taskevent.create",
+        },
+        body: JSON.stringify({ task: { id: "task-1", external_id: "order:order-1", state: "assigned" }, to_state: "assigned" }),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.orderUpdateMock).not.toHaveBeenCalled();
+    expect(mocks.gsmWebhookEventUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ processingError: "ORDER_FINALISED" }) }),
+    );
   });
 });

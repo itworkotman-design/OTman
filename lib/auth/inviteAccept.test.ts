@@ -51,6 +51,12 @@ vi.mock("@/lib/auth/authEvent", () => ({
   logAuthEvent: mocks.logAuthEventMock,
 }));
 
+// The real module opens the archive DB client at import time, which throws
+// without ARCHIVE_DATABASE_URL (Vitest doesn't load .env files).
+vi.mock("@/lib/docArchive/roleSync", () => ({
+  syncArchiveRoleAssignment: vi.fn().mockResolvedValue(undefined),
+}));
+
 import { acceptInvite } from "./inviteAccept";
 
 describe("acceptInvite", () => {
@@ -188,6 +194,7 @@ describe("acceptInvite", () => {
         usernameDisplayColor: true,
         priceListId: true,
         warehouseEmail: true,
+        mainPickupAddressId: true,
         permissions: {
           select: {
             permission: true,
@@ -282,6 +289,7 @@ describe("acceptInvite", () => {
         description: true,
         logoPath: true,
         usernameDisplayColor: true,
+        mainPickupAddressId: true,
       },
     });
 
@@ -298,6 +306,7 @@ describe("acceptInvite", () => {
         description: null,
         logoPath: null,
         usernameDisplayColor: null,
+        mainPickupAddressId: null,
         passwordHash: "password-hash",
         status: "ACTIVE",
       },
@@ -330,6 +339,8 @@ describe("acceptInvite", () => {
         { membershipId: "membership-1", module: "SCHEDULER", enabled: false, level: "ADMIN" },
         { membershipId: "membership-1", module: "USER_MANAGEMENT", enabled: false, level: "ADMIN" },
         { membershipId: "membership-1", module: "DASHBOARD", enabled: false, level: "ADMIN" },
+
+        { membershipId: "membership-1", module: "ACCOUNTING", enabled: false, level: "ADMIN" },
       ],
     });
 
@@ -460,6 +471,7 @@ describe("acceptInvite", () => {
         description: undefined,
         logoPath: undefined,
         usernameDisplayColor: undefined,
+        mainPickupAddressId: undefined,
         passwordHash: "password-hash",
         status: "ACTIVE",
       },

@@ -28,9 +28,11 @@ import {
 import { ALL_DASHBOARD_SECTIONS, DASHBOARD_SECTION_LABELS } from "@/lib/users/dashboardSections";
 import type { AppModule, Role } from "@/lib/users/types";
 
-const AVATAR_COLOR_SWATCHES = ["#273097", "#7a5cc7", "#2e9e6b", "#c67139", "#c0507a", "#3a8fb7"];
+const AVATAR_COLOR_SWATCHES = ["#273097", "#7a5cc7", "#2e9e6b", "#f96700", "#c0507a", "#3a8fb7"];
 
 type EditSection = "GENERAL" | "ACCESS" | "SECURITY";
+
+type UsedLogo = { logoPath: string; displayPath: string };
 
 const SECTIONS: { id: EditSection; label: string }[] = [
   { id: "GENERAL", label: "General" },
@@ -96,6 +98,7 @@ export default function UserModal({
   initialValueWarehouseEmail,
   initialValuePhoneNumber,
   initialValueAddress,
+  initialValueMainPickupAddress,
   initialValueDescription,
   initialValueLogoPath,
   initialValueUsernameDisplayColor,
@@ -104,6 +107,7 @@ export default function UserModal({
   initialValueAppAccess,
   priceLists,
   initialPriceListIds,
+  initialValueIncludedKm,
 }: UserModalProps) {
   const isCreateMode = !initialValueEmail;
 
@@ -123,6 +127,7 @@ export default function UserModal({
       initialValueActive,
       initialValueAppAccess,
       initialPriceListIds,
+      initialValueIncludedKm,
     }),
   );
   useEffect(() => {
@@ -142,6 +147,7 @@ export default function UserModal({
         initialValueActive,
         initialValueAppAccess,
         initialPriceListIds,
+        initialValueIncludedKm,
       }),
     );
     setSection("GENERAL");
@@ -150,6 +156,7 @@ export default function UserModal({
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(
     getUserLogoDisplayPath(initialValueLogoPath),
   );
+  const [usedLogos, setUsedLogos] = useState<UsedLogo[]>([]);
 
   const { isNonOwnerUmAdmin, canEditTarget, canToggleActive } = getPermissions(isOwner, isUmAdmin, targetRole, isCreateMode);
 
@@ -173,6 +180,27 @@ export default function UserModal({
 
     setLogoPreviewUrl(getUserLogoDisplayPath(initialValueLogoPath));
   }, [isOpen, formResetKey, initialValueLogoPath]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+
+    let cancelled = false;
+
+    fetch("/api/auth/users/logos", { credentials: "include" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && data?.ok && Array.isArray(data.logos)) {
+          setUsedLogos(data.logos);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     return () => {
@@ -269,6 +297,22 @@ export default function UserModal({
     }));
   }
 
+  function handlePickUsedLogo(logo: UsedLogo) {
+    setLogoPreviewUrl((prev) => {
+      if (prev?.startsWith("blob:")) {
+        URL.revokeObjectURL(prev);
+      }
+
+      return logo.displayPath;
+    });
+
+    setForm((prev) => ({
+      ...prev,
+      logoPath: logo.logoPath,
+      logoFile: null,
+    }));
+  }
+
   function handleRemoveLogo() {
     setLogoPreviewUrl((prev) => {
       if (prev?.startsWith("blob:")) {
@@ -289,7 +333,7 @@ export default function UserModal({
 
   return (
     <div
-      className="fixed inset-0 z-20 flex items-center justify-center bg-black/40 p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6 backdrop-blur-sm"
       onKeyDown={(e) => {
         if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") {
           e.preventDefault();
@@ -411,6 +455,31 @@ export default function UserModal({
               </div>
             </div>
 
+            {usedLogos.length > 0 && canEditTarget && (
+              <div className="mb-6">
+                <div className="mb-2 text-sm font-semibold text-textcolor">Previously used pictures</div>
+                <div className="flex flex-wrap gap-2">
+                  {usedLogos.map((logo) => {
+                    const isSelected = !form.logoFile && form.logoPath === logo.logoPath;
+                    return (
+                      <button
+                        key={logo.logoPath}
+                        type="button"
+                        onClick={() => handlePickUsedLogo(logo)}
+                        aria-label="Use this picture"
+                        aria-pressed={isSelected}
+                        className={`grid h-12 w-12 cursor-pointer place-items-center overflow-hidden rounded-full border-2 bg-black/5 p-1 hover:bg-black/10 ${
+                          isSelected ? "border-logoblue" : "border-transparent"
+                        }`}
+                      >
+                        <img src={logo.displayPath} alt="" className="h-full w-full object-contain" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
               <div>
                 <label className="block pb-1.5 text-sm font-semibold text-textcolor">Username</label>
@@ -462,7 +531,18 @@ export default function UserModal({
 
               <div className="sm:col-span-2">
                 <label className="block pb-1.5 text-sm font-semibold text-textcolor">Address</label>
-                <AddressAutocompleteInput value={form.address} onChange={updateAddress} placeholder="Enter an address" disabled={!canEditTarget} />
+                {initialValueMainPickupAddress ? (
+                  <>
+                    <AddressAutocompleteInput value={initialValueMainPickupAddress.name} onChange={() => {}} disabled />
+                    <p className="mt-1 text-xs text-neutral-500">
+                      {initialValueMainPickupAddress.isActive
+                        ? "Managed on the Pickup addresses settings page."
+                        : "Managed on the Pickup addresses settings page — this address is currently inactive."}
+                    </p>
+                  </>
+                ) : (
+                  <AddressAutocompleteInput value={form.address} onChange={updateAddress} placeholder="Enter an address" disabled={!canEditTarget} />
+                )}
               </div>
 
               <div className="sm:col-span-2">
@@ -596,6 +676,29 @@ export default function UserModal({
                                 <span className="text-xs text-textColorThird">No price lists available</span>
                               )}
                             </div>
+
+                            {!isCreateMode && (
+                              <label className="mt-3 block">
+                                <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-textColorSecond">
+                                  Included km (free up to)
+                                </span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  value={form.includedKm}
+                                  onChange={(e) => setForm((prev) => ({ ...prev, includedKm: e.target.value }))}
+                                  disabled={!canEditTarget}
+                                  placeholder="Price list default"
+                                  className="w-32 rounded-lg border border-lineSecondary bg-white px-2.5 py-1.5 text-[12.5px] font-bold text-textcolor"
+                                />
+                                <span className="mt-1 block text-xs text-textColorThird">
+                                  Leave empty to use the price list&apos;s value (20 km unless changed there). Saved
+                                  orders keep the value they were priced with.
+                                </span>
+                              </label>
+                            )}
                           </div>
                         )}
 

@@ -1,52 +1,11 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
-import { prisma } from "@/lib/db";
 import { getStripeClient } from "@/lib/stripe/stripeClient";
-import { createOrderStatusChangedEvent } from "@/lib/orders/orderEvents";
-import { normalizeOrderStatus } from "@/lib/orders/statusPresentation";
+import { handleCheckoutSessionCompleted, handleCheckoutSessionExpired } from "@/lib/stripe/checkoutSessionHandlers";
+import { alertStaff } from "@/lib/orders/staffAlerts";
 
-async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) {
-  const orderId = session.metadata?.orderId;
-  if (!orderId) {
-    return;
-  }
-
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
-    select: { id: true, companyId: true, status: true },
-  });
-
-  if (!order) {
-    return;
-  }
-
-  // Idempotency: Stripe can redeliver the same event, and a customer can
-  // revisit the pay page after already completing payment.
-  if (normalizeOrderStatus(order.status) === "confirmed") {
-    return;
-  }
-
-  const paymentIntentId =
-    typeof session.payment_intent === "string" ? session.payment_intent : (session.payment_intent?.id ?? null);
-
-  await prisma.order.update({
-    where: { id: order.id },
-    data: {
-      status: "confirmed",
-      stripePaymentIntentId: paymentIntentId,
-      stripeAmountChargedCents: session.amount_total ?? null,
-    },
-  });
-
-  await createOrderStatusChangedEvent(prisma, {
-    orderId: order.id,
-    companyId: order.companyId,
-    actor: { source: "SYSTEM", name: "Stripe" },
-    fromStatus: order.status,
-    toStatus: "confirmed",
-    note: "Payment completed via Stripe.",
-  });
-}
+// Stripe's webhook: a checkout session completed (paid) or expired. What each
+// does to the order lives in lib/stripe/checkoutSessionHandlers.ts.
 
 export async function POST(req: Request) {
   const signature = req.headers.get("stripe-signature");
@@ -69,9 +28,21 @@ export async function POST(req: Request) {
   try {
     if (event.type === "checkout.session.completed") {
       await handleCheckoutSessionCompleted(event.data.object as Stripe.Checkout.Session);
+    } else if (event.type === "checkout.session.expired") {
+      await handleCheckoutSessionExpired(event.data.object as Stripe.Checkout.Session);
     }
   } catch (error) {
     console.error("Failed to process Stripe webhook event", event.type, error);
+    // A paid order whose payment didn't get recorded: staff see it on the
+    // order. Stripe retries (500), and the reconciliation cron catches it too.
+    const session = event.data.object as Stripe.Checkout.Session;
+    if (event.type === "checkout.session.completed" && session.metadata?.orderId) {
+      await alertStaff({
+        orderId: session.metadata.orderId,
+        title: "Stripe payment not recorded yet",
+        message: `Stripe reported checkout ${session.id} as paid (${((session.amount_total ?? 0) / 100).toLocaleString("nb-NO")} kr), but saving it failed: ${error instanceof Error ? error.message.slice(0, 200) : "unknown error"}. Stripe retries automatically; check the Payment tab later.`,
+      });
+    }
     return NextResponse.json({ ok: false, reason: "PROCESSING_FAILED" }, { status: 500 });
   }
 

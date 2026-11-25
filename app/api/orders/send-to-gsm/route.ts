@@ -3,7 +3,13 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getAuthenticatedSession } from "@/lib/auth/session";
 import { sendOrderToGsm } from "@/lib/integrations/gsm/sendOrder";
+import { PICKUP_DOCUMENT_SOURCE } from "@/lib/orders/pickupDocuments";
+import { sendReceiptsToGsmTask } from "@/lib/integrations/gsm/sendReceipts";
+import { planReceiptUploads } from "@/lib/integrations/gsm/receiptUploads";
+import { buildOrderPayload, pickupStopAddresses } from "@/lib/integrations/gsm/buildOrderPayload";
+import { describeGsmSendError } from "@/lib/integrations/gsm/sendErrors";
 import { createOrderActionEvent } from "@/lib/orders/orderEvents";
+import { gsmReadiness, type GsmReadinessReason } from "@/lib/orders/manualPayments";
 
 export async function POST(req: Request) {
   const session = await getAuthenticatedSession(req);
@@ -93,14 +99,29 @@ export async function POST(req: Request) {
 
   const results: Array<{
     orderId: string;
+    displayId?: number;
     orderNumber?: string;
     ok: boolean;
     gsmOrderId?: string;
     wasAlreadySent?: boolean;
+    receiptsSent?: number;
+    receiptError?: string;
     error?: string;
+    // A homepage order sent before it's confirmed and paid (manual payments) —
+    // sent anyway; the booking list warns about these.
+    notReady?: GsmReadinessReason[];
   }> = [];
 
   for (const order of orders) {
+    const notReady = gsmReadiness(order);
+    // Task categories in payload order, so GSM's per-task errors can say
+    // which stop (pick-up / delivery / return) they are about.
+    let taskCategories: Array<string | undefined> = [];
+    try {
+      taskCategories = buildOrderPayload(order).tasks_data.map((task) => task.category);
+    } catch {
+      // sendOrderToGsm below throws the same error with a readable message.
+    }
     try {
       const wasAlreadySent = !!order.gsmOrderId;
 
@@ -155,19 +176,62 @@ export async function POST(req: Request) {
         createdAt: syncedAt,
       });
 
+      // The order is already in GSM at this point, so a receipt failure is
+      // reported on the result instead of failing the whole send.
+      let receiptsSent: number | undefined;
+      let receiptError: string | undefined;
+
+      try {
+        const attachments = await prisma.orderAttachment.findMany({
+          where: {
+            orderId: order.id,
+            OR: [{ category: "RECEIPT" }, { source: PICKUP_DOCUMENT_SOURCE }],
+          },
+          select: { id: true, filename: true, mimeType: true, storagePath: true, category: true, source: true },
+        });
+
+        if (attachments.length > 0) {
+          receiptsSent = 0;
+
+          // Dashboard receipts: drop-off and assignment. Store pickup
+          // documents: their own stop's pick-up task, plus drop-off and
+          // assignment (see planReceiptUploads).
+          const uploads = planReceiptUploads({
+            tasks: response.tasks,
+            attachments,
+            pickupStops: pickupStopAddresses(order),
+          });
+
+          for (const { gsmTaskId, receipts } of uploads) {
+            const sent = await sendReceiptsToGsmTask({ gsmTaskId, receipts });
+            receiptsSent += sent.sent;
+          }
+        }
+      } catch (error) {
+        receiptError =
+          error instanceof Error ? describeGsmSendError(error) : "Receipt upload failed";
+      }
+
       results.push({
         orderId: order.id,
+        displayId: order.displayId,
         orderNumber: order.orderNumber ?? undefined,
         ok: true,
         gsmOrderId: response.gsmOrderId,
         wasAlreadySent,
+        ...(receiptsSent !== undefined ? { receiptsSent } : {}),
+        ...(receiptError ? { receiptError } : {}),
+        ...(notReady.length > 0 ? { notReady } : {}),
       });
     } catch (error) {
+      console.error(`GSM send failed for order ${order.displayId}:`, error);
       results.push({
         orderId: order.id,
+        displayId: order.displayId,
         orderNumber: order.orderNumber ?? undefined,
         ok: false,
-        error: error instanceof Error ? error.message : "UNKNOWN_ERROR",
+        error: describeGsmSendError(error, { taskCategories }),
+        ...(notReady.length > 0 ? { notReady } : {}),
       });
     }
   }

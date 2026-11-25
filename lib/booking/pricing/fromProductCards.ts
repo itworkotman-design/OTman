@@ -1,8 +1,10 @@
 import type { CatalogProduct, CatalogSpecialOption, SavedProductCard } from "@/app/_components/Dahsboard/booking/create/_types/productCard";
 import { DELIVERY_TYPES, OPTION_CODES } from "@/lib/booking/constants";
+import { normalizeHoursInput } from "@/lib/booking/hoursInput";
 import { getProductDeliveryTypeCode, getProductDeliveryTypeLabel, getProductDeliveryTypePrice } from "@/lib/products/deliveryTypes";
 import { normalizeProductAutoDeliveryPrice } from "@/lib/products/autoDeliveryPrice";
 import { isCustomSectionVisibleForDeliveryType } from "@/lib/products/customSections";
+import { isModelNumberEnabled } from "@/lib/products/modelNumber";
 import type { ProductBreakdown, ProductCardLineItem } from "@/lib/booking/pricing/types";
 import {
   canApplyReturnOption,
@@ -22,6 +24,9 @@ import {
   showsInstallOptions,
   showsExtraCheckboxes,
 } from "@/lib/booking/pricing/rules";
+import { resolveSizeBracketCharge, splitSizeBracketOptionIds } from "@/lib/booking/pricing/sizeBrackets";
+import { otherManufacturerLabel } from "@/lib/booking/otherManufacturer";
+import { tvSetupLabel } from "@/lib/booking/tvSetup";
 
 const PALLET_EXTRA_CODE = "PALLXTRAS1";
 const PALLET_EXTRA_LABEL = "Ekstra pall";
@@ -31,6 +36,7 @@ type BuildProductBreakdownsOptions = {
   forcedXtraDeliveryCardIds?: Set<number>;
   xtraPalletPrice?: number;
   xtraPalletSubcontractorPrice?: number;
+  installOnlyVisitPricing?: boolean;
 };
 
 type ReturnPricingState = {
@@ -48,7 +54,9 @@ function parsePrice(value: string) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function shouldZeroBaseDeliveryPrice(
+// Over 100 km the per-km charge replaces the base delivery price. Exported so
+// buildOrderItemsFromCards stores the same (zeroed) delivery line.
+export function shouldZeroBaseDeliveryPrice(
   deliveryType: SavedProductCard["deliveryType"],
   _useXtraDeliveryPricing: boolean,
   zeroBaseDeliveryPricesOver100Km: boolean,
@@ -129,15 +137,36 @@ function getReturnInCardId(
   return primary.cardId;
 }
 
-function findSelectedReturnSpecialOption(catalogSpecialOptions: CatalogSpecialOption[], selectedReturnOptionId: string | null) {
+// Two different catalogs model "return" selection differently: the
+// dashboard's booking-create flow offers one global choice of return method
+// (RETURNSTORE/RETURNREC in catalogSpecialOptions, same price for every
+// product), while the website's white-goods catalog prices "return old
+// product for recycling" per product (e.g. Side-by-side fridge costs more to
+// return) as a plain ProductOption on the product itself. selectedReturnOptionId
+// can be either kind of id, so this checks catalogSpecialOptions first and
+// falls back to the product's own return-category option.
+function findSelectedReturnOption(
+  product: CatalogProduct,
+  catalogSpecialOptions: CatalogSpecialOption[],
+  selectedReturnOptionId: string | null,
+) {
   if (!selectedReturnOptionId) return null;
 
-  return catalogSpecialOptions.find((o) => o.active && o.type === "return" && o.id === selectedReturnOptionId) ?? null;
+  const specialOption = catalogSpecialOptions.find(
+    (o) => o.active && o.type === "return" && o.id === selectedReturnOptionId,
+  );
+  if (specialOption) return specialOption;
+
+  return (
+    product.options.find(
+      (o) => o.active && isReturnOption(o.category, o.code) && o.id === selectedReturnOptionId,
+    ) ?? null
+  );
 }
 
 function appendSelectedReturnOption(
   items: ProductCardLineItem[],
-  selectedReturn: CatalogSpecialOption,
+  selectedReturn: { id: string },
   amount: number,
   priceOverride?: number,
 ) {
@@ -178,7 +207,7 @@ function getAmount(card: SavedProductCard, product: CatalogProduct) {
 
 function getHoursInput(card: SavedProductCard, product: CatalogProduct) {
   if (!product.allowHoursInput) return 1;
-  return Math.max(0.5, card.hoursInput || 1);
+  return normalizeHoursInput(card.hoursInput || 1);
 }
 
 function appendCustomSectionItems(items: ProductCardLineItem[], card: SavedProductCard, product: CatalogProduct, qty: number, returnOnlyPriceOverride?: number) {
@@ -199,7 +228,17 @@ function appendCustomSectionItems(items: ProductCardLineItem[], card: SavedProdu
       const option = section.options.find((item) => item.id === optionId);
       if (!option) continue;
 
+      // Free sections still show in the calculator as 0 kr lines (qty 1, like
+      // the stored OrderItem in buildOrderItemsFromCards).
       if (!section.usePrices) {
+        items.push({
+          kind: "customPrice",
+          code: option.code || section.title,
+          label: option.label,
+          qty: 1,
+          unitPrice: 0,
+          subcontractorUnitPrice: 0,
+        });
         continue;
       }
 
@@ -256,6 +295,60 @@ function appendAutoDeliveryPrice(
     unitPrice: parsePrice(autoDeliveryPrice.price),
     subcontractorUnitPrice: parsePrice(autoDeliveryPrice.subcontractorPrice),
   });
+}
+
+// Extra services (utpakking etc.), size brackets and demontering. Shared by
+// PHYSICAL and LABOR products so the checkboxes the card shows always price.
+function appendExtraServiceItems(
+  items: ProductCardLineItem[],
+  card: SavedProductCard,
+  product: CatalogProduct,
+  amount: number,
+  gates: {
+    showExtras: boolean;
+    showDemont: boolean;
+    installSelected: boolean;
+    demontOption: ReturnType<typeof findDemontOption>;
+  },
+) {
+  // Size brackets (volume / weight) ride along in selectedExtraOptionIds but
+  // are priced independently of the extras gate, and only the pricier of the
+  // two is charged — see lib/booking/pricing/sizeBrackets.ts.
+  const { sizeIds, otherIds } = splitSizeBracketOptionIds(product, card.selectedExtraOptionIds);
+
+  if (gates.showExtras) {
+    for (const id of otherIds) {
+      // TV setup names the customer's TV provider.
+      const option = product.options.find((o) => o.id === id);
+      const label = option ? tvSetupLabel(option.label, option.code, card.tvSetup) : undefined;
+      items.push({
+        kind: "productOption",
+        productOptionId: id,
+        qty: amount,
+        ...(option && label !== option.label ? { label } : {}),
+      });
+    }
+  }
+
+  const { chargeableId } = resolveSizeBracketCharge(product, sizeIds);
+  for (const id of sizeIds) {
+    items.push({
+      kind: "productOption",
+      productOptionId: id,
+      qty: amount,
+      // The waived bracket stays on the order (staff/drivers need the real
+      // weight and volume) but carries no price.
+      ...(id === chargeableId ? {} : { priceOverride: 0, subcontractorPriceOverride: 0 }),
+    });
+  }
+
+  if (gates.showDemont && !gates.installSelected && card.demontEnabled && gates.demontOption) {
+    items.push({
+      kind: "productOption",
+      productOptionId: gates.demontOption.id,
+      qty: amount,
+    });
+  }
 }
 
 function buildItemsForCard(
@@ -487,8 +580,10 @@ function buildItemsForCard(
       });
     }
 
+    appendExtraServiceItems(items, card, product, amount, { showExtras, showDemont, installSelected, demontOption });
+
     if (showReturnOptions && card.selectedReturnOptionId) {
-      const selectedReturn = findSelectedReturnSpecialOption(catalogSpecialOptions, card.selectedReturnOptionId);
+      const selectedReturn = findSelectedReturnOption(product, catalogSpecialOptions, card.selectedReturnOptionId);
 
       if (!selectedReturn) {
         return items;
@@ -537,40 +632,30 @@ function buildItemsForCard(
       });
     }
 
+    appendExtraServiceItems(items, card, product, amount, { showExtras, showDemont, installSelected, demontOption });
+
     appendCustomSectionItems(items, card, product, amount, returnOnlySelectedReturnPriceOverride);
     return items;
   }
 
   if (showInstallOptions) {
     for (const id of card.selectedInstallOptionIds) {
+      // "— Other manufacturer" assembly shows the company the customer typed.
+      const option = product.options.find((o) => o.id === id);
+      const label = option ? otherManufacturerLabel(option.label, option.code, card.modelNumber) : undefined;
       items.push({
         kind: "productOption",
         productOptionId: id,
         qty: amount,
+        ...(option && label !== option.label ? { label } : {}),
       });
     }
   }
 
-  if (showExtras) {
-    for (const id of card.selectedExtraOptionIds) {
-      items.push({
-        kind: "productOption",
-        productOptionId: id,
-        qty: amount,
-      });
-    }
-  }
-
-  if (showDemont && !installSelected && card.demontEnabled && demontOption) {
-    items.push({
-      kind: "productOption",
-      productOptionId: demontOption.id,
-      qty: amount,
-    });
-  }
+  appendExtraServiceItems(items, card, product, amount, { showExtras, showDemont, installSelected, demontOption });
 
   if (showReturnOptions && card.selectedReturnOptionId) {
-    const selectedReturn = findSelectedReturnSpecialOption(catalogSpecialOptions, card.selectedReturnOptionId);
+    const selectedReturn = findSelectedReturnOption(product, catalogSpecialOptions, card.selectedReturnOptionId);
 
     if (!selectedReturn) {
       return items;
@@ -599,7 +684,9 @@ export function buildProductBreakdowns(
   catalogSpecialOptions: CatalogSpecialOption[],
   options?: BuildProductBreakdownsOptions,
 ): ProductBreakdown[] {
-  const automaticXtraDeliveryCardIds = getAutomaticXtraDeliveryCardIds(cards, catalogProducts);
+  const automaticXtraDeliveryCardIds = getAutomaticXtraDeliveryCardIds(cards, catalogProducts, {
+    installOnlyVisitPricing: options?.installOnlyVisitPricing,
+  });
   const forcedXtraDeliveryCardIds = options?.forcedXtraDeliveryCardIds ?? new Set<number>();
 
   const xtraDeliveryCardIds = new Set([...automaticXtraDeliveryCardIds, ...forcedXtraDeliveryCardIds]);
@@ -645,7 +732,10 @@ export function buildProductBreakdowns(
           const hoursApply = card.selectedInstallOptionIds.length > 0 || !product.allowInstallOptions;
           return hoursApply ? `${product.label} (${getHoursInput(card, product)} h)` : product.label;
         })(),
-        productModelNumber: product.allowModelNumber && card.modelNumber.trim() ? card.modelNumber.trim() : null,
+        productModelNumber:
+          (product.allowModelNumber || isModelNumberEnabled(product, card.deliveryType)) && card.modelNumber.trim()
+            ? card.modelNumber.trim()
+            : null,
         cardId: card.cardId,
         nulledLineKeysForCustomer: card.nulledLineKeysForCustomer ?? [],
         nulledLineKeysForSubcontractor: card.nulledLineKeysForSubcontractor ?? [],
