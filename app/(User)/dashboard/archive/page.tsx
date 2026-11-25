@@ -223,12 +223,6 @@ export default function ArchivePage() {
         <SharedWithYouSection locale={locale} />
       </section>
 
-      {/* Sits above Pinned folders/items since both sections share this same
-          column layout, not just the grouped list below — see
-          PillFieldsHeader in EntityPill.tsx for how it keeps these labels
-          lined up with the value columns beneath. */}
-      <PillFieldsHeader kind="folder" mode={isArchiveAdmin ? "admin" : "viewer"} locale={locale} hasManageActions hasPin fields={headerFields} />
-
       <PinnedFoldersSection
         locale={locale}
         canEdit={isArchiveAdmin}
@@ -256,7 +250,15 @@ export default function ArchivePage() {
               <div className="grid gap-8">
                 {sectionGroups.map((group) => (
                   <div key={group.id} className="min-w-0">
-                    {group.name && <h2 className="mb-3 text-sm sm:text-base font-semibold text-logoblue">{group.name}</h2>}
+                    <PillFieldsHeader
+                      kind="folder"
+                      mode={isArchiveAdmin ? "admin" : "viewer"}
+                      locale={locale}
+                      hasManageActions
+                      hasPin
+                      fields={headerFields}
+                      title={group.name}
+                    />
                     <div className="divide-y divide-lineSecondary border-y border-lineSecondary">
                       {group.entries.map((folder) => {
                         const fields: PillField[] = [{ key: "entries", value: folder.entryCount }];

@@ -195,11 +195,14 @@ function DotsIcon() {
 // inside is admin-only, so EntityPill only mounts this at all when its mode
 // is "admin". Two independent presentations of the same underlying action
 // list, one visible at a time by breakpoint:
-//   - Desktop (sm and up): a hover-reveal icon bar to the left of an
-//     always-visible settings kebab. Every icon is always mounted (opacity
-//     toggled, not display) so the bar's own intrinsic width already grows
-//     or shrinks with however many actions are actually available — there's
-//     no fixed width to keep in sync as actions are added or removed.
+//   - Desktop (sm and up): a fixed one-button trailing slot (settings kebab,
+//     Go to source on shortcuts, or an empty spacer) plus a hover-reveal icon
+//     bar floating over the row to its left. The bar is absolutely
+//     positioned, so it never adds layout width — every admin row's gutter
+//     is identical and the value columns always line up with the header.
+//     Its background is the opaque equivalent of the row's hover tint
+//     (linePrimary = 4% black on white → #f5f5f5) so it blends into the
+//     hovered row while still hiding the values underneath.
 //   - Mobile (below sm): a single "..." trigger that opens a dropdown
 //     listing the same actions as text rows, since hover has no equivalent
 //     on touch.
@@ -392,25 +395,23 @@ export function PillActions({ kind, id, name, href, locale, canEdit, onChanged, 
   if (canManage) actions.push({ key: "delete", label: deleteLabel, icon: <TrashIcon />, onClick: handleDelete, disabled: deleting });
   if (isShortcut && code) actions.push({ key: "go-to-source", label: goToSourceLabel, icon: <GoToSourceIcon />, onClick: handleGoToSource });
   if (canEdit) actions.push({ key: "copy", label: copyLabel, icon: copied ? <CheckIcon /> : <LinkIcon />, onClick: handleCopyLink, active: copied });
+  // Desktop only: Go to source sits in the fixed trailing slot instead of the
+  // hover bar (see the desktop block below).
+  const goToSourceAction = actions.find((action) => action.key === "go-to-source");
+  const hoverActions = actions.filter((action) => action.key !== "go-to-source");
 
   return (
     <div className="flex shrink-0 items-center">
-      {/* Desktop: fade in to the left of the always-visible settings kebab
-          (when canManage — otherwise this bar is just the hover-revealed
-          actions with no kebab). A shortcut row has no settings kebab to
-          fall back on (canManageMutations is always false for it — see
-          above), so its actions stay permanently visible instead of
-          hover-only, or Delete/Go-to-source would have no visible affordance
-          at all outside of a hover. */}
-      <div className="hidden shrink-0 items-center gap-1 px-3 sm:flex">
-        <div
-          className={
-            isShortcut
-              ? "flex items-center gap-1"
-              : "pointer-events-none flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/pill:pointer-events-auto group-hover/pill:opacity-100"
-          }
-        >
-          {actions.map((action) => (
+      {/* Desktop: the trailing gutter is always exactly one icon-button slot
+          wide, whatever actions the row has, so the value columns of every
+          row (and PillFieldsHeader's labels) line up. The slot holds the
+          settings kebab, or Go to source on a shortcut row (it has no
+          settings — see canManageMutations), or an empty spacer. The rest of
+          the actions float over the row's value columns on hover (absolute,
+          so they never take layout width). */}
+      <div className="relative hidden shrink-0 items-center px-3 sm:flex">
+        <div className="pointer-events-none absolute right-full top-1/2 flex -translate-y-1/2 items-center gap-1 bg-[#f5f5f5] opacity-0 transition-opacity duration-150 group-hover/pill:pointer-events-auto group-hover/pill:opacity-100">
+          {hoverActions.map((action) => (
             <button
               key={action.key}
               type="button"
@@ -428,10 +429,22 @@ export function PillActions({ kind, id, name, href, locale, canEdit, onChanged, 
           ))}
         </div>
 
-        {canManageMutations && (
+        {canManageMutations ? (
           <Link href={`${href}/settings`} className={ICON_BUTTON_CLASS} title={settingsLabel} aria-label={settingsLabel}>
             <DotsIcon />
           </Link>
+        ) : goToSourceAction ? (
+          <button
+            type="button"
+            className={ICON_BUTTON_CLASS}
+            onClick={(e) => void goToSourceAction.onClick(e)}
+            title={goToSourceAction.label}
+            aria-label={goToSourceAction.label}
+          >
+            {goToSourceAction.icon}
+          </button>
+        ) : (
+          <span className="h-8 w-8 shrink-0" aria-hidden="true" />
         )}
       </div>
 

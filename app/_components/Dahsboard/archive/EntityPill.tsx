@@ -119,18 +119,20 @@ export function EntityPill({
       </span>
 
       {fields.map((field) => (
+        // A 0 count renders blank (the slot keeps its width so columns stay
+        // lined up) — an empty folder reads cleaner without a "0".
         <span key={field.key} className="hidden w-full max-w-[100] shrink-0 text-center text-sm sm:block text-textColorThird">
-          {field.value}
+          {field.value === 0 ? null : field.value}
         </span>
       ))}
     </>
   );
 
   return (
-    <div className={`group/pill flex w-full items-stretch ${isArchived ? "opacity-50 grayscale" : ""}`}>
+    <div className={`group/pill flex w-full items-stretch transition-colors hover:bg-linePrimary ${isArchived ? "opacity-50 grayscale" : ""}`}>
       <Link
         href={href}
-        className="flex min-w-0 grow items-center gap-2 sm:gap-3 px-2 py-2 sm:py-3 transition-colors hover:bg-linePrimary"
+        className="flex min-w-0 grow items-center gap-2 sm:gap-3 px-2 py-2 sm:py-3"
         style={isShortcut ? SHORTCUT_STRIPE_BG : undefined}
       >
         <span className="relative shrink-0">
@@ -166,6 +168,9 @@ type PillFieldsHeaderProps = {
   kind: "folder" | "item";
   mode: EntityPillMode;
   fields: PillHeaderField[];
+  // Optional section title shown on the left, on the same line as the field
+  // labels, instead of on its own line above them.
+  title?: string | null;
   // Mirrors the row props that decide which actions PillActions renders
   // (see its own "which actions are offered" comment) — a row with
   // onChanged offers rename/archive/move/delete plus the settings kebab, a
@@ -189,11 +194,15 @@ function noop() {}
 // hover bar/kebab occupies on every row. Not itself a PillField consumer —
 // callers pass `{key, label}` pairs lined up 1:1 with the PillField `key`s
 // used on the rows below, in the same order.
-export function PillFieldsHeader({ kind, mode, fields, hasManageActions = false, hasPin = false, locale }: PillFieldsHeaderProps) {
+export function PillFieldsHeader({ kind, mode, fields, title, hasManageActions = false, hasPin = false, locale }: PillFieldsHeaderProps) {
   return (
     <div className="flex w-full items-stretch text-xs font-semibold uppercase tracking-wide text-textColorThird">
       <div className="flex min-w-0 grow items-center gap-2 sm:gap-3 px-2 py-2 sm:py-3">
-        <span className={`${ENTITY_ICON_SIZE_CLASS} shrink-0`} aria-hidden="true" />
+        {title ? (
+          <h2 className="min-w-0 truncate text-sm normal-case tracking-normal text-logoblue sm:text-base">{title}</h2>
+        ) : (
+          <span className={`${ENTITY_ICON_SIZE_CLASS} shrink-0`} aria-hidden="true" />
+        )}
         <span className="ml-auto hidden shrink-0 sm:block" aria-hidden="true" />
         {fields.map((field) => (
           <span key={field.key} className="hidden w-full max-w-[100] shrink-0 text-center sm:block">

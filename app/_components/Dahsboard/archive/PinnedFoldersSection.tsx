@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { EntityPill, type PillField } from "./EntityPill";
-import { codeToUrlPath, formatLastModified } from "./types";
+import { EntityPill, PillFieldsHeader, type PillField, type PillHeaderField } from "./EntityPill";
+import { codeToUrlPath, formatLastModified, pillFieldLabel } from "./types";
 import type { ArchiveFolderSummary } from "./types";
 
 type PinnedFoldersResponse = {
@@ -64,12 +64,21 @@ export function PinnedFoldersSection({
   if (loading) return null;
   if (folders.length === 0) return null;
 
+  const headerFields: PillHeaderField[] = [{ key: "entries", label: pillFieldLabel("entries", locale) }];
+  if (canEdit) headerFields.push({ key: "users", label: pillFieldLabel("users", locale) });
+  headerFields.push({ key: "updated", label: pillFieldLabel("updated", locale) });
 
   return (
     <section className="my-6">
-      <div className="mb-3 flex items-center gap-3">
-        <h2 className="text-[2rem] font-bold text-logoblue">{locale === "nb" ? "Festede mapper" : "Pinned folders"}</h2>
-      </div>
+      <PillFieldsHeader
+        kind="folder"
+        mode={canEdit ? "admin" : "viewer"}
+        locale={locale}
+        hasManageActions
+        hasPin
+        fields={headerFields}
+        title={locale === "nb" ? "Festede mapper" : "Pinned folders"}
+      />
       <div className="divide-y divide-lineSecondary border-y border-lineSecondary">
         {folders.map((folder) => {
           const fields: PillField[] = [{ key: "entries", value: folder.entryCount }];

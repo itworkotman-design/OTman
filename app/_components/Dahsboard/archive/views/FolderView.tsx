@@ -388,14 +388,13 @@ export function FolderView({
         <div className="grid gap-8">
           {sectionGroups.map((group) => (
             <div key={group.id} className="min-w-0 w-full overflow-x-auto">
-              {group.name && <h2 className="mb-3 text-sm sm:text-base font-semibold text-logoblue">{group.name}</h2>}
-
               <PillFieldsHeader
                 kind="folder"
                 mode={pillMode}
                 locale={locale}
                 hasManageActions
                 fields={headerFields}
+                title={group.name}
               />
               <div className="divide-y divide-lineSecondary border-y border-lineSecondary">
                 {group.folders.map((childFolder) => {
