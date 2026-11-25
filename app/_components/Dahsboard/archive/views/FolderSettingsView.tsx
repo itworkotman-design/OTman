@@ -6,6 +6,7 @@ import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
 import { EntitySettingsPanel } from "@/app/_components/Dahsboard/archive/EntitySettingsPanel";
 import { ReminderSettingsPanel } from "@/app/_components/Dahsboard/archive/ReminderSettingsPanel";
+import { SettingsTabIcon } from "@/app/_components/Dahsboard/archive/SettingsTabIcon";
 import { FolderSharingPanel } from "@/app/_components/Dahsboard/archive/FolderSharingPanel";
 import type {
   ArchiveCoworker,
@@ -215,6 +216,34 @@ export function FolderSettingsView({ folderId, codePath }: { folderId: string; c
     }
   }
 
+  // Backs the per-row access dropdown: adds/removes only manage_permissions,
+  // leaving the role-derived base bundle untouched.
+  async function handleSetManageSharing(
+    subjectType: ArchivePermissionSubjectType,
+    subjectId: string,
+    enabled: boolean,
+  ): Promise<boolean> {
+    try {
+      setShareError("");
+      const res = await fetch(`/api/archive/folders/${folderId}/permissions`, {
+        method: enabled ? "POST" : "DELETE",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subjectType, subjectId, actions: ["manage_permissions"] }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setShareError(data?.reason || "Failed to update access");
+        return false;
+      }
+      await loadSharing();
+      return true;
+    } catch {
+      setShareError("Failed to update access");
+      return false;
+    }
+  }
+
   async function handleRemoveDefaultAccess(userId: string): Promise<boolean> {
     if (!confirm(locale === "nb" ? "Fjerne denne tilgangen?" : "Remove this access?")) return false;
 
@@ -276,6 +305,7 @@ export function FolderSettingsView({ folderId, codePath }: { folderId: string; c
       revokingSubject={revokingSubject}
       onGrant={handleGrantShare}
       onRevoke={(subjectType, subjectId, actions) => void handleRevokeShare(subjectType, subjectId, actions)}
+      onSetManageSharing={handleSetManageSharing}
       onRemoveDefaultAccess={handleRemoveDefaultAccess}
     />
   );
@@ -373,6 +403,7 @@ export function FolderSettingsView({ folderId, codePath }: { folderId: string; c
                           : "border-transparent text-textColorThird hover:text-textColorSecond"
                       }`}
                     >
+                      <SettingsTabIcon id={tab.id} />
                       {tab.title}
                       {"dotColor" in tab && <span className={`h-2 w-2 rounded-full ${tab.dotColor}`} />}
                     </button>

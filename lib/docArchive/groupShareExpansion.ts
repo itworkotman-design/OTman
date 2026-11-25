@@ -36,9 +36,13 @@ const archiveDb = archivePrisma as unknown as ArchiveRawQueryClient;
 
 export type ArchiveLevel = "ADMIN" | "VIEWER";
 
+// `alsoManageSharing` only applies to Admins: a Viewer can't reach any
+// sharing route (requireArchiveMembership's requireAdmin), so a
+// manage_permissions grant would be meaningless for them — and Viewer access
+// is meant to be view-only.
 export function actionsForArchiveLevel(level: ArchiveLevel, alsoManageSharing: boolean): ArchivePermissionAction[] {
-  const base = level === "ADMIN" ? ARCHIVE_ADMIN_ACTIONS : ARCHIVE_VIEWER_ACTIONS;
-  return alsoManageSharing ? [...base, "manage_permissions"] : base;
+  if (level !== "ADMIN") return ARCHIVE_VIEWER_ACTIONS;
+  return alsoManageSharing ? [...ARCHIVE_ADMIN_ACTIONS, "manage_permissions"] : ARCHIVE_ADMIN_ACTIONS;
 }
 
 export async function getArchiveLevelForUser(companyId: string, userId: string): Promise<ArchiveLevel> {
