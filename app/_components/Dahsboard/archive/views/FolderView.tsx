@@ -5,7 +5,9 @@ import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
 import { AddEntityModal } from "@/app/_components/Dahsboard/archive/AddEntityModal";
 import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSearchBar";
-import { CopyUrlButton } from "@/app/_components/Dahsboard/archive/CopyUrlButton";
+import { useArchiveLocation, useArchivePinChanges, useSeedArchiveTree } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
+import { applyPinChange } from "@/app/_components/Dahsboard/archive/explorer/pins";
+import { buildCodeLocation, buildSharedLocation } from "@/app/_components/Dahsboard/archive/explorer/location";
 import { EntityPill, PillFieldsHeader, type EntityPillMode, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
 import { SettingsIcon, settingsIconButtonClass } from "@/app/_components/Dahsboard/archive/SettingsIcon";
 import {
@@ -51,6 +53,10 @@ type ArchiveLinkMode = { kind: "code" } | { kind: "sharedId" };
 // exact URL segments that got us here, used to build every link on this
 // page instead of the folder's opaque id. Ignored when `linkMode` is
 // "sharedId" (see ArchiveLinkMode above) — pass an empty array in that case.
+// Rows only need *an* onPinChanged to offer the pin action; the actual
+// update arrives via useArchivePinChanges.
+function noopPinChanged() {}
+
 export function FolderView({
   folderId,
   codePath,
@@ -75,6 +81,26 @@ export function FolderView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const seedArchiveTree = useSeedArchiveTree();
+
+  // A pin toggle just flips that row's star — no reload of the listing.
+  useArchivePinChanges((change) => {
+    if (change.kind === "folder") setChildFolders((prev) => applyPinChange(prev, change.id, change.pinned));
+    else setItems((prev) => applyPinChange(prev, change.id, change.pinned));
+  });
+
+  // Address bar / Up / tree highlight (see explorer/ArchiveExplorerShell).
+  // Null while loading or if the path lookup failed — the shell then falls
+  // back to a URL-derived location.
+  useArchiveLocation(
+    loading || !folder || folder.id !== folderId
+      ? null
+      : linkMode.kind === "sharedId"
+        ? buildSharedLocation({ kind: "folder", id: folderId, name: folder.name, locale, locatedInName })
+        : folderPath.length > 0
+          ? buildCodeLocation({ path: folderPath, codePath, current: { kind: "folder", id: folderId, name: folder.name } })
+          : null,
+  );
 
   async function loadFolderAndItems() {
     try {
@@ -138,6 +164,8 @@ export function FolderView({
 
       if (childrenRes.ok && childrenData?.ok) {
         setChildFolders(childrenData.folders ?? []);
+        // Keep the explorer tree's copy of this folder in sync for free.
+        seedArchiveTree?.(folderId, childrenData.folders ?? [], itemsData.items ?? []);
       }
 
       if (pathRes.ok && pathData?.ok) {
@@ -185,40 +213,12 @@ export function FolderView({
   // comment for why it needs the exact same mode (and field set) as the rows
   // it captions.
   const pillMode: EntityPillMode = linkMode.kind === "sharedId" ? "viewer" : canEdit ? "admin" : "viewer";
+  // Pins are personal, so every user can pin — except via "Shared with me",
+  // where pinned entries would link by code path the viewer may not reach.
+  const canPin = linkMode.kind === "code";
   const headerFields: PillHeaderField[] = [{ key: "entries", label: pillFieldLabel("entries", locale) }];
   if (canEdit) headerFields.push({ key: "users", label: pillFieldLabel("users", locale) });
   headerFields.push({ key: "updated", label: pillFieldLabel("updated", locale) });
-
-  // Collapse a *run* of consecutive hidden ancestors into a single "…"
-  // instead of one "…" per hidden entry (which rendered as "/…/…/…" on deep
-  // trees) — one ellipsis, then the path picks back up from the next visible
-  // ancestor. Only meaningful in "code" mode — in "sharedId" mode no
-  // ancestor link is ever rendered (see ArchiveLinkMode above), regardless
-  // of what folderPath itself reports.
-  type BreadcrumbSegment =
-    | { kind: "ellipsis"; key: string }
-    | { kind: "link"; key: string; href: string; label: string };
-
-  const breadcrumbSegments: BreadcrumbSegment[] = [];
-  if (linkMode.kind === "code") {
-    folderPath.forEach((entry, index) => {
-      if (!entry.hidden && entry.folderId === folderId) return;
-
-      if (entry.hidden) {
-        if (breadcrumbSegments.at(-1)?.kind !== "ellipsis") {
-          breadcrumbSegments.push({ kind: "ellipsis", key: `ellipsis-${index}` });
-        }
-        return;
-      }
-
-      breadcrumbSegments.push({
-        kind: "link",
-        key: String(index),
-        href: `/dashboard/archive/${codePath.slice(0, index + 1).join("/")}`,
-        label: entry.name ?? "…",
-      });
-    });
-  }
 
   function childHref(kind: "folder" | "item", id: string, code: string): string {
     if (linkMode.kind === "code") return `/dashboard/archive/${codeToUrlPath(code)}`;
@@ -288,35 +288,7 @@ export function FolderView({
 
   return (
     <div className="w-full">
-      <nav className="mb-4 flex flex-wrap items-center gap-1 text-xs sm:text-sm text-textColorThird">
-        <Link href="/dashboard/archive" className="hover:underline">
-          {locale === "nb" ? "Arkiv" : "Archive"}
-        </Link>
-        {linkMode.kind === "sharedId" ? (
-          <span className="flex items-center gap-1">
-            <span>/</span>
-            <span>{locale === "nb" ? "Delt med deg" : "Shared with you"}</span>
-            {locatedInName && (
-              <span className="text-textColorThird">
-                ({locale === "nb" ? "i" : "in"} {locatedInName})
-              </span>
-            )}
-          </span>
-        ) : (
-          breadcrumbSegments.map((segment) => (
-            <span key={segment.key} className="flex items-center gap-1">
-              <span>/</span>
-              {segment.kind === "ellipsis" ? <span>…</span> : <Link href={segment.href} className="hover:underline">{segment.label}</Link>}
-            </span>
-          ))
-        )}
-        <span>/</span>
-        <span className="font-medium text-textcolor">
-          {loading ? "..." : folder?.name || (locale === "nb" ? "Ukjent mappe" : "Unknown folder")}
-        </span>
-        <CopyUrlButton locale={locale} />
-      </nav>
-
+      {/* Breadcrumb + copy-link now live in the explorer's address bar. */}
       <div className="mb-8 flex w-full flex-col items-center gap-3 text-center">
         <div className="flex items-center gap-2">
           <h1 className="text-xl font-semibold text-logoblue sm:text-2xl lg:text-4xl">
@@ -335,7 +307,9 @@ export function FolderView({
         </div>
         {folder?.description && <p className="max-w-xl text-sm text-textColorThird">{folder.description}</p>}
 
-        <div className="w-full max-w-[400]">
+        {/* Desktop searches from the explorer's navigation pane; the pane is
+            a drawer on mobile, so the in-page search stays there. */}
+        <div className="w-full max-w-[400] lg:hidden">
           <ArchiveSearchBar
             scopeFolderId={folderId}
             locale={locale}
@@ -367,6 +341,7 @@ export function FolderView({
                 mode={pillMode}
                 locale={locale}
                 hasManageActions
+                hasPin={canPin}
                 fields={headerFields}
                 title={group.name}
               />
@@ -391,6 +366,9 @@ export function FolderView({
                       mode={pillMode}
                       fields={folderFields}
                       onChanged={loadFolderAndItems}
+                      showFavorite={canPin}
+                      isPinned={childFolder.isPinned}
+                      onPinChanged={noopPinChanged}
                     />
                   );
                 })}
@@ -419,6 +397,9 @@ export function FolderView({
                       fields={itemFields}
                       onChanged={loadFolderAndItems}
                       isShortcut={item.isShortcut}
+                      showFavorite={canPin}
+                      isPinned={item.isPinned}
+                      onPinChanged={noopPinChanged}
                     />
                   );
                 })}

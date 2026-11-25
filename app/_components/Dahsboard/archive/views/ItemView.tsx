@@ -4,7 +4,8 @@ import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
 import { ConditionBadge } from "@/app/_components/Dahsboard/archive/ConditionBadge";
-import { CopyUrlButton } from "@/app/_components/Dahsboard/archive/CopyUrlButton";
+import { useArchiveLocation } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
+import { buildCodeLocation, buildSharedLocation } from "@/app/_components/Dahsboard/archive/explorer/location";
 import { SettingsIcon, settingsIconButtonClass } from "@/app/_components/Dahsboard/archive/SettingsIcon";
 import { ItemContentSections } from "@/app/_components/Dahsboard/archive/ItemContentSections";
 import type { ArchiveContentSectionRow, ArchiveFileRow } from "@/app/_components/Dahsboard/archive/ItemContentSections";
@@ -50,6 +51,17 @@ export function ItemView({
   const [locatedInName, setLocatedInName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // Address bar / Up / tree highlight — see FolderView's matching call.
+  useArchiveLocation(
+    loading || !item || item.id !== itemId
+      ? null
+      : linkMode.kind === "sharedId"
+        ? buildSharedLocation({ kind: "item", id: itemId, name: item.name, locale, locatedInName, folderId })
+        : folderPath.length > 0
+          ? buildCodeLocation({ path: folderPath, codePath, current: { kind: "item", id: itemId, name: item.name } })
+          : null,
+  );
 
   async function loadItem() {
     try {
@@ -135,44 +147,7 @@ export function ItemView({
 
   return (
     <div className="w-full">
-      <nav className="mb-4 flex flex-wrap items-center gap-1 text-sm text-textColorThird">
-        <Link href="/dashboard/archive" className="hover:underline">
-          {locale === "nb" ? "Arkiv" : "Archive"}
-        </Link>
-        {linkMode.kind === "sharedId" ? (
-          <span className="flex items-center gap-1">
-            <span>/</span>
-            <span>{locale === "nb" ? "Delt med deg" : "Shared with you"}</span>
-            {locatedInName && (
-              <span className="text-textColorThird">
-                ({locale === "nb" ? "i" : "in"} {locatedInName})
-              </span>
-            )}
-          </span>
-        ) : (
-          folderPath.map((entry, index) => {
-            const href = `/dashboard/archive/${codePath.slice(0, index + 1).join("/")}`;
-            return (
-              <span key={index} className="flex items-center gap-1">
-                <span>/</span>
-                {entry.hidden ? (
-                  <span>…</span>
-                ) : (
-                  <Link href={href} className="hover:underline">
-                    {entry.name ?? "…"}
-                  </Link>
-                )}
-              </span>
-            );
-          })
-        )}
-        <span>/</span>
-        <span className="font-medium text-textcolor">
-          {loading ? "..." : item?.name || (locale === "nb" ? "Ukjent element" : "Unknown item")}
-        </span>
-        <CopyUrlButton locale={locale} />
-      </nav>
-
+      {/* Breadcrumb + copy-link now live in the explorer's address bar. */}
       <div className="mb-8 flex w-full flex-col items-center gap-3 text-center">
         <div className="flex items-center gap-2">
           <h1 className="flex items-center gap-3 text-2xl font-semibold text-logoblue lg:text-4xl">

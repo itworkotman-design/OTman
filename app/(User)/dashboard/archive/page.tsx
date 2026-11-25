@@ -9,6 +9,8 @@ import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSea
 import { EntityPill, PillFieldsHeader, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
 import { PinnedFoldersSection } from "@/app/_components/Dahsboard/archive/PinnedFoldersSection";
 import { SharedWithYouSection } from "@/app/_components/Dahsboard/archive/SharedWithYouSection";
+import { ROOT_FOLDER_KEY, useArchivePinChanges, useSeedArchiveTree } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
+import { applyPinChange } from "@/app/_components/Dahsboard/archive/explorer/pins";
 import {
   codeToUrlPath,
   formatLastModified,
@@ -52,8 +54,21 @@ export default function ArchivePage() {
   const [runningReminders, setRunningReminders] = useState(false);
   const [pinRefreshKey, setPinRefreshKey] = useState(0);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const seedArchiveTree = useSeedArchiveTree();
 
-  function handlePinChanged() {
+  // A pin toggle only refreshes the pinned section and flips the star on the
+  // matching row — the main folder list is not reloaded.
+  useArchivePinChanges((change) => {
+    setPinRefreshKey((key) => key + 1);
+    if (change.kind === "folder") setFolders((prev) => applyPinChange(prev, change.id, change.pinned));
+  });
+
+  // Rows only need *an* onPinChanged to offer the pin action; the update
+  // itself arrives via useArchivePinChanges above.
+  function handlePinChanged() {}
+
+  // Rename/move/delete from the pinned section can change the main list too.
+  function handlePinnedSectionChanged() {
     setPinRefreshKey((key) => key + 1);
     void loadFolders();
   }
@@ -77,6 +92,7 @@ export default function ArchivePage() {
       }
 
       setFolders(data.folders ?? []);
+      seedArchiveTree?.(ROOT_FOLDER_KEY, data.folders ?? [], []);
 
       if (sectionsRes.ok && sectionsData?.ok) {
         setSections(sectionsData.sections ?? []);
@@ -188,7 +204,8 @@ export default function ArchivePage() {
             </button>
           )}
         </div>
-        <div className="w-full max-w-[400]">
+        {/* Desktop searches from the explorer navigation pane. */}
+        <div className="w-full max-w-[400] lg:hidden">
           <ArchiveSearchBar
             scopeFolderId={null}
             locale={locale}
@@ -202,7 +219,7 @@ export default function ArchivePage() {
         locale={locale}
         canEdit={isArchiveAdmin}
         refreshKey={pinRefreshKey}
-        onChanged={handlePinChanged}
+        onChanged={handlePinnedSectionChanged}
         onPinChanged={handlePinChanged}
       />
 
@@ -256,7 +273,7 @@ export default function ArchivePage() {
                             mode={isArchiveAdmin ? "admin" : "viewer"}
                             fields={fields}
                             onChanged={loadFolders}
-                            showFavorite={isArchiveAdmin}
+                            showFavorite
                             isPinned={folder.isPinned}
                             onPinChanged={handlePinChanged}
                           />

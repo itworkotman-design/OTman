@@ -142,14 +142,17 @@ export function EntityPill({
         {rowContent}
       </Link>
 
-      {mode === "admin" && (
+      {/* Viewers get the actions bar too when the row offers pinning — pins
+          are personal, so everyone can pin; everything else stays admin-only
+          via canEdit. */}
+      {(mode === "admin" || (showFavorite && onPinChanged)) && (
         <PillActions
           kind={kind}
           id={id}
           name={name}
           href={href}
           locale={locale}
-          canEdit
+          canEdit={mode === "admin"}
           onChanged={onChanged}
           status={status}
           isPinned={showFavorite ? isPinned : undefined}
@@ -211,7 +214,7 @@ export function PillFieldsHeader({ kind, mode, fields, title, hasManageActions =
         ))}
       </div>
 
-      {mode === "admin" && (
+      {(mode === "admin" || hasPin) && (
         <div className="invisible" aria-hidden="true">
           <PillActions
             kind={kind}
@@ -219,7 +222,7 @@ export function PillFieldsHeader({ kind, mode, fields, title, hasManageActions =
             name=""
             href=""
             locale={locale}
-            canEdit
+            canEdit={mode === "admin"}
             onChanged={hasManageActions ? noop : undefined}
             status={hasManageActions ? "active" : undefined}
             isPinned={hasPin ? false : undefined}

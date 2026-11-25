@@ -5,19 +5,16 @@ import { archiveErrorStatus, requireArchiveMembership } from "@/lib/docArchive/r
 
 // Personal per-user preference (0.2.0 delivery) — the package itself only
 // requires `view` on the folder, not `manage_*`, and writes no canonical
-// event. This host restricts it to ADMIN-level archive access anyway (not a
-// package requirement): pinning is treated as one of the "settings" actions
-// alongside rename/archive/move/delete, all admin-only per explicit product
-// decision — only Copy Link is available to plain viewers. The UI already
-// hides the pin action from non-admins (PillActions), but that alone
-// isn't real enforcement, so it's gated here too. unpinFolder has no
+// event. Any user with archive access (VIEWER or ADMIN) may pin for
+// themselves — pins are personal, so they are not an admin "settings"
+// action; the package still enforces `view` on the target. unpinFolder has no
 // target-existence check by design (removing a stale pin always succeeds
 // indistinguishably), so DELETE never surfaces a not_found either.
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ folderId: string }> },
 ) {
-  const result = await requireArchiveMembership(req, { requireAdmin: true });
+  const result = await requireArchiveMembership(req);
   if ("error" in result) return result.error;
 
   const { folderId } = await params;
@@ -38,7 +35,7 @@ export async function DELETE(
   req: Request,
   { params }: { params: Promise<{ folderId: string }> },
 ) {
-  const result = await requireArchiveMembership(req, { requireAdmin: true });
+  const result = await requireArchiveMembership(req);
   if ("error" in result) return result.error;
 
   const { folderId } = await params;

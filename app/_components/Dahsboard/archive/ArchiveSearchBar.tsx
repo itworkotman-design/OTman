@@ -63,6 +63,10 @@ type ArchiveSearchBarProps = {
   scopeFolderId: string | null;
   locale: string;
   placeholder: string;
+  // Smaller input for tight spots (the explorer tree pane).
+  compact?: boolean;
+  // Positioning/width of the results dropdown; defaults to the input's width.
+  dropdownClassName?: string;
 };
 
 const DEBOUNCE_MS = 250;
@@ -72,7 +76,13 @@ const DEBOUNCE_MS = 250;
 // place — it queries the folder's whole subtree (or the whole archive, from
 // the root page) by code/name/description and shows matches in a dropdown,
 // since the parent page's own loaded list is never more than one level deep.
-export function ArchiveSearchBar({ scopeFolderId, locale, placeholder }: ArchiveSearchBarProps) {
+export function ArchiveSearchBar({
+  scopeFolderId,
+  locale,
+  placeholder,
+  compact = false,
+  dropdownClassName = "left-0 right-0",
+}: ArchiveSearchBarProps) {
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -186,13 +196,13 @@ export function ArchiveSearchBar({ scopeFolderId, locale, placeholder }: Archive
           border: "1px solid rgba(0,0,0,.1)",
           boxShadow: "0 0 6px rgba(0,0,0,.06)",
           borderRadius: 999,
-          padding: "10px 16px 10px 38px",
+          padding: compact ? "6px 12px 6px 34px" : "10px 16px 10px 38px",
           fontFamily: "inherit",
         }}
       />
 
       {showDropdown && (
-        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-20 max-h-80 overflow-y-auto rounded-2xl border border-lineSecondary bg-white text-left shadow-lg">
+        <div className={`absolute ${dropdownClassName} top-[calc(100%+6px)] z-20 max-h-80 overflow-y-auto rounded-2xl border border-lineSecondary bg-white text-left shadow-lg`}>
           {loading ? (
             <div className="px-4 py-3 text-sm text-textColorThird">{locale === "nb" ? "Søker..." : "Searching..."}</div>
           ) : !hasAnyResults ? (

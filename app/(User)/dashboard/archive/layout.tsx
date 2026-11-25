@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
 import Sidebar from "@/app/_components/Dahsboard/Sidebar";
+import { ArchiveExplorerShell } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerShell";
 
 const SIDEBAR_OPEN = 300;
 const SIDEBAR_CLOSED = 50;
@@ -25,11 +26,13 @@ export default function ArchiveLayout({ children }: { children: ReactNode }) {
         <Sidebar open={sidebarOpenPhone} onOpenChange={setSidebarOpenPhone} width={""} lockBodyScrollWhenOpen />
       </div>
 
+      {/* Not a scroll container (no overflow-y-auto) so the explorer's
+          command bar can be position: sticky against the page scroll. */}
       <main
-        className="content-shell min-h-screen overflow-y-auto overflow-x-clip"
+        className="content-shell min-h-screen overflow-x-clip"
         style={{ ["--sidebar-width" as string]: `${sidebarW}px`, ["--dash-sidebar-width" as string]: `${sidebarW}px` }}
       >
-        <div className="mx-auto w-full max-w-4xl px-6 pt-[70] lg:max-w-[1600] lg:px-10 lg:pt-10">{children}</div>
+        <ArchiveExplorerShell sidebarWidth={sidebarW}>{children}</ArchiveExplorerShell>
       </main>
 
       <style jsx>{`

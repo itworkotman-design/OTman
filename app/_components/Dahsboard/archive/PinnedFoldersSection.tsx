@@ -44,8 +44,10 @@ export function PinnedFoldersSection({
   useEffect(() => {
     let cancelled = false;
 
+    // Only the very first load hides the section (`loading` starts true);
+    // later refreshes (after a pin toggle) keep showing the current list
+    // until the new one arrives, so nothing flashes or jumps.
     async function loadPinnedFolders() {
-      setLoading(true);
       try {
         const res = await fetch("/api/archive/pinned-folders", { method: "GET", credentials: "include", cache: "no-store" });
         const data = (await res.json().catch(() => null)) as PinnedFoldersResponse | null;

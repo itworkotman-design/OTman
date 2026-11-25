@@ -4,10 +4,10 @@ import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
 import { ConditionBadge } from "@/app/_components/Dahsboard/archive/ConditionBadge";
-import { CopyUrlButton } from "@/app/_components/Dahsboard/archive/CopyUrlButton";
+import { useArchiveLocation } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
+import { buildShortcutLocation } from "@/app/_components/Dahsboard/archive/explorer/location";
 import { ItemContentSections } from "@/app/_components/Dahsboard/archive/ItemContentSections";
 import type { ArchiveContentSectionRow, ArchiveFileRow } from "@/app/_components/Dahsboard/archive/ItemContentSections";
-import { ShortcutBadge } from "@/app/_components/Dahsboard/archive/ShortcutBadge";
 import { codeToUrlPath } from "@/app/_components/Dahsboard/archive/types";
 import type { ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
 
@@ -58,6 +58,14 @@ export function ShortcutItemView({ shortcutId }: { shortcutId: string }) {
   const [files, setFiles] = useState<ArchiveFileRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // Address bar / Up / tree highlight — the shortcut is shown inside the
+  // folder it was placed in (its target folder), matching the old breadcrumb.
+  useArchiveLocation(
+    loading || !item || targetFolderPath.length === 0
+      ? null
+      : buildShortcutLocation({ shortcutId, name: item.name, targetFolderPath, targetFolderCode }),
+  );
 
   useEffect(() => {
     if (!currentUser) return;
@@ -120,39 +128,12 @@ export function ShortcutItemView({ shortcutId }: { shortcutId: string }) {
     );
   }
 
-  const targetCodeSegments = targetFolderCode ? targetFolderCode.split(".") : [];
   const sourceHref = item ? `/dashboard/archive/${codeToUrlPath(item.code)}` : null;
   const goToSourceLabel = locale === "nb" ? "Gå til kilden" : "Go to source";
 
   return (
     <div className="w-full">
-      <nav className="mb-4 flex flex-wrap items-center gap-1 text-sm text-textColorThird">
-        <Link href="/dashboard/archive" className="hover:underline">
-          {locale === "nb" ? "Arkiv" : "Archive"}
-        </Link>
-        {targetFolderPath.map((entry, index) => {
-          const href = `/dashboard/archive/${targetCodeSegments.slice(0, index + 1).join("/")}`;
-          return (
-            <span key={index} className="flex items-center gap-1">
-              <span>/</span>
-              {entry.hidden ? (
-                <span>…</span>
-              ) : (
-                <Link href={href} className="hover:underline">
-                  {entry.name ?? "…"}
-                </Link>
-              )}
-            </span>
-          );
-        })}
-        <span>/</span>
-        <span className="flex items-center gap-1 font-medium text-textcolor">
-          <ShortcutBadge className="h-3.5 w-3.5 text-logoblue" />
-          {loading ? "..." : item?.name || (locale === "nb" ? "Ukjent element" : "Unknown item")}
-        </span>
-        <CopyUrlButton locale={locale} />
-      </nav>
-
+      {/* Breadcrumb + copy-link now live in the explorer's address bar. */}
       <div className="mb-8 flex w-full flex-col items-center gap-3 text-center">
         <div className="flex items-center gap-2">
           <h1 className="flex items-center gap-3 text-2xl font-semibold text-logoblue lg:text-4xl">

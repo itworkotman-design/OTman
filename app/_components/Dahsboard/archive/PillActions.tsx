@@ -7,6 +7,7 @@ import { MoveEntityModal } from "@/app/_components/Dahsboard/archive/MoveEntityM
 import { RenameEntityModal } from "@/app/_components/Dahsboard/archive/RenameEntityModal";
 import { ShortcutEntityModal } from "@/app/_components/Dahsboard/archive/ShortcutEntityModal";
 import { codeToUrlPath } from "@/app/_components/Dahsboard/archive/types";
+import { notifyArchivePinsChanged } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 
 type PillActionsProps = {
   kind: "folder" | "item";
@@ -249,7 +250,10 @@ export function PillActions({ kind, id, name, href, locale, canEdit, onChanged, 
         method: isPinned ? "DELETE" : "POST",
         credentials: "include",
       });
-      if (res.ok) onPinChanged?.();
+      if (res.ok) {
+        onPinChanged?.();
+        notifyArchivePinsChanged({ kind, id, pinned: !isPinned });
+      }
     } finally {
       setPinning(false);
     }
@@ -346,11 +350,12 @@ export function PillActions({ kind, id, name, href, locale, canEdit, onChanged, 
   // are admin-only AND need somewhere to report a mutation back to —
   // callers that pass canEdit without onChanged (e.g. PinnedFoldersSection,
   // which has nowhere sensible to send a rename/delete refetch) get neither.
-  // Pin is gated on canEdit alone (paired with its own onPinChanged,
+  // Pin is personal (per user), so it is offered to everyone — gated only on
+  // the caller passing onPinChanged, not on canEdit (paired with its own onPinChanged,
   // independent of the CRUD bundle's onChanged) since a pin toggle doesn't
   // need the parent list refetched the way a rename/delete/move does.
   const canManage = canEdit && Boolean(onChanged);
-  const showPin = canEdit && Boolean(onPinChanged) && !isShortcut;
+  const showPin = Boolean(onPinChanged) && !isShortcut;
   // Rename/Archive/Move/Shortcut/Pin/Settings all act on the REAL item — a
   // shortcut pill represents "the real item, as seen from here", so none of
   // those are offered on it (mutating the real item from a pointer, with no
