@@ -156,13 +156,14 @@ export default function ArchiveRecoverablePage() {
       ) : (
         <>
           <h2 className="mb-3 font-semibold text-logoblue">{locale === "nb" ? "Mapper" : "Folders"}</h2>
-          <div className="customContainer mb-6 divide-y divide-lineSecondary">
-            {folders.length === 0 ? (
-              <div className="flex items-center justify-center py-8 text-sm text-textColorThird">
-                {locale === "nb" ? "Ingen slettede mapper" : "No deleted folders"}
-              </div>
-            ) : (
-              folders.map((folder) => (
+          {/* Empty state is plain text; the box only wraps actual rows. */}
+          {folders.length === 0 ? (
+            <p className="mb-6 py-8 text-center text-sm text-textColorThird">
+              {locale === "nb" ? "Ingen slettede mapper" : "No deleted folders"}
+            </p>
+          ) : (
+            <div className="customContainer mb-6 divide-y divide-lineSecondary">
+              {folders.map((folder) => (
                 <div key={folder.id} className="flex items-center justify-between gap-4 py-3 px-2">
                   <div>
                     <div className="font-medium text-textcolor">{folder.name}</div>
@@ -179,18 +180,18 @@ export default function ArchiveRecoverablePage() {
                     {locale === "nb" ? "Gjenopprett" : "Restore"}
                   </button>
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
 
           <h2 className="mb-3 font-semibold text-logoblue">{locale === "nb" ? "Elementer" : "Items"}</h2>
-          <div className="customContainer divide-y divide-lineSecondary">
-            {items.length === 0 ? (
-              <div className="flex items-center justify-center py-8 text-sm text-textColorThird">
-                {locale === "nb" ? "Ingen slettede elementer" : "No deleted items"}
-              </div>
-            ) : (
-              items.map((item) => (
+          {items.length === 0 ? (
+            <p className="py-8 text-center text-sm text-textColorThird">
+              {locale === "nb" ? "Ingen slettede elementer" : "No deleted items"}
+            </p>
+          ) : (
+            <div className="customContainer divide-y divide-lineSecondary">
+              {items.map((item) => (
                 <div key={item.id} className="flex items-center justify-between gap-4 py-3 px-2">
                   <div>
                     <div className="font-medium text-textcolor">{item.name}</div>
@@ -207,9 +208,9 @@ export default function ArchiveRecoverablePage() {
                     {locale === "nb" ? "Gjenopprett" : "Restore"}
                   </button>
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </>
       )}
     </div>

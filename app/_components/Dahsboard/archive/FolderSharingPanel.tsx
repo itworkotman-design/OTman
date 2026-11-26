@@ -664,6 +664,10 @@ export function FolderSharingPanel({
 
       <section>
         <h3 className="mb-3 text-lg font-bold text-textcolor">{tr(locale, "People and groups", "Personer og grupper")}</h3>
+        {/* Empty state is plain text; the table only appears once it has rows. */}
+        {peopleRowCount === 0 ? (
+          <p className="text-sm text-textColorThird">{tr(locale, "Nobody has been given access yet.", "Ingen har fått tilgang ennå.")}</p>
+        ) : (
         <AccessTable>
           <AccessTableHeader locale={locale} />
           {ownerUserId && (
@@ -704,12 +708,8 @@ export function FolderSharingPanel({
               />
             );
           })}
-          {peopleRowCount === 0 && (
-            <p className="border-t border-lineSecondary px-4 py-4 text-sm text-textColorThird">
-              {tr(locale, "Nobody has been given access yet.", "Ingen har fått tilgang ennå.")}
-            </p>
-          )}
         </AccessTable>
+        )}
       </section>
 
       {(defaultAccessRows.length > 0 || adminTableSubjects.length > 0 || adminDefaultFrozen) && (
@@ -725,6 +725,9 @@ export function FolderSharingPanel({
                 : tr(locale, "An admin was removed here, so this folder's admin list is fixed: admins added to the app later don't get access to it automatically.", "En administrator ble fjernet her, så administratorlisten er låst: administratorer som legges til senere får ikke tilgang automatisk.")
               : tr(locale, "All admins have access by default, including admins added to the app later. Removing one fixes the admin list here.", "Alle administratorer har tilgang som standard, også de som legges til senere. Fjerner du én, blir administratorlisten her låst.")}
           </p>
+          {defaultAccessRows.length === 0 && adminTableSubjects.length === 0 ? (
+            <p className="text-sm text-textColorThird">{tr(locale, "No admins have access here.", "Ingen administratorer har tilgang her.")}</p>
+          ) : (
           <AccessTable>
             <AccessTableHeader locale={locale} />
             {defaultAccessRows.map((row) => (
@@ -745,12 +748,8 @@ export function FolderSharingPanel({
                 menu={!isOwner ? protectedMark : subject.effect === "deny" ? renderMenu(subject) : renderRemoveAdminMenu(subject.subjectId)}
               />
             ))}
-            {defaultAccessRows.length === 0 && adminTableSubjects.length === 0 && (
-              <p className="border-t border-lineSecondary px-4 py-4 text-sm text-textColorThird">
-                {tr(locale, "No admins have access here.", "Ingen administratorer har tilgang her.")}
-              </p>
-            )}
           </AccessTable>
+          )}
         </section>
       )}
     </div>
