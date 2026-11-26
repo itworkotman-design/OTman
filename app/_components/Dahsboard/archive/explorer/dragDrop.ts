@@ -4,7 +4,8 @@
 import { ROOT_FOLDER_KEY } from "./location";
 
 export type DraggedEntry = {
-  kind: "folder" | "item";
+  // "shortcut" = a shortcut row (id is the shortcut's own id, not its item's).
+  kind: "folder" | "item" | "shortcut";
   id: string;
   name: string;
   // Tree node key of the dragged row ("archive/f1/f2", "archive/f1/item-i1").
@@ -42,7 +43,8 @@ export function canDropOn(dragged: DraggedEntry, target: DropTarget): boolean {
 
 // Same endpoints/bodies as MoveEntityModal; sectionId null = lands in the
 // destination's "Ungrouped" bucket.
-export function moveRequest(kind: "folder" | "item", id: string, targetFolderId: string) {
+export function moveRequest(kind: DraggedEntry["kind"], id: string, targetFolderId: string) {
+  if (kind === "shortcut") return { url: `/api/archive/shortcuts/${id}`, body: { folderId: targetFolderId } };
   return kind === "item"
     ? { url: `/api/archive/items/${id}/folder`, body: { folderId: targetFolderId, sectionId: null } }
     : { url: `/api/archive/folders/${id}/parent`, body: { parentFolderId: targetFolderId, sectionId: null } };
@@ -52,7 +54,7 @@ export function moveRequest(kind: "folder" | "item", id: string, targetFolderId:
 // moved entry — the ones to reload after a move, wherever it was dragged from.
 export function listingKeysContaining(
   children: Record<string, { folders: { id: string }[]; items: { id: string }[] }>,
-  kind: "folder" | "item",
+  kind: DraggedEntry["kind"],
   id: string,
 ): string[] {
   return Object.entries(children)

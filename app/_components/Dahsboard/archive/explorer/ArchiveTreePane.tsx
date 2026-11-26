@@ -570,9 +570,9 @@ function ItemNode({
   activeHref: string;
 }) {
   const treeKey = `${parentKey}/item-${item.id}`;
-  // Shortcuts aren't moved this way (their row id is the shortcut, not the
-  // item); shared-mode rows aren't movable either.
-  const movable = mode === "code" && !item.isShortcut;
+  // A shortcut row's id is the shortcut's own id, so dragging it moves the
+  // shortcut, never its source item. Shared-mode rows aren't movable.
+  const movable = mode === "code";
 
   return (
     <TreeRow
@@ -586,7 +586,7 @@ function ItemNode({
       dragEntry={
         movable
           ? {
-              kind: "item",
+              kind: item.isShortcut ? "shortcut" : "item",
               id: item.id,
               name: item.name,
               treeKey,

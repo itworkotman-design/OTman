@@ -62,6 +62,24 @@ describe("moveRequest", () => {
       body: { parentFolderId: "f9", sectionId: null },
     });
   });
+
+  it("moves a shortcut (not its source item) via the shortcut endpoint", () => {
+    expect(moveRequest("shortcut", "s1", "f9")).toEqual({ url: "/api/archive/shortcuts/s1", body: { folderId: "f9" } });
+  });
+});
+
+describe("shortcut drag rules", () => {
+  const shortcut: DraggedEntry = { kind: "shortcut", id: "s1", name: "s1", treeKey: "archive/f1/item-s1", parentFolderId: "f1" };
+
+  it("can go anywhere except the folder it already sits in", () => {
+    expect(canDropOn(shortcut, { folderId: "f1", treeKey: "archive/f1" })).toBe(false);
+    expect(canDropOn(shortcut, { folderId: "f2", treeKey: "archive/f2" })).toBe(true);
+  });
+
+  it("is found among item rows by its own shortcut id", () => {
+    const children = { f1: { folders: [], items: [{ id: "s1" }] } };
+    expect(listingKeysContaining(children, "shortcut", "s1")).toEqual(["f1"]);
+  });
 });
 
 describe("listingKeysContaining", () => {

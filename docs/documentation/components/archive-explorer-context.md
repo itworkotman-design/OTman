@@ -13,4 +13,4 @@ Shared state for the archive explorer shell.
 - `useArchiveLocation(location | null)`: views publish exactly where they are. `FolderView`, `ItemView` and `ShortcutItemView` call it, and it clears again on unmount. It is a no-op outside the shell.
 - `useSeedArchiveTree()`: returns `seedChildren`, or null outside the shell.
 - `notifyArchivePinsChanged({ kind, id, pinned })` / `ARCHIVE_PINS_CHANGED_EVENT`: a `CustomEvent` fired by `PillActions` after a pin toggle.
-- `useArchivePinChanges(handler)`: subscribes to pin toggles. On a pin, `FolderView` and the root page flip the matching row's star with `applyPinChange` (in `explorer/pins.ts`) instead of reloading the listing. The tree's Quick access and `PinnedFoldersSection` re-fetch in the background.
+- `useArchivePinChanges(handler)`: subscribes to pin toggles. On a pin, `FolderView` and the root page flip the matching row's star with `applyPinChange` (in `explorer/pins.ts`) instead of reloading the listing. The tree's Quick access re-fetches in the background (it replaced the root page's old pinned section).

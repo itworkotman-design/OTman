@@ -348,7 +348,7 @@ export function PillActions({ kind, id, name, href, locale, canEdit, onChanged, 
 
   // The full CRUD bundle (rename/archive/move/delete) and the settings link
   // are admin-only AND need somewhere to report a mutation back to —
-  // callers that pass canEdit without onChanged (e.g. PinnedFoldersSection,
+  // callers that pass canEdit without onChanged (e.g. a pin-only row,
   // which has nowhere sensible to send a rename/delete refetch) get neither.
   // Pin is personal (per user), so it is offered to everyone — gated only on
   // the caller passing onPinChanged, not on canEdit (paired with its own onPinChanged,

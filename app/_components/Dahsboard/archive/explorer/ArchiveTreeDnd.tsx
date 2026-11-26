@@ -50,6 +50,11 @@ const REASON_TEXT: Record<string, { nb: string; en: string }> = {
   CYCLE: { nb: "Kan ikke flytte en mappe inn i seg selv.", en: "Can't move a folder into itself." },
   SAME_FOLDER: { nb: "Den ligger allerede i denne mappen.", en: "It's already in that folder." },
   FORBIDDEN: { nb: "Du har ikke tilgang til å flytte dette.", en: "You don't have permission to move this." },
+  SOURCE_FOLDER: {
+    nb: "Snarveien kan ikke ligge i samme mappe som originalen.",
+    en: "A shortcut can't sit in the same folder as the original.",
+  },
+  DUPLICATE: { nb: "Den mappen har allerede en snarvei til dette.", en: "That folder already has a shortcut to this." },
 };
 
 export function TreeDndProvider({ locale, enabled, children }: { locale: string; enabled: boolean; children: ReactNode }) {
@@ -142,7 +147,9 @@ export function TreeDndProvider({ locale, enabled, children }: { locale: string;
       notifyArchiveContentsChanged([...fromKeys, target.folderId]);
 
       const newCode = (entry.kind === "folder" ? destination?.folders : destination?.items)?.find((row) => row.id === entry.id)?.code;
-      if (oldCode && newCode) {
+      // A shortcut's row code is its SOURCE item's code, and its own page
+      // (/shortcut/:id) doesn't change URL — nothing to follow.
+      if (entry.kind !== "shortcut" && oldCode && newCode) {
         const next = hrefAfterMove(pathname, `${ARCHIVE_BASE}/${codeToUrlPath(oldCode)}`, `${ARCHIVE_BASE}/${codeToUrlPath(newCode)}`);
         if (next) router.replace(next);
       }
@@ -159,7 +166,7 @@ export function TreeDndProvider({ locale, enabled, children }: { locale: string;
           ? () => {
               setToast(null);
               void performMoveRef.current?.(
-                { ...entry, parentFolderId: target.folderId, treeKey: `${target.treeKey}/${entry.kind === "item" ? `item-${entry.id}` : entry.id}` },
+                { ...entry, parentFolderId: target.folderId, treeKey: `${target.treeKey}/${entry.kind === "folder" ? entry.id : `item-${entry.id}`}` },
                 { folderId: originalParent!, treeKey: "", name: "" },
                 true,
               );

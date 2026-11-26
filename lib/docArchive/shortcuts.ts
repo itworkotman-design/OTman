@@ -172,7 +172,62 @@ export async function getShortcutDetail(ctx: ArchiveContextInput, shortcutId: st
   };
 }
 
-export type DeleteShortcutResult = { ok: true } | { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" };
+export type MoveShortcutResult =
+  | { ok: true }
+  | { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "ITEM_NOT_FOUND" | "FOLDER_NOT_FOUND" | "SAME_FOLDER" | "SOURCE_FOLDER" | "DUPLICATE" };
+
+// Re-points a shortcut at another folder (drag & drop in the archive tree).
+// Permission-wise it's a delete from the old folder plus a create in the new
+// one, so it needs both: `create` @ the folder it leaves (deleteItemShortcut's
+// bar) and `create` @ the destination + `view` on the source item
+// (createItemShortcut's bar). Lands in the destination's Ungrouped bucket —
+// sections are per-folder, so the old placement doesn't carry over.
+// SOURCE_FOLDER: pointing a shortcut at its item's own real folder would just
+// make it disappear (listInjectedShortcuts hides that case), so it's refused.
+export async function moveItemShortcut(
+  ctx: ArchiveContextInput,
+  shortcutId: string,
+  destinationFolderId: string,
+): Promise<MoveShortcutResult> {
+  const row = await prisma.archiveItemShortcut.findFirst({
+    where: { id: shortcutId, companyId: ctx.companyId, tenantId: ctx.tenantId },
+    select: { id: true, itemId: true, targetFolderId: true },
+  });
+  if (!row) return { ok: false, reason: "NOT_FOUND" };
+  if (row.targetFolderId === destinationFolderId) return { ok: false, reason: "SAME_FOLDER" };
+
+  const sourceCaps = await archive.getEffectiveCapabilities(ctx, { targetType: "folder", targetId: row.targetFolderId });
+  if (!sourceCaps.ok || !sourceCaps.value.create.allowed) return { ok: false, reason: "FORBIDDEN" };
+
+  const itemResult = await archive.readItem(ctx, row.itemId);
+  if (!itemResult.ok) return { ok: false, reason: "ITEM_NOT_FOUND" };
+  if (itemResult.value.folderId === destinationFolderId) return { ok: false, reason: "SOURCE_FOLDER" };
+
+  const destinationCaps = await archive.getEffectiveCapabilities(ctx, { targetType: "folder", targetId: destinationFolderId });
+  if (!destinationCaps.ok || !destinationCaps.value.create.allowed) return { ok: false, reason: "FOLDER_NOT_FOUND" };
+
+  const existing = await prisma.archiveItemShortcut.findUnique({
+    where: { itemId_targetFolderId: { itemId: row.itemId, targetFolderId: destinationFolderId } },
+    select: { id: true },
+  });
+  if (existing) return { ok: false, reason: "DUPLICATE" };
+
+  // Same P2002 race recovery as createItemShortcut.
+  try {
+    await prisma.archiveItemShortcut.update({
+      where: { id: row.id },
+      data: { targetFolderId: destinationFolderId, sectionId: null },
+    });
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return { ok: false, reason: "DUPLICATE" };
+    }
+    throw error;
+  }
+}
+
+export type DeleteShortcutResult ={ ok: true } | { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" };
 
 // requireAdmin-gated at the route level too, but that alone is only a
 // company-wide "is an Archive Admin at all" bar — it does NOT account for a

@@ -7,7 +7,6 @@ import { getModuleAccess } from "@/lib/users/access";
 import { AddEntityModal } from "@/app/_components/Dahsboard/archive/AddEntityModal";
 import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSearchBar";
 import { EntityPill, PillFieldsHeader, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
-import { PinnedFoldersSection } from "@/app/_components/Dahsboard/archive/PinnedFoldersSection";
 import { SharedWithYouSection } from "@/app/_components/Dahsboard/archive/SharedWithYouSection";
 import { ROOT_FOLDER_KEY, useArchiveContentsChanged, useArchivePinChanges, useSeedArchiveTree } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 import { applyPinChange } from "@/app/_components/Dahsboard/archive/explorer/pins";
@@ -52,31 +51,23 @@ export default function ArchivePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [runningReminders, setRunningReminders] = useState(false);
-  const [pinRefreshKey, setPinRefreshKey] = useState(0);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const seedArchiveTree = useSeedArchiveTree();
 
-  // A pin toggle only refreshes the pinned section and flips the star on the
-  // matching row — the main folder list is not reloaded.
   // A top-level folder was dragged into another folder in the tree.
   useArchiveContentsChanged((folderKeys) => {
     if (folderKeys.includes(ROOT_FOLDER_KEY)) void loadFolders(true);
   });
 
+  // Pinned entries are shown in the explorer tree's Quick access now; a pin
+  // toggle just flips the star on the matching row here.
   useArchivePinChanges((change) => {
-    setPinRefreshKey((key) => key + 1);
     if (change.kind === "folder") setFolders((prev) => applyPinChange(prev, change.id, change.pinned));
   });
 
   // Rows only need *an* onPinChanged to offer the pin action; the update
   // itself arrives via useArchivePinChanges above.
   function handlePinChanged() {}
-
-  // Rename/move/delete from the pinned section can change the main list too.
-  function handlePinnedSectionChanged() {
-    setPinRefreshKey((key) => key + 1);
-    void loadFolders();
-  }
 
   // `silent` = refetch without the "Loading..." state (after a tree move).
   async function loadFolders(silent?: boolean) {
@@ -220,14 +211,6 @@ export default function ArchivePage() {
         </div>
         <SharedWithYouSection locale={locale} />
       </section>
-
-      <PinnedFoldersSection
-        locale={locale}
-        canEdit={isArchiveAdmin}
-        refreshKey={pinRefreshKey}
-        onChanged={handlePinnedSectionChanged}
-        onPinChanged={handlePinChanged}
-      />
 
       <section className="mt-4 grid gap-6">
         <div className="min-w-0">

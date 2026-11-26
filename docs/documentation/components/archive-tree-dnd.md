@@ -24,3 +24,12 @@ Explorer-style drag and drop in the archive tree pane. It is enabled only for ar
 - `notifyArchiveContentsChanged` lets FolderView and the root page refetch quietly if they show one of those folders. The tree's Quick access also reloads.
 - If the open page is the moved entry or inside it, the URL is rewritten to the new display code (`hrefAfterMove` + `router.replace`).
 - A toast confirms the move. It offers Undo when the original parent is known and isn't the root.
+
+## Shortcuts
+
+- Shortcut rows can be dragged too. That moves the shortcut, never its source item, via `PATCH /api/archive/shortcuts/:id` and `moveItemShortcut` in `lib/docArchive/shortcuts.ts`.
+- **Permissions:** the user needs `create` on both the folder the shortcut leaves and the folder it goes to, plus `view` on the source item.
+- **Refusals:**
+  - `SOURCE_FOLDER`: the destination is the source item's own folder, where the shortcut would be hidden.
+  - `DUPLICATE`: the destination already has a shortcut to that item.
+- The shortcut lands in the destination's Ungrouped bucket.
