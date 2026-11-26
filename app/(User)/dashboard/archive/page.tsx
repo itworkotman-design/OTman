@@ -7,7 +7,6 @@ import { getModuleAccess } from "@/lib/users/access";
 import { AddEntityModal } from "@/app/_components/Dahsboard/archive/AddEntityModal";
 import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSearchBar";
 import { EntityPill, PillFieldsHeader, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
-import { SharedWithYouSection } from "@/app/_components/Dahsboard/archive/SharedWithYouSection";
 import { ROOT_FOLDER_KEY, useArchiveContentsChanged, useArchivePinChanges, useSeedArchiveTree } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 import { applyPinChange } from "@/app/_components/Dahsboard/archive/explorer/pins";
 import {
@@ -209,7 +208,6 @@ export default function ArchivePage() {
             placeholder={locale === "nb" ? "Søk i arkivet" : "Search in this archive"}
           />
         </div>
-        <SharedWithYouSection locale={locale} />
       </section>
 
       <section className="mt-4 grid gap-6">
