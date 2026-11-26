@@ -61,8 +61,14 @@ export function TreeDndProvider({ locale, enabled, children }: { locale: string;
   const explorer = useArchiveExplorer();
   const router = useRouter();
   const pathname = usePathname();
-  const [dragged, setDragged] = useState<DraggedEntry | null>(null);
-  const [dropKey, setDropKey] = useState<string | null>(null);
+  // Shared with the main list (EntityPill rows can start a drag too), so it
+  // lives in the explorer context rather than here.
+  const dragged = explorer?.dragged ?? null;
+  const setDragged = useMemo(() => explorer?.setDragged ?? (() => {}), [explorer?.setDragged]);
+  const [dropKeyState, setDropKey] = useState<string | null>(null);
+  // A drag that ended elsewhere (e.g. dropped back on the main list) leaves
+  // no stale highlight behind.
+  const dropKey = dragged ? dropKeyState : null;
   const [toast, setToast] = useState<Toast | null>(null);
   const hoverTimer = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   const t = useCallback((nb: string, en: string) => (locale === "nb" ? nb : en), [locale]);
@@ -82,14 +88,20 @@ export function TreeDndProvider({ locale, enabled, children }: { locale: string;
     setDragged(null);
     setDropKey(null);
     clearHoverTimer();
-  }, [clearHoverTimer]);
+  }, [clearHoverTimer, setDragged]);
 
-  const startDrag = useCallback((entry: DraggedEntry, event: DragEvent) => {
-    event.dataTransfer.effectAllowed = "move";
-    // Firefox only starts a drag when some data is set.
-    event.dataTransfer.setData(DRAG_MIME, `${entry.kind}:${entry.id}`);
-    setDragged(entry);
-  }, []);
+  // Pending hover-to-open timer must not fire after the drag is over.
+  useEffect(() => {
+    if (!dragged) clearHoverTimer();
+  }, [dragged, clearHoverTimer]);
+
+  const startDrag = useCallback(
+    (entry: DraggedEntry, event: DragEvent) => {
+      startArchiveDrag(entry, event);
+      setDragged(entry);
+    },
+    [setDragged],
+  );
 
   type PerformMove = (entry: DraggedEntry, target: DropTarget & { name: string }, isUndo?: boolean) => Promise<void>;
   const performMoveRef = useRef<PerformMove | null>(null);
@@ -274,4 +286,28 @@ export function autoScrollOnDrag(container: HTMLElement, clientY: number) {
   const rect = container.getBoundingClientRect();
   if (clientY < rect.top + EDGE) container.scrollTop -= Math.ceil((rect.top + EDGE - clientY) / 3);
   else if (clientY > rect.bottom - EDGE) container.scrollTop += Math.ceil((clientY - (rect.bottom - EDGE)) / 3);
+}
+
+// Shared drag-start bookkeeping for tree rows and main-list rows.
+export function startArchiveDrag(entry: DraggedEntry, event: DragEvent) {
+  event.dataTransfer.effectAllowed = "move";
+  // Firefox only starts a drag when some data is set.
+  event.dataTransfer.setData(DRAG_MIME, `${entry.kind}:${entry.id}`);
+}
+
+// Drag props for a main-list row (EntityPill): lets it be dropped onto a
+// folder in the explorer tree. No-op outside the explorer shell or when the
+// row isn't movable (`entry` undefined).
+export function useMainListRowDrag(entry: DraggedEntry | undefined) {
+  const explorer = useArchiveExplorer();
+  const setDragged = explorer?.setDragged;
+  if (!setDragged || !entry) return {};
+  return {
+    draggable: true,
+    onDragStart: (event: DragEvent) => {
+      startArchiveDrag(entry, event);
+      setDragged(entry);
+    },
+    onDragEnd: () => setDragged(null),
+  };
 }

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ArchiveFolderSummary, ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
 import type { ArchiveLocation } from "./location";
 import { applyPinChange, type ArchivePinChange } from "./pins";
+import type { DraggedEntry } from "./dragDrop";
 
 export { ROOT_FOLDER_KEY } from "./location";
 import { ROOT_FOLDER_KEY } from "./location";
@@ -80,6 +81,11 @@ type ArchiveExplorerContextValue = {
   children: Record<string, FolderChildren>;
   loadChildren: (folderKey: string, options?: { force?: boolean }) => Promise<FolderChildren | null>;
   reloadLoadedChildren: () => string[];
+
+  // The folder/item currently being dragged — from the tree OR from the main
+  // list — so the tree's drop targets can react to drags that start anywhere.
+  dragged: DraggedEntry | null;
+  setDragged: (entry: DraggedEntry | null) => void;
   seedChildren: (folderKey: string, folders: ArchiveFolderSummary[], items: ArchiveItemSummary[]) => void;
   nameForCode: (code: string) => string | null;
 
@@ -112,6 +118,7 @@ export function ArchiveExplorerProvider({ children: content }: { children: React
   const [children, setChildren] = useState<Record<string, FolderChildren>>({});
   const [expanded, setExpandedState] = useState<ReadonlySet<string>>(() => new Set(["quick", "archive"]));
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [dragged, setDragged] = useState<DraggedEntry | null>(null);
 
   // Mirrors `children` for loadChildren's "already loaded/loading" check
   // without making loadChildren's identity change on every cache update.
@@ -233,6 +240,8 @@ export function ArchiveExplorerProvider({ children: content }: { children: React
       children,
       loadChildren,
       reloadLoadedChildren,
+      dragged,
+      setDragged,
       seedChildren,
       nameForCode,
       expanded,
@@ -241,7 +250,7 @@ export function ArchiveExplorerProvider({ children: content }: { children: React
       refreshVersion,
       refreshAll,
     }),
-    [published, publishLocation, children, loadChildren, reloadLoadedChildren, seedChildren, nameForCode, expanded, setExpanded, expandKeys, refreshVersion, refreshAll],
+    [published, publishLocation, children, loadChildren, reloadLoadedChildren, dragged, seedChildren, nameForCode, expanded, setExpanded, expandKeys, refreshVersion, refreshAll],
   );
 
   return <ArchiveExplorerContext.Provider value={value}>{content}</ArchiveExplorerContext.Provider>;

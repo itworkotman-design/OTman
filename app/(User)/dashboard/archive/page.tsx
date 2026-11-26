@@ -9,6 +9,7 @@ import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSea
 import { EntityPill, PillFieldsHeader, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
 import { ROOT_FOLDER_KEY, useArchiveContentsChanged, useArchivePinChanges, useSeedArchiveTree } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 import { applyPinChange } from "@/app/_components/Dahsboard/archive/explorer/pins";
+import { mainListDragEntry, mainListDropTarget } from "@/app/_components/Dahsboard/archive/explorer/dragDrop";
 import {
   codeToUrlPath,
   formatLastModified,
@@ -261,6 +262,12 @@ export default function ArchivePage() {
                             fields={fields}
                             onChanged={loadFolders}
                             showFavorite
+                            dragEntry={
+                              isArchiveAdmin
+                                ? mainListDragEntry({ kind: "folder", id: folder.id, name: folder.name, isShortcut: false, folderId: null, pathFolderIds: [] })
+                                : undefined
+                            }
+                            dropTarget={isArchiveAdmin ? mainListDropTarget({ id: folder.id, folderId: null, pathFolderIds: [] }) : undefined}
                             isPinned={folder.isPinned}
                             onPinChanged={handlePinChanged}
                           />

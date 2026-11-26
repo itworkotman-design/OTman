@@ -70,3 +70,51 @@ export function hrefAfterMove(pathname: string, oldHref: string, newHref: string
   if (pathname.startsWith(`${oldHref}/`)) return newHref + pathname.slice(oldHref.length);
   return null;
 }
+
+// A row dragged from the main list (FolderView / archive root page) into the
+// tree, described the way the tree describes its own rows. `folderId` is the
+// folder the list shows (null = archive root); `pathFolderIds` its visible
+// path from the root (incl. itself) — when known, the tree key matches the
+// tree's own ("archive/f1/f2/f3"), so dropping a folder into its own
+// subtree is blocked client-side too. Otherwise the server still refuses it.
+export function mainListDragEntry({
+  kind,
+  id,
+  name,
+  isShortcut,
+  folderId,
+  pathFolderIds,
+}: {
+  kind: "folder" | "item";
+  id: string;
+  name: string;
+  isShortcut: boolean;
+  folderId: string | null;
+  pathFolderIds: string[];
+}): DraggedEntry {
+  const leaf = kind === "folder" ? id : `item-${id}`;
+  const parentKnown = folderId === null || pathFolderIds.at(-1) === folderId;
+  const treeKey = parentKnown ? ["archive", ...pathFolderIds, leaf].join("/") : `main/${leaf}`;
+  return {
+    kind: kind === "item" && isShortcut ? "shortcut" : kind,
+    id,
+    name,
+    treeKey,
+    parentFolderId: folderId ?? ROOT_FOLDER_KEY,
+  };
+}
+
+// A folder row in the main list as a drop target, keyed like the tree keys
+// it (see mainListDragEntry) so own-subtree drops are refused.
+export function mainListDropTarget({
+  id,
+  folderId,
+  pathFolderIds,
+}: {
+  id: string;
+  folderId: string | null;
+  pathFolderIds: string[];
+}): DropTarget {
+  const { treeKey } = mainListDragEntry({ kind: "folder", id, name: "", isShortcut: false, folderId, pathFolderIds });
+  return { folderId: id, treeKey };
+}

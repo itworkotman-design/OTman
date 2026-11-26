@@ -4,6 +4,8 @@ import { ConditionBadge } from "./ConditionBadge";
 import { ENTITY_ICON_SIZE_CLASS, EntityIcon } from "./EntityIcon";
 import { PillActions } from "./PillActions";
 import { SHORTCUT_STRIPE_BG, ShortcutBadge } from "./ShortcutBadge";
+import { useMainListRowDrag, useTreeDnd } from "./explorer/ArchiveTreeDnd";
+import type { DraggedEntry, DropTarget } from "./explorer/dragDrop";
 import type { ArchiveBusinessStatus, ArchiveConditionFlags } from "./types";
 
 // A caller-supplied value column (entries/users/updated/…). EntityPill only
@@ -54,6 +56,12 @@ type EntityPillProps = {
   showFavorite?: boolean;
   isPinned?: boolean;
   onPinChanged?: () => void;
+  // When set (archive admins, code-path listings), the row can be dragged
+  // onto a folder in the explorer tree to move it there.
+  dragEntry?: DraggedEntry;
+  // When set (admin, folder rows), dragged folders/items can be dropped on
+  // this row to move them into it.
+  dropTarget?: DropTarget;
   // True only for a shortcut's injected display row — draws a small
   // corner-arrow badge over the code plus a diagonal hatch across the row
   // background (see SHORTCUT_STRIPE_BG in ShortcutBadge.tsx) so it reads as
@@ -91,8 +99,18 @@ export function EntityPill({
   showFavorite = false,
   isPinned = false,
   onPinChanged,
+  dragEntry,
+  dropTarget,
   isShortcut = false,
 }: EntityPillProps) {
+  const rowDragProps = useMainListRowDrag(dragEntry);
+  // Folder rows accept drops (from this list or the explorer tree) — same
+  // move pipeline as dropping on a tree folder.
+  const dnd = useTreeDnd();
+  const rowDropProps =
+    dnd && dropTarget ? dnd.dropHandlers({ ...dropTarget, name, expandable: false, expanded: true }) : {};
+  const isDropTarget = !!dnd && !!dropTarget && dnd.dropKey === dropTarget.treeKey;
+  const isBeingDragged = !!dnd?.dragged && !!dragEntry && dnd.dragged.treeKey === dragEntry.treeKey;
   const isArchived = status === "archived";
   const isFolder = kind === "folder";
 
@@ -129,9 +147,15 @@ export function EntityPill({
   );
 
   return (
-    <div className={`group/pill flex w-full items-stretch transition-colors hover:bg-linePrimary ${isArchived ? "opacity-50 grayscale" : ""}`}>
+    <div
+      {...rowDropProps}
+      className={`group/pill flex w-full items-stretch transition-colors ${
+        isDropTarget ? "bg-logoblue/10 outline-2 -outline-offset-2 outline-logoblue/60" : "hover:bg-linePrimary"
+      } ${isArchived ? "opacity-50 grayscale" : ""} ${isBeingDragged ? "opacity-40" : ""}`}
+    >
       <Link
         href={href}
+        {...rowDragProps}
         className="flex min-w-0 grow items-center gap-2 sm:gap-3 px-2 py-2 sm:py-3"
         style={isShortcut ? SHORTCUT_STRIPE_BG : undefined}
       >

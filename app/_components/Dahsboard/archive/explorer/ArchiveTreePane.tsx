@@ -7,7 +7,7 @@ import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSea
 import { codeToUrlPath } from "@/app/_components/Dahsboard/archive/types";
 import type { ArchiveFolderSummary, ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
 import { ARCHIVE_CONTENTS_CHANGED_EVENT, ARCHIVE_PINS_CHANGED_EVENT, ROOT_FOLDER_KEY, useArchiveExplorer } from "./ArchiveExplorerContext";
-import { TreeDndProvider, autoScrollOnDrag, useTreeDnd } from "./ArchiveTreeDnd";
+import { autoScrollOnDrag, useTreeDnd } from "./ArchiveTreeDnd";
 import { parentFolderKeyFromTreeKey, type DraggedEntry } from "./dragDrop";
 import { TreeRowMenu } from "./TreeRowMenu";
 import { ARCHIVE_BASE, treeExpansionKeys, type ArchiveLocation } from "./location";
@@ -211,138 +211,136 @@ export function ArchiveTreePane({
   const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
 
   return (
-    <TreeDndProvider locale={locale} enabled={isArchiveAdmin}>
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="relative z-10 flex h-[53px] shrink-0 items-center border-b border-lineSecondary px-2">
-          <ArchiveSearchBar
-            scopeFolderId={location.folderId}
-            locale={locale}
-            compact
-            dropdownClassName="left-0 w-[min(28rem,calc(100vw-2rem))]"
-            placeholder={location.folderId ? t("Søk i denne mappen", "Search this folder") : t("Søk i arkivet", "Search archive")}
-          />
-        </div>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="relative z-10 flex h-[53px] shrink-0 items-center border-b border-lineSecondary px-2">
+        <ArchiveSearchBar
+          scopeFolderId={location.folderId}
+          locale={locale}
+          compact
+          dropdownClassName="left-0 w-[min(28rem,calc(100vw-2rem))]"
+          placeholder={location.folderId ? t("Søk i denne mappen", "Search this folder") : t("Søk i arkivet", "Search archive")}
+        />
+      </div>
 
-        <div
-          ref={treeRef}
-          role="tree"
-          aria-label={t("Arkivnavigasjon", "Archive navigation")}
-          onKeyDown={handleKeyDown}
-          onDragOver={(event) => autoScrollOnDrag(event.currentTarget, event.clientY)}
-          className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-2 text-[13px]"
+      <div
+        ref={treeRef}
+        role="tree"
+        aria-label={t("Arkivnavigasjon", "Archive navigation")}
+        onKeyDown={handleKeyDown}
+        onDragOver={(event) => autoScrollOnDrag(event.currentTarget, event.clientY)}
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-2 text-[13px]"
+      >
+        <TreeRow
+          treeKey="quick"
+          depth={0}
+          label={t("Hurtigtilgang", "Quick access")}
+          icon={<StarIcon />}
+          expandable
+          activeHref={activeHref}
+          bold
         >
-          <TreeRow
-            treeKey="quick"
-            depth={0}
-            label={t("Hurtigtilgang", "Quick access")}
-            icon={<StarIcon />}
-            expandable
-            activeHref={activeHref}
-            bold
-          >
-            {pinned.status === "loading" ? (
-              <TreeMessage depth={1}>{t("Laster...", "Loading...")}</TreeMessage>
-            ) : pinned.status === "error" ? (
-              <TreeMessage depth={1}>{t("Kunne ikke laste", "Couldn't load")}</TreeMessage>
-            ) : pinned.folders.length === 0 && pinned.items.length === 0 ? (
-              <TreeMessage depth={1}>{t("Ingen festede", "Nothing pinned")}</TreeMessage>
-            ) : (
-              <>
-                {pinned.folders.map((folder) => (
-                  <FolderNode
-                    key={folder.id}
-                    folder={folder}
-                    parentKey="quick"
-                    depth={1}
-                    mode="code"
-                    activeHref={activeHref}
-                    locale={locale}
-                  />
-                ))}
-                {pinned.items.map((item) => (
-                  <ItemNode key={item.id} item={item} parentKey="quick" depth={1} mode="code" activeHref={activeHref} locale={locale} />
-                ))}
-              </>
-            )}
-          </TreeRow>
-
-          <div className="my-1.5" />
-
-          <TreeRow
-            treeKey="archive"
-            depth={0}
-            label={t("Arkiv", "Archive")}
-            href={ARCHIVE_BASE}
-            icon={<ArchiveBoxIcon />}
-            expandable
-            activeHref={activeHref}
-            bold
-          >
-            <FolderChildrenList
-              folderKey={ROOT_FOLDER_KEY}
-              parentKey="archive"
-              depth={1}
-              mode="code"
-              activeHref={activeHref}
-              locale={locale}
-            />
-          </TreeRow>
-
-          <div className="my-1.5" />
-
-          <TreeRow
-            treeKey="shared"
-            depth={0}
-            label={t("Delt med meg", "Shared with me")}
-            href={`${ARCHIVE_BASE}/shared`}
-            icon={<SharedIcon />}
-            expandable
-            activeHref={activeHref}
-            bold
-          >
-            {shared.status === "loading" || shared.status === "idle" ? (
-              <TreeMessage depth={1}>{t("Laster...", "Loading...")}</TreeMessage>
-            ) : shared.status === "error" ? (
-              <TreeMessage depth={1}>{t("Kunne ikke laste", "Couldn't load")}</TreeMessage>
-            ) : shared.folders.length === 0 && shared.items.length === 0 ? (
-              <TreeMessage depth={1}>{t("Ingenting delt med deg", "Nothing shared with you")}</TreeMessage>
-            ) : (
-              <>
-                {shared.folders.map((folder) => (
-                  <FolderNode
-                    key={folder.id}
-                    folder={folder}
-                    parentKey="shared"
-                    depth={1}
-                    mode="shared"
-                    activeHref={activeHref}
-                    locale={locale}
-                  />
-                ))}
-                {shared.items.map((item) => (
-                  <ItemNode key={item.id} item={item} parentKey="shared" depth={1} mode="shared" activeHref={activeHref} locale={locale} />
-                ))}
-              </>
-            )}
-          </TreeRow>
-
-          {isArchiveAdmin && (
+          {pinned.status === "loading" ? (
+            <TreeMessage depth={1}>{t("Laster...", "Loading...")}</TreeMessage>
+          ) : pinned.status === "error" ? (
+            <TreeMessage depth={1}>{t("Kunne ikke laste", "Couldn't load")}</TreeMessage>
+          ) : pinned.folders.length === 0 && pinned.items.length === 0 ? (
+            <TreeMessage depth={1}>{t("Ingen festede", "Nothing pinned")}</TreeMessage>
+          ) : (
             <>
-              <div className="my-1.5" />
-              <TreeRow
-                treeKey="recoverable"
-                depth={0}
-                label={t("Gjenopprettbare", "Recoverable")}
-                href={`${ARCHIVE_BASE}/recoverable`}
-                icon={<TrashIcon />}
-                activeHref={activeHref}
-                bold
-              />
+              {pinned.folders.map((folder) => (
+                <FolderNode
+                  key={folder.id}
+                  folder={folder}
+                  parentKey="quick"
+                  depth={1}
+                  mode="code"
+                  activeHref={activeHref}
+                  locale={locale}
+                />
+              ))}
+              {pinned.items.map((item) => (
+                <ItemNode key={item.id} item={item} parentKey="quick" depth={1} mode="code" activeHref={activeHref} locale={locale} />
+              ))}
             </>
           )}
-        </div>
+        </TreeRow>
+
+        <div className="my-1.5" />
+
+        <TreeRow
+          treeKey="archive"
+          depth={0}
+          label={t("Arkiv", "Archive")}
+          href={ARCHIVE_BASE}
+          icon={<ArchiveBoxIcon />}
+          expandable
+          activeHref={activeHref}
+          bold
+        >
+          <FolderChildrenList
+            folderKey={ROOT_FOLDER_KEY}
+            parentKey="archive"
+            depth={1}
+            mode="code"
+            activeHref={activeHref}
+            locale={locale}
+          />
+        </TreeRow>
+
+        <div className="my-1.5" />
+
+        <TreeRow
+          treeKey="shared"
+          depth={0}
+          label={t("Delt med meg", "Shared with me")}
+          href={`${ARCHIVE_BASE}/shared`}
+          icon={<SharedIcon />}
+          expandable
+          activeHref={activeHref}
+          bold
+        >
+          {shared.status === "loading" || shared.status === "idle" ? (
+            <TreeMessage depth={1}>{t("Laster...", "Loading...")}</TreeMessage>
+          ) : shared.status === "error" ? (
+            <TreeMessage depth={1}>{t("Kunne ikke laste", "Couldn't load")}</TreeMessage>
+          ) : shared.folders.length === 0 && shared.items.length === 0 ? (
+            <TreeMessage depth={1}>{t("Ingenting delt med deg", "Nothing shared with you")}</TreeMessage>
+          ) : (
+            <>
+              {shared.folders.map((folder) => (
+                <FolderNode
+                  key={folder.id}
+                  folder={folder}
+                  parentKey="shared"
+                  depth={1}
+                  mode="shared"
+                  activeHref={activeHref}
+                  locale={locale}
+                />
+              ))}
+              {shared.items.map((item) => (
+                <ItemNode key={item.id} item={item} parentKey="shared" depth={1} mode="shared" activeHref={activeHref} locale={locale} />
+              ))}
+            </>
+          )}
+        </TreeRow>
+
+        {isArchiveAdmin && (
+          <>
+            <div className="my-1.5" />
+            <TreeRow
+              treeKey="recoverable"
+              depth={0}
+              label={t("Gjenopprettbare", "Recoverable")}
+              href={`${ARCHIVE_BASE}/recoverable`}
+              icon={<TrashIcon />}
+              activeHref={activeHref}
+              bold
+            />
+          </>
+        )}
       </div>
-    </TreeDndProvider>
+    </div>
   );
 }
 

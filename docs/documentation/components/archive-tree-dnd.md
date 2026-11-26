@@ -33,3 +33,17 @@ Explorer-style drag and drop in the archive tree pane. It is enabled only for ar
   - `SOURCE_FOLDER`: the destination is the source item's own folder, where the shortcut would be hidden.
   - `DUPLICATE`: the destination already has a shortcut to that item.
 - The shortcut lands in the destination's Ungrouped bucket.
+
+## Dragging from the main list
+
+- Archive admins can also drag rows from the main list into the tree, from both `FolderView` (code-path mode) and the archive root page.
+- `EntityPill` takes a `dragEntry`, built by `mainListDragEntry` in `dragDrop.ts`. It uses `useMainListRowDrag` from `ArchiveTreeDnd.tsx`.
+- The "what's being dragged" state lives in the explorer context (`dragged` / `setDragged`), so the tree reacts to drags that start anywhere. Drops use the same rules, hover-to-open, confirmation, Undo and refresh as drags inside the tree.
+- When the open folder's visible path is known, the row gets the same tree key the tree would give it. That blocks dropping a folder into its own subfolders on the client too.
+
+## Dropping onto folders in the main list
+
+- Folder rows in the main list are drop targets too (admins, code-path listings). `EntityPill` takes a `dropTarget`, built by `mainListDropTarget` and keyed like the tree.
+- They accept drags from the main list or from the tree, and use the same `dropHandlers` and `performMove` as tree folders.
+- Hover-to-open only applies in the tree.
+- `TreeDndProvider` now wraps the whole explorer shell, so both surfaces share one drop pipeline and one toast. Before, it sat inside `ArchiveTreePane`.

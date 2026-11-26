@@ -7,6 +7,7 @@ import { AddEntityModal } from "@/app/_components/Dahsboard/archive/AddEntityMod
 import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSearchBar";
 import { useArchiveContentsChanged, useArchiveLocation, useArchivePinChanges, useSeedArchiveTree } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 import { applyPinChange } from "@/app/_components/Dahsboard/archive/explorer/pins";
+import { mainListDragEntry, mainListDropTarget } from "@/app/_components/Dahsboard/archive/explorer/dragDrop";
 import { buildCodeLocation, buildSharedLocation } from "@/app/_components/Dahsboard/archive/explorer/location";
 import { EntityPill, PillFieldsHeader, type EntityPillMode, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
 import { SettingsIcon, settingsIconButtonClass } from "@/app/_components/Dahsboard/archive/SettingsIcon";
@@ -210,6 +211,23 @@ export function FolderView({
   // Pins are personal, so every user can pin — except via "Shared with me",
   // where pinned entries would link by code path the viewer may not reach.
   const canPin = linkMode.kind === "code";
+
+  // Admins can drag rows onto a folder in the explorer tree to move them
+  // (code-path listings only — see ArchiveLinkMode). The visible path lets
+  // the tree block dropping a folder into its own subfolders.
+  const visiblePathFolderIds: string[] = [];
+  for (const entry of folderPath) {
+    if (entry.hidden) break;
+    visiblePathFolderIds.push(entry.folderId);
+  }
+  function rowDragEntry(kind: "folder" | "item", id: string, name: string, isShortcut: boolean) {
+    if (!canEdit || linkMode.kind !== "code") return undefined;
+    return mainListDragEntry({ kind, id, name, isShortcut, folderId, pathFolderIds: visiblePathFolderIds });
+  }
+  function rowDropTarget(id: string) {
+    if (!canEdit || linkMode.kind !== "code") return undefined;
+    return mainListDropTarget({ id, folderId, pathFolderIds: visiblePathFolderIds });
+  }
   const headerFields: PillHeaderField[] = [{ key: "entries", label: pillFieldLabel("entries", locale) }];
   if (canEdit) headerFields.push({ key: "users", label: pillFieldLabel("users", locale) });
   headerFields.push({ key: "updated", label: pillFieldLabel("updated", locale) });
@@ -361,6 +379,8 @@ export function FolderView({
                       fields={folderFields}
                       onChanged={loadFolderAndItems}
                       showFavorite={canPin}
+                      dragEntry={rowDragEntry("folder", childFolder.id, childFolder.name, false)}
+                      dropTarget={rowDropTarget(childFolder.id)}
                       isPinned={childFolder.isPinned}
                       onPinChanged={noopPinChanged}
                     />
@@ -392,6 +412,7 @@ export function FolderView({
                       onChanged={loadFolderAndItems}
                       isShortcut={item.isShortcut}
                       showFavorite={canPin}
+                      dragEntry={rowDragEntry("item", item.id, item.name, Boolean(item.isShortcut))}
                       isPinned={item.isPinned}
                       onPinChanged={noopPinChanged}
                     />

@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
@@ -8,6 +16,7 @@ import { getModuleAccess } from "@/lib/users/access";
 import { ArchiveExplorerProvider, useArchiveExplorer } from "./ArchiveExplorerContext";
 import { ArchiveToolbar } from "./ArchiveToolbar";
 import { ArchiveTreePane } from "./ArchiveTreePane";
+import { TreeDndProvider } from "./ArchiveTreeDnd";
 import { canGoBack, canGoForward, initialArchiveHistory, visitArchivePath } from "./history";
 import { fallbackLocation } from "./location";
 
@@ -69,8 +78,16 @@ function ShellFrame({ sidebarWidth, children }: { sidebarWidth: number; children
 
   // Pane preferences: the saved value (null during the server render, so
   // hydration matches) until the user changes it in this session.
-  const storedOpen = useSyncExternalStore(subscribeStorage, () => readStorage(PANE_OPEN_KEY), () => null);
-  const storedWidth = useSyncExternalStore(subscribeStorage, () => readStorage(PANE_WIDTH_KEY), () => null);
+  const storedOpen = useSyncExternalStore(
+    subscribeStorage,
+    () => readStorage(PANE_OPEN_KEY),
+    () => null,
+  );
+  const storedWidth = useSyncExternalStore(
+    subscribeStorage,
+    () => readStorage(PANE_WIDTH_KEY),
+    () => null,
+  );
   const [paneOpenOverride, setPaneOpenOverride] = useState<boolean | null>(null);
   const [paneWidthOverride, setPaneWidthOverride] = useState<number | null>(null);
   const paneOpen = paneOpenOverride ?? storedOpen !== "0";
@@ -170,67 +187,81 @@ function ShellFrame({ sidebarWidth, children }: { sidebarWidth: number; children
   const tree = <ArchiveTreePane locale={locale} location={location} isArchiveAdmin={isArchiveAdmin} />;
 
   return (
-    <div style={{ ["--archive-pane-width" as string]: `${dockedWidth}px` }} className={resizing ? "cursor-col-resize select-none" : ""}>
-      {/* Desktop navigation pane, docked next to the dashboard sidebar. */}
-      {paneOpen && (
-        <aside
-          className="fixed top-0 z-20 hidden h-screen border-r border-lineSecondary bg-white lg:block"
-          style={{ left: sidebarWidth, width: paneWidth }}
-          aria-label={locale === "nb" ? "Navigasjonsrute" : "Navigation pane"}
-        >
-          {tree}
+    // Drag & drop (tree rows and main-list rows, dropped on tree or list
+    // folders) shares one provider, so there is one drop pipeline and one toast.
+    <TreeDndProvider locale={locale} enabled={isArchiveAdmin}>
+      <div style={{ ["--archive-pane-width" as string]: `${dockedWidth}px` }} className={resizing ? "cursor-col-resize select-none" : ""}>
+        {/* Desktop navigation pane, docked next to the dashboard sidebar. */}
+        {paneOpen && (
+          <aside
+            className="fixed top-0 z-20 hidden h-screen border-r border-lineSecondary bg-white lg:block"
+            style={{ left: sidebarWidth, width: paneWidth }}
+            aria-label={locale === "nb" ? "Navigasjonsrute" : "Navigation pane"}
+          >
+            {tree}
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-valuemin={PANE_MIN}
+              aria-valuemax={PANE_MAX}
+              aria-valuenow={paneWidth}
+              aria-label={locale === "nb" ? "Endre bredde på navigasjonsruten" : "Resize navigation pane"}
+              tabIndex={0}
+              onPointerDown={startResize}
+              onDoubleClick={() => resizeWithKeyboard(PANE_DEFAULT - paneWidth)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft") resizeWithKeyboard(-16);
+                if (event.key === "ArrowRight") resizeWithKeyboard(16);
+              }}
+              className={`absolute -right-[3px] top-0 h-full w-[6px] cursor-col-resize outline-none transition-colors hover:bg-logoblue/30 focus-visible:bg-logoblue/40 ${resizing ? "bg-logoblue/40" : ""}`}
+            />
+          </aside>
+        )}
+
+        {/* Mobile drawer. */}
+        {drawerOpen && (
           <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-valuemin={PANE_MIN}
-            aria-valuemax={PANE_MAX}
-            aria-valuenow={paneWidth}
-            aria-label={locale === "nb" ? "Endre bredde på navigasjonsruten" : "Resize navigation pane"}
-            tabIndex={0}
-            onPointerDown={startResize}
-            onDoubleClick={() => resizeWithKeyboard(PANE_DEFAULT - paneWidth)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowLeft") resizeWithKeyboard(-16);
-              if (event.key === "ArrowRight") resizeWithKeyboard(16);
-            }}
-            className={`absolute -right-[3px] top-0 h-full w-[6px] cursor-col-resize outline-none transition-colors hover:bg-logoblue/30 focus-visible:bg-logoblue/40 ${resizing ? "bg-logoblue/40" : ""}`}
-          />
-        </aside>
-      )}
+            className="fixed inset-0 z-50 lg:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label={locale === "nb" ? "Navigasjonsrute" : "Navigation pane"}
+          >
+            <button
+              type="button"
+              aria-label={locale === "nb" ? "Lukk" : "Close"}
+              className="absolute inset-0 bg-black/30"
+              onClick={() => setDrawerOpen(false)}
+            />
+            <div className="absolute inset-y-0 left-0 flex w-[85vw] max-w-[320px] flex-col bg-white shadow-xl">{tree}</div>
+          </div>
+        )}
 
-      {/* Mobile drawer. */}
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label={locale === "nb" ? "Navigasjonsrute" : "Navigation pane"}>
-          <button type="button" aria-label={locale === "nb" ? "Lukk" : "Close"} className="absolute inset-0 bg-black/30" onClick={() => setDrawerOpen(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-[85vw] max-w-[320px] flex-col bg-white shadow-xl">{tree}</div>
+        <div className="archive-explorer-content pt-[60px] lg:pt-0">
+          <div className="sticky top-[60px] z-10 border-b border-lineSecondary bg-white/95 backdrop-blur lg:top-0">
+            <ArchiveToolbar
+              locale={locale}
+              location={location}
+              canGoBack={canGoBack(history)}
+              canGoForward={canGoForward(history)}
+              onBack={() => router.back()}
+              onForward={() => router.forward()}
+              onTogglePane={togglePane}
+              paneOpen={paneOpen}
+            />
+          </div>
+          <div key={explorer?.refreshVersion ?? 0} className="mx-auto w-full max-w-4xl px-6 pt-6 lg:max-w-[1600px] lg:px-10 lg:pt-8">
+            {children}
+          </div>
         </div>
-      )}
 
-      <div className="archive-explorer-content pt-[60px] lg:pt-0">
-        <div className="sticky top-[60px] z-10 border-b border-lineSecondary bg-white/95 backdrop-blur lg:top-0">
-          <ArchiveToolbar
-            locale={locale}
-            location={location}
-            canGoBack={canGoBack(history)}
-            canGoForward={canGoForward(history)}
-            onBack={() => router.back()}
-            onForward={() => router.forward()}
-            onTogglePane={togglePane}
-            paneOpen={paneOpen}
-          />
-        </div>
-        <div key={explorer?.refreshVersion ?? 0} className="mx-auto w-full max-w-4xl px-6 pt-6 lg:max-w-[1600px] lg:px-10 lg:pt-8">
-          {children}
-        </div>
-      </div>
-
-      <style jsx>{`
-        @media (min-width: 1024px) {
-          .archive-explorer-content {
-            padding-left: var(--archive-pane-width);
+        <style jsx>{`
+          @media (min-width: 1024px) {
+            .archive-explorer-content {
+              padding-left: var(--archive-pane-width);
+            }
           }
-        }
-      `}</style>
-    </div>
+        `}</style>
+      </div>
+    </TreeDndProvider>
   );
 }

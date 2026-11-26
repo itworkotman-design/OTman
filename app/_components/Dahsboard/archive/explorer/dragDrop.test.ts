@@ -3,6 +3,8 @@ import {
   canDropOn,
   hrefAfterMove,
   listingKeysContaining,
+  mainListDragEntry,
+  mainListDropTarget,
   moveRequest,
   parentFolderKeyFromTreeKey,
   type DraggedEntry,
@@ -91,6 +93,58 @@ describe("listingKeysContaining", () => {
     };
     expect(listingKeysContaining(children, "item", "i1").sort()).toEqual(["f1", "f7"]);
     expect(listingKeysContaining(children, "folder", "f1")).toEqual([ROOT_FOLDER_KEY]);
+  });
+});
+
+describe("mainListDragEntry", () => {
+  it("a top-level folder on the archive root page", () => {
+    expect(mainListDragEntry({ kind: "folder", id: "f1", name: "A", isShortcut: false, folderId: null, pathFolderIds: [] })).toEqual({
+      kind: "folder",
+      id: "f1",
+      name: "A",
+      treeKey: "archive/f1",
+      parentFolderId: ROOT_FOLDER_KEY,
+    });
+  });
+
+  it("rows inside a folder get the same tree key the tree uses (so own-subtree drops are blocked)", () => {
+    const entry = mainListDragEntry({ kind: "folder", id: "f3", name: "C", isShortcut: false, folderId: "f2", pathFolderIds: ["f1", "f2"] });
+    expect(entry.treeKey).toBe("archive/f1/f2/f3");
+    expect(entry.parentFolderId).toBe("f2");
+    expect(canDropOn(entry, { folderId: "f4", treeKey: "archive/f1/f2/f3/f4" })).toBe(false);
+  });
+
+  it("items and shortcuts", () => {
+    const item = mainListDragEntry({ kind: "item", id: "i1", name: "I", isShortcut: false, folderId: "f2", pathFolderIds: ["f1", "f2"] });
+    expect(item).toMatchObject({ kind: "item", treeKey: "archive/f1/f2/item-i1", parentFolderId: "f2" });
+    const shortcut = mainListDragEntry({ kind: "item", id: "s1", name: "S", isShortcut: true, folderId: "f2", pathFolderIds: ["f1", "f2"] });
+    expect(shortcut.kind).toBe("shortcut");
+  });
+
+  it("falls back to a key outside the tree when the folder's path isn't known", () => {
+    const entry = mainListDragEntry({ kind: "folder", id: "f3", name: "C", isShortcut: false, folderId: "f2", pathFolderIds: [] });
+    expect(entry.treeKey).toBe("main/f3");
+    expect(entry.parentFolderId).toBe("f2");
+  });
+});
+
+describe("mainListDropTarget", () => {
+  const target = mainListDropTarget({ id: "f3", folderId: "f2", pathFolderIds: ["f1", "f2"] });
+
+  it("uses the folder's tree key", () => {
+    expect(target).toEqual({ folderId: "f3", treeKey: "archive/f1/f2/f3" });
+  });
+
+  it("accepts a sibling, refuses the row itself and the row's own parent folder", () => {
+    const sibling = mainListDragEntry({ kind: "item", id: "i1", name: "I", isShortcut: false, folderId: "f2", pathFolderIds: ["f1", "f2"] });
+    expect(canDropOn(sibling, target)).toBe(true);
+    const self = mainListDragEntry({ kind: "folder", id: "f3", name: "C", isShortcut: false, folderId: "f2", pathFolderIds: ["f1", "f2"] });
+    expect(canDropOn(self, target)).toBe(false);
+  });
+
+  it("refuses a folder dragged from the tree onto one of its own subfolders shown in the list", () => {
+    const ancestor: DraggedEntry = { kind: "folder", id: "f1", name: "A", treeKey: "archive/f1", parentFolderId: ROOT_FOLDER_KEY };
+    expect(canDropOn(ancestor, target)).toBe(false);
   });
 });
 
