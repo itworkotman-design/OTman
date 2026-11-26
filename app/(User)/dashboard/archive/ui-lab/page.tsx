@@ -195,7 +195,7 @@ export default function ArchiveUiLabPage() {
       </div>
 
       {!bridge ? (
-        <div className="customContainer flex items-center justify-center py-10 text-sm text-textColorThird">
+        <div className="flex items-center justify-center py-10 text-sm text-textColorThird">
           Loading current user...
         </div>
       ) : (

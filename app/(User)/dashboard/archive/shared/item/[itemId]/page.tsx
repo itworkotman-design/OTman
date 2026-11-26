@@ -44,7 +44,7 @@ export default function SharedItemPage() {
   if (notFound) {
     return (
       <div className="w-full">
-        <div className="customContainer flex items-center justify-center py-10 text-sm text-textColorThird">
+        <div className="flex items-center justify-center py-10 text-sm text-textColorThird">
           {locale === "nb" ? "Fant ikke dette elementet." : "Couldn't find that item."}
         </div>
       </div>
@@ -54,7 +54,7 @@ export default function SharedItemPage() {
   if (!folderId) {
     return (
       <div className="w-full">
-        <div className="customContainer flex items-center justify-center py-10 text-sm text-textColorThird">
+        <div className="flex items-center justify-center py-10 text-sm text-textColorThird">
           {locale === "nb" ? "Laster..." : "Loading..."}
         </div>
       </div>

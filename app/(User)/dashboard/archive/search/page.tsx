@@ -253,7 +253,7 @@ export default function ArchiveSearchPage() {
           <div className="min-w-0 w-full overflow-x-auto">
             <h2 className="mb-3 font-semibold text-logoblue">{locale === "nb" ? "Mapper" : "Folders"}</h2>
             {folders.length === 0 ? (
-              <div className="customContainer flex items-center justify-center py-8 text-sm text-textColorThird">
+              <div className="flex items-center justify-center py-8 text-sm text-textColorThird">
                 {locale === "nb" ? "Ingen mapper funnet" : "No folders found"}
               </div>
             ) : (
@@ -298,7 +298,7 @@ export default function ArchiveSearchPage() {
           <div className="min-w-0 w-full overflow-x-auto">
             <h2 className="mb-3 font-semibold text-logoblue">{locale === "nb" ? "Elementer" : "Items"}</h2>
             {items.length === 0 ? (
-              <div className="customContainer flex items-center justify-center py-8 text-sm text-textColorThird">
+              <div className="flex items-center justify-center py-8 text-sm text-textColorThird">
                 {locale === "nb" ? "Ingen elementer funnet" : "No items found"}
               </div>
             ) : (

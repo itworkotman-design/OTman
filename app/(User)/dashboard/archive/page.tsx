@@ -215,7 +215,7 @@ export default function ArchivePage() {
         <div className="min-w-0">
           <div className="min-w-0 w-full overflow-x-auto">
             {loading ? (
-              <div className="customContainer flex items-center justify-center py-10 text-sm text-textColorThird">
+              <div className="flex items-center justify-center py-10 text-sm text-textColorThird">
                 {locale === "nb" ? "Laster mapper..." : "Loading folders..."}
               </div>
             ) : error ? (
@@ -223,7 +223,7 @@ export default function ArchivePage() {
                 {error}
               </div>
             ) : visibleFolders.length === 0 ? (
-              <div className="customContainer flex items-center justify-center py-10 text-sm text-textColorThird">
+              <div className="flex items-center justify-center py-10 text-sm text-textColorThird">
                 {locale === "nb" ? "Ingen mapper funnet" : "No folders found"}
               </div>
             ) : (

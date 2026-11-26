@@ -90,13 +90,13 @@ export default function SharedWithMePage() {
       )}
 
       {loading ? (
-        <div className="customContainer flex items-center justify-center py-10 text-sm text-textColorThird">
+        <p className="py-10 text-center text-sm text-textColorThird">
           {locale === "nb" ? "Laster..." : "Loading..."}
-        </div>
+        </p>
       ) : activeFolders.length === 0 && activeItems.length === 0 ? (
-        <div className="customContainer flex items-center justify-center py-10 text-sm text-textColorThird">
+        <p className="py-10 text-center text-sm text-textColorThird">
           {locale === "nb" ? "Ingenting er delt med deg ennå" : "Nothing has been shared with you yet"}
-        </div>
+        </p>
       ) : (
         <div className="divide-y divide-lineSecondary border-y border-lineSecondary">
           {activeFolders.map((folder) => (

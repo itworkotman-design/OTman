@@ -87,7 +87,7 @@ export default function ArchiveCodePathPage() {
   if (resolving) {
     return (
       <div className="w-full">
-        <div className="customContainer flex items-center justify-center py-10 text-sm text-textColorThird">
+        <div className="flex items-center justify-center py-10 text-sm text-textColorThird">
           {locale === "nb" ? "Laster..." : "Loading..."}
         </div>
       </div>
@@ -97,7 +97,7 @@ export default function ArchiveCodePathPage() {
   if (notFound || !resolved) {
     return (
       <div className="w-full">
-        <div className="customContainer flex flex-col items-center gap-3 py-10 text-center text-sm text-textColorThird">
+        <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-textColorThird">
           <p>{locale === "nb" ? "Fant ikke denne siden i arkivet." : "Couldn't find that in the archive."}</p>
           <Link href="/dashboard/archive" className="customButtonDefault">
             {locale === "nb" ? "Tilbake til arkiv" : "Back to archive"}

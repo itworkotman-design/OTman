@@ -337,11 +337,11 @@ export function FolderView({
       )}
 
       {loading ? (
-        <div className="customContainer flex items-center justify-center py-10 text-sm text-textColorThird">
+        <div className="flex items-center justify-center py-10 text-sm text-textColorThird">
           {locale === "nb" ? "Laster..." : "Loading..."}
         </div>
       ) : sectionGroups.length === 0 ? (
-        <div className="customContainer flex items-center justify-center py-10 text-sm text-textColorThird">
+        <div className="flex items-center justify-center py-10 text-sm text-textColorThird">
           {locale === "nb" ? "Ingen mapper eller elementer funnet" : "No folders or items found"}
         </div>
       ) : (
