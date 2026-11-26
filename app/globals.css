@@ -428,3 +428,34 @@ button {
     font-size: 16px;
   }
 }
+
+/* Archive spreadsheet grid (SpreadsheetPanel / SpreadsheetReadOnly).
+   react-spreadsheet themes itself through these variables, declared on
+   .Spreadsheet — the extra .archive-sheet scope wins over its own rules.
+   The wrapper draws the rounded outer frame, so the table's own outer
+   edges are hidden (border-style: hidden on a collapsed table). */
+.archive-sheet .Spreadsheet {
+  --text-color: var(--textcolor);
+  --readonly-text-color: var(--textcolor);
+  --outline-color: var(--logoblue);
+  --outline-background-color: rgb(39 48 151 / 8%);
+  --border-color: rgb(0 0 0 / 10%);
+  --header-background-color: #f5f6fa;
+  font-size: 13px;
+}
+.archive-sheet .Spreadsheet__table {
+  border-style: hidden;
+}
+.archive-sheet .Spreadsheet__header {
+  color: var(--textColorSecond);
+  font-size: 12px;
+  font-weight: 600;
+}
+.archive-sheet .Spreadsheet__header--selected {
+  background: var(--logoblue);
+  color: #fff;
+}
+.archive-sheet .Spreadsheet__data-viewer,
+.archive-sheet .Spreadsheet__data-editor input {
+  padding: 4px 8px;
+}

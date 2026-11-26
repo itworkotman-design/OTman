@@ -11,6 +11,8 @@ import { SpreadsheetPanel, type SpreadsheetPanelHandle } from "@/app/_components
 import { TitlePanel, type TitlePanelHandle } from "@/app/_components/Dahsboard/archive/TitlePanel";
 import { YoutubeEmbedPanel, type YoutubeEmbedPanelHandle } from "@/app/_components/Dahsboard/archive/YoutubeEmbedPanel";
 import { getContentSectionLabel } from "@/lib/docArchive/contentSectionLabels";
+import { takePickedFiles } from "@/app/_components/Dahsboard/archive/takePickedFiles";
+import { AddFilesDropzone, FILE_ICON_BUTTON_CLASS, FileList, FileListRow } from "@/app/_components/Dahsboard/archive/FileListRow";
 
 // `key` is what dnd-kit/React reconciliation use — stable for a section's
 // whole lifetime. `id` is the real, server-side id and is `null` for a
@@ -48,12 +50,6 @@ export type PendingUploadRow = {
   description: string;
 };
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
 
 type Props = {
   section: ArchiveContentSectionRow;
@@ -103,6 +99,9 @@ export function ContentSectionCard({
   onYoutubeEmbedDirtyChange,
 }: Props) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Header element the Title editor portals its toolbar into (state, not a
+  // ref, so the editor re-renders once the slot exists).
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const label = getContentSectionLabel(section.type, locale);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: section.key });
@@ -120,9 +119,9 @@ export function ContentSectionCard({
     <div
       ref={setNodeRef}
       style={style}
-      className={`customContainer p-0 ${isDragging ? "opacity-50" : ""}`}
+      className={`customContainer p-0! ${isDragging ? "opacity-50" : ""}`}
     >
-      <div className="flex items-center gap-2 border-b border-lineSecondary p-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-lineSecondary px-2 py-1.5">
         <button
           type="button"
           aria-label={locale === "nb" ? "Dra for å endre rekkefølge" : "Drag to reorder"}
@@ -133,7 +132,7 @@ export function ContentSectionCard({
           ⠿
         </button>
 
-        <div className="flex flex-1 items-center gap-2 px-2 py-2">
+        <div className="flex shrink-0 items-center gap-2">
           <ContentSectionTypeIcon type={section.type} className="h-5 w-5 shrink-0 text-logoblue" />
           <span className="font-semibold text-logoblue">{label.name}</span>
           {section.id === null && (
@@ -143,7 +142,12 @@ export function ContentSectionCard({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Formatting toolbar slot, right of the section name — the Title
+            editor renders its toolbar here (RichTextEditorField's
+            toolbarTarget) instead of in its own row above the text. */}
+        <div ref={setToolbarSlot} className="flex min-w-0 items-center empty:hidden" />
+
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           <button
             type="button"
             aria-label={locale === "nb" ? "Flytt opp" : "Move up"}
@@ -181,12 +185,13 @@ export function ContentSectionCard({
         </div>
       </div>
 
-      <div className="p-4">
+      <div className="px-3 py-2.5">
         {section.type === "TITLE" ? (
           <TitlePanel
             ref={(handle) => titleHandleRef?.(section.key, handle)}
             sectionId={section.id}
             locale={locale}
+            toolbarTarget={toolbarSlot}
             onDirtyChange={(dirty) => onTitleDirtyChange?.(section.key, dirty)}
           />
         ) : section.type === "TEXT_FIELDS" ? (
@@ -235,70 +240,73 @@ export function ContentSectionCard({
             />
           </div>
         ) : (
-          <div>
+          <div className="flex flex-col gap-3">
             {(files.length > 0 || pendingUploads.length > 0) && (
-              <div className="mb-3 flex flex-col gap-2">
+              <FileList>
                 {files.map((file) => (
-                  <div
+                  <FileListRow
                     key={file.id}
-                    className="flex flex-col gap-2 rounded-xl border border-lineSecondary px-4 py-2 text-sm"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <a
-                        href={`/api/archive/files/${file.id}/download`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="min-w-0 flex-1 truncate text-logoblue hover:underline"
-                      >
-                        {file.originalFileName}
-                      </a>
-                      <span className="text-textColorThird">{formatBytes(file.sizeBytes)}</span>
+                    fileName={file.originalFileName}
+                    mimeType={file.mimeType}
+                    sizeBytes={file.sizeBytes}
+                    href={`/api/archive/files/${file.id}/download`}
+                    actions={
                       <button
                         type="button"
-                        className="text-red-600 hover:underline"
+                        className={`${FILE_ICON_BUTTON_CLASS} text-textColorThird hover:bg-red-50 hover:text-red-600`}
                         onClick={() => onDeleteFile(file.id)}
+                        aria-label={locale === "nb" ? "Slett" : "Delete"}
+                        title={locale === "nb" ? "Slett" : "Delete"}
                       >
-                        {locale === "nb" ? "Slett" : "Delete"}
+                        <TrashGlyph />
                       </button>
-                    </div>
-                    <FileDescriptionInput
-                      locale={locale}
-                      description={file.description}
-                      onChange={(value) => onDescriptionChange(file.id, value)}
-                    />
-                  </div>
+                    }
+                    below={
+                      <FileDescriptionInput
+                        locale={locale}
+                        description={file.description}
+                        onChange={(value) => onDescriptionChange(file.id, value)}
+                      />
+                    }
+                  />
                 ))}
                 {pendingUploads.map((pending) => (
-                  <div
+                  <FileListRow
                     key={pending.tempId}
-                    className="flex flex-col gap-2 rounded-xl border border-dashed border-logoblue/50 px-4 py-2 text-sm"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="min-w-0 flex-1 truncate text-textColorSecond">{pending.file.name}</span>
-                      <span className="rounded-full bg-logoblue/10 px-2 py-0.5 text-xs font-normal text-logoblue">
+                    dashed
+                    fileName={pending.file.name}
+                    mimeType={pending.file.type}
+                    sizeBytes={pending.file.size}
+                    badge={
+                      <span className="shrink-0 rounded-full bg-logoblue/10 px-2 py-0.5 text-xs font-normal text-logoblue">
                         {locale === "nb" ? "Ikke lagret" : "Unsaved"}
                       </span>
-                      <span className="text-textColorThird">{formatBytes(pending.file.size)}</span>
+                    }
+                    actions={
                       <button
                         type="button"
-                        className="text-red-600 hover:underline"
+                        className={`${FILE_ICON_BUTTON_CLASS} text-textColorThird hover:bg-red-50 hover:text-red-600`}
                         onClick={() => onDiscardPendingUpload(pending.tempId)}
+                        aria-label={locale === "nb" ? "Forkast" : "Discard"}
+                        title={locale === "nb" ? "Forkast" : "Discard"}
                       >
-                        {locale === "nb" ? "Forkast" : "Discard"}
+                        ×
                       </button>
-                    </div>
-                    <input
-                      type="text"
-                      value={pending.description}
-                      onChange={(e) => onStageDescriptionChange(pending.tempId, e.target.value)}
-                      placeholder={locale === "nb" ? "Legg til en beskrivelse..." : "Add a description..."}
-                      className="customInput w-full !py-1.5 text-sm"
-                    />
-                  </div>
+                    }
+                    below={
+                      <input
+                        type="text"
+                        value={pending.description}
+                        onChange={(e) => onStageDescriptionChange(pending.tempId, e.target.value)}
+                        placeholder={locale === "nb" ? "Legg til en beskrivelse..." : "Add a description..."}
+                        className="customInput w-full py-1.5! text-sm"
+                      />
+                    }
+                  />
                 ))}
-              </div>
+              </FileList>
             )}
-            <UploadControl locale={locale} onPick={(file) => onStageUpload(section.key, file)} />
+            <AddFilesDropzone locale={locale} onPick={(file) => onStageUpload(section.key, file)} />
           </div>
         )}
       </div>
@@ -363,9 +371,7 @@ function AddImageTile({ locale, onPick }: { locale: string; onPick: (file: File)
         multiple
         className="hidden"
         onChange={(e) => {
-          const files = e.target.files;
-          e.target.value = "";
-          if (files) for (const file of Array.from(files)) onPick(file);
+          for (const file of takePickedFiles(e.target)) onPick(file);
         }}
       />
     </label>
@@ -398,20 +404,10 @@ function FileDescriptionInput({
   );
 }
 
-function UploadControl({ locale, accept, onPick }: { locale: string; accept?: string; onPick: (file: File) => void }) {
+function TrashGlyph() {
   return (
-    <label className="customButtonDefault inline-block w-fit cursor-pointer">
-      {locale === "nb" ? "Last opp fil" : "Upload file"}
-      <input
-        type="file"
-        accept={accept}
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
-          if (file) onPick(file);
-        }}
-      />
-    </label>
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" />
+    </svg>
   );
 }

@@ -119,7 +119,10 @@ export function SpreadsheetReadOnly({ sectionId, locale }: Props) {
       ) : !data || data.columnNames.length === 0 || data.cells.length === 0 ? (
         <p className="text-sm text-textColorThird">{locale === "nb" ? "Tomt regneark" : "Empty spreadsheet"}</p>
       ) : (
+        // Same rounded frame + .archive-sheet theme as the editor; inline-block
+        // so the frame hugs the grid instead of stretching full width.
         <div className="overflow-x-auto">
+          <div className="archive-sheet inline-block rounded-lg border border-lineSecondary">
           <SheetSizingContext.Provider value={sheetSizing}>
             <Spreadsheet<ReadOnlyCell>
               data={readOnlyCells}
@@ -130,6 +133,7 @@ export function SpreadsheetReadOnly({ sectionId, locale }: Props) {
               Cell={SizedCell}
             />
           </SheetSizingContext.Provider>
+          </div>
         </div>
       )}
     </div>

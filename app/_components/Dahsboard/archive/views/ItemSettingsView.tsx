@@ -8,7 +8,6 @@ import { getUserLogoDisplayPath } from "@/lib/users/profileAppearance";
 import { EntitySettingsPanel } from "@/app/_components/Dahsboard/archive/EntitySettingsPanel";
 import { ReminderSettingsPanel } from "@/app/_components/Dahsboard/archive/ReminderSettingsPanel";
 import { SettingsTabIcon } from "@/app/_components/Dahsboard/archive/SettingsTabIcon";
-import { ContentSectionList } from "@/app/_components/Dahsboard/archive/ContentSectionList";
 import { SaveToast } from "@/app/_components/Dahsboard/archive/SaveToast";
 import { FolderSharingPanel } from "@/app/_components/Dahsboard/archive/FolderSharingPanel";
 import type {
@@ -27,11 +26,10 @@ type ArchiveItemDetail = ArchiveItemSummary & {
   reminderRecurrenceConfig: unknown | null;
 };
 
-// Every mutation for this item lives here — status/dates and the Content
-// section (Images/Files/Text-fields, see ContentSectionList) — matching the
-// otman-archive prototype's EntrySettingsFields. The item view (`ItemView`)
-// is pure browsing. `codePath` is this item's own code split on "." — used
-// for the back link.
+// Item settings: Permissions, Details and Reminders tabs — the same set as a
+// folder's settings. The item's content (sections, images, files) is edited
+// on the item page itself (ItemView's edit mode), not here. `codePath` is
+// this item's own code split on "." — used for the back link.
 export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePath: string[] }) {
   const currentUser = useCurrentUser();
   const { locale } = useUserLanguage(currentUser);
@@ -47,10 +45,6 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
   // activeControlTab — one tab always fully shown rather than a click-to-expand
   // accordion row.
   const [activeControlTab, setActiveControlTab] = useState("permissions");
-  // Collapsed by default on entering settings, same as FolderSettingsView —
-  // Content is usually what someone's here for, so Archive controls starts
-  // out of the way.
-  const [controlsExpanded, setControlsExpanded] = useState(false);
 
   // A fresh `key` per save (rather than just a boolean) so SaveToast always
   // gets its own mount + full 3s timer, even if two saves land in quick
@@ -354,29 +348,12 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
         </div>
       )}
 
+      {/* Tabs shown directly (no collapsible "Archive controls" heading),
+          the same layout as FolderSettingsView. */}
       {!loading && item && (
         <div className="flex flex-col gap-6">
-          <section>
-            <button
-              type="button"
-              onClick={() => setControlsExpanded((v) => !v)}
-              className="mb-3 flex w-full items-center gap-2 text-left text-[1.5rem] font-bold text-logoblue"
-              aria-expanded={controlsExpanded}
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 16 16"
-                fill="none"
-                className={`shrink-0 transition-transform ${controlsExpanded ? "rotate-90" : ""}`}
-                aria-hidden="true"
-              >
-                <path d="M5 3l6 5-6 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              {locale === "nb" ? "Arkivkontroller" : "Archive controls"}
-            </button>
-
-            {controlsExpanded && (() => {
+          <section className="mb-6">
+            {(() => {
               // Permissions is the default tab, but it's only present when
               // canManageSharing — fall back to the first available tab
               // (Details) rather than showing nothing when it isn't.
@@ -408,11 +385,6 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
                 </>
               );
             })()}
-          </section>
-
-          <section>
-            <h2 className="mb-3 text-[1.5rem] font-bold text-logoblue">{locale === "nb" ? "Innhold" : "Content"}</h2>
-            <ContentSectionList itemId={itemId} locale={locale} onSaved={triggerSavedToast} />
           </section>
         </div>
       )}

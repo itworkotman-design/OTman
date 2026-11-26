@@ -104,6 +104,15 @@ type Props = {
   // was involved, since it already shows its own "Item saved" confirmation
   // and a second toast on top of it would just be redundant.
   onSaved?: () => void;
+  // Inline editing on the item page (ItemView's edit mode):
+  // - initialAddSection: add a pending section of this type once loaded
+  //   (created on Save, like the "Add section" button here).
+  // - onCancel: shows a Cancel button next to Save (always visible).
+  // - onDone: called once a save has fully finished — right away, or after
+  //   the upload dialog is closed when files were uploaded.
+  initialAddSection?: ArchiveContentSectionType | null;
+  onCancel?: () => void;
+  onDone?: () => void;
 };
 
 // The item settings page's "Content" area — a reorderable, addable list of
@@ -116,7 +125,7 @@ type Props = {
 // deferred all the way to actual bytes-over-the-wire: picking a file only
 // stores the File object locally (see StagedUpload) until Save's upload
 // phase runs it through ContentSaveUploadModal.
-export function ContentSectionList({ itemId, locale, onSaved }: Props) {
+export function ContentSectionList({ itemId, locale, onSaved, initialAddSection = null, onCancel, onDone }: Props) {
   const [sections, setSections] = useState<ArchiveContentSectionRow[]>([]);
   const [savedOrder, setSavedOrder] = useState<string[]>([]);
   const [files, setFiles] = useState<ArchiveContentFileRow[]>([]);
@@ -188,7 +197,14 @@ export function ContentSectionList({ itemId, locale, onSaved }: Props) {
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
+  // Only the newest load() may apply its result. In dev, StrictMode starts
+  // the mount load twice; without this the slower one could land AFTER the
+  // item page's "+ Add section" had already added its pending section, and
+  // replace the list with the server's (wiping the new section).
+  const loadSeqRef = useRef(0);
+
   async function load() {
+    const seq = ++loadSeqRef.current;
     try {
       setError("");
 
@@ -199,6 +215,7 @@ export function ContentSectionList({ itemId, locale, onSaved }: Props) {
 
       const sectionsData = await sectionsRes.json().catch(() => null);
       const filesData = await filesRes.json().catch(() => null);
+      if (seq !== loadSeqRef.current) return;
 
       if (!sectionsRes.ok || !sectionsData?.ok) {
         setError(sectionsData?.reason || "Failed to load content sections");
@@ -238,9 +255,9 @@ export function ContentSectionList({ itemId, locale, onSaved }: Props) {
       setPendingDescriptions({});
       if (filesRes.ok && filesData?.ok) setFiles(filesData.files ?? []);
     } catch {
-      setError("Failed to load content sections");
+      if (seq === loadSeqRef.current) setError("Failed to load content sections");
     } finally {
-      setInitialLoading(false);
+      if (seq === loadSeqRef.current) setInitialLoading(false);
     }
   }
 
@@ -248,6 +265,36 @@ export function ContentSectionList({ itemId, locale, onSaved }: Props) {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId]);
+
+  // Opened from the item page's "+ Add section" (initialAddSection): once
+  // loaded, add that section as pending (Save creates it, as usual) and
+  // scroll to it. Runs once per mount.
+  const addSectionHandled = useRef(false);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (initialLoading || addSectionHandled.current || !initialAddSection) return;
+    // Marked handled only when the add actually runs: in dev, StrictMode
+    // mounts effects twice and the first run's frame gets cancelled by its
+    // cleanup — marking it up front made the second run skip the add.
+    const frame = requestAnimationFrame(() => {
+      if (addSectionHandled.current) return;
+      addSectionHandled.current = true;
+      handleAddSection(initialAddSection);
+      requestAnimationFrame(() => addButtonRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialLoading]);
+
+  // A save with uploads finishes when its upload dialog is closed, not when
+  // handleSave returns — remembered here so onDone fires at the right time.
+  const doneAfterUploadModalRef = useRef(false);
+
+  function handleCancel() {
+    if (!onCancel) return;
+    if (dirty && !confirm(locale === "nb" ? "Forkaste endringene som ikke er lagret?" : "Discard unsaved changes?")) return;
+    onCancel();
+  }
 
   // Revoke every staged image's object URL on unmount, so navigating away
   // mid-edit doesn't leak blob URLs.
@@ -765,7 +812,12 @@ export function ContentSectionList({ itemId, locale, onSaved }: Props) {
 
       await load();
       setSaving(false);
-      if (uploads.length === 0) onSaved?.();
+      if (uploads.length === 0) {
+        onSaved?.();
+        onDone?.();
+      } else {
+        doneAfterUploadModalRef.current = true;
+      }
     } catch {
       setError("Failed to save changes");
       setCleaningUp(false);
@@ -776,6 +828,10 @@ export function ContentSectionList({ itemId, locale, onSaved }: Props) {
   function handleModalCloseRequest() {
     if (uploadModalFinished) {
       setUploadModalOpen(false);
+      if (doneAfterUploadModalRef.current) {
+        doneAfterUploadModalRef.current = false;
+        onDone?.();
+      }
       return;
     }
 
@@ -888,6 +944,7 @@ export function ContentSectionList({ itemId, locale, onSaved }: Props) {
       ) : null}
 
       <button
+        ref={addButtonRef}
         type="button"
         className="flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-lineSecondary py-6 text-textColorThird transition-colors hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue"
         onClick={() => setPickerOpen(true)}
@@ -899,35 +956,6 @@ export function ContentSectionList({ itemId, locale, onSaved }: Props) {
       {pickerOpen ? (
         <ContentSectionPicker locale={locale} onPick={handleAddSection} onClose={() => setPickerOpen(false)} />
       ) : null}
-
-      {dirty && (
-        <>
-          {/* Reserves space so the fixed bar below doesn't cover the last content. */}
-          <div className="h-20" aria-hidden="true" />
-          <div className="fixed inset-x-0 bottom-0 z-30 px-6 pb-6 pt-3 lg:pl-(--sidebar-width) lg:pr-6">
-            <div className="mx-auto w-full max-w-4xl lg:max-w-[1600]">
-              <button
-                type="button"
-                className="customButtonEnabled h-14 w-full text-base font-semibold shadow-lg"
-                onClick={() => void handleSave()}
-                disabled={saving}
-              >
-                {cleaningUp
-                  ? locale === "nb"
-                    ? "Rydder opp..."
-                    : "Cleaning up..."
-                  : saving
-                    ? locale === "nb"
-                      ? "Lagrer..."
-                      : "Saving..."
-                    : locale === "nb"
-                      ? "Lagre"
-                      : "Save"}
-              </button>
-            </div>
-          </div>
-        </>
-      )}
 
       {uploadModalOpen && (
         <ContentSaveUploadModal
@@ -997,6 +1025,36 @@ export function ContentSectionList({ itemId, locale, onSaved }: Props) {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Save / Cancel footer: its own bar with a divider line, sticky to the
+          bottom of the content column (not fixed to the window), so it never
+          covers the dashboard sidebar or the explorer's navigation tree. The
+          negative margins span the content column's padding (px-6 / lg:px-10
+          in ArchiveExplorerShell). Kept last so it rests at the very bottom. */}
+      {(dirty || onCancel) && (
+        <div className="sticky bottom-0 z-20 -mx-6 mt-2 border-t border-lineSecondary bg-white/95 px-6 py-3 backdrop-blur lg:-mx-10 lg:px-10">
+          <div className="flex items-center justify-end gap-2">
+            {onCancel && (
+              <button type="button" className="customButtonDefault" onClick={handleCancel} disabled={saving}>
+                {locale === "nb" ? "Avbryt" : "Cancel"}
+              </button>
+            )}
+            <button type="button" className="customButtonEnabled min-w-28" onClick={() => void handleSave()} disabled={saving || !dirty}>
+              {cleaningUp
+                ? locale === "nb"
+                  ? "Rydder opp..."
+                  : "Cleaning up..."
+                : saving
+                  ? locale === "nb"
+                    ? "Lagrer..."
+                    : "Saving..."
+                  : locale === "nb"
+                    ? "Lagre"
+                    : "Save"}
+            </button>
+          </div>
         </div>
       )}
     </div>

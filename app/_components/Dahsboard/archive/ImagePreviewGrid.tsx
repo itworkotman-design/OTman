@@ -124,6 +124,15 @@ function ExpandIcon() {
   );
 }
 
+// Text under a thumbnail. Editing (settings / item edit mode) shows the file
+// name — the description has its own input there. The read view shows only
+// the description (nothing at all when there isn't one), never the file name.
+function ImageCaption({ image, editing }: { image: PreviewableImage; editing: boolean }) {
+  if (editing) return <p className="truncate text-center text-sm text-textColorSecond">{image.alt}</p>;
+  if (!image.description) return null;
+  return <p className="line-clamp-2 text-center text-sm text-textColorSecond">{image.description}</p>;
+}
+
 // Ported from the otman-archive prototype's ImagePreviewGrid, adapted to
 // plain <img> (real files are downloaded via an authenticated API route, not
 // static/optimizable assets, so next/image's optimizer doesn't apply here).
@@ -192,20 +201,16 @@ export function ImagePreviewGrid({
                       absolute positioning, so long captions truncate instead
                       of stretching the tile wider than the image. */}
                   <div className="absolute inset-x-0 top-full mt-2 hidden sm:block">
-                    <p className="truncate text-center text-sm text-textColorSecond">{image.alt}</p>
-                    {!onDescriptionChange && image.description ? (
-                      <p className="mt-1 line-clamp-2 text-center text-xs text-textColorThird">{image.description}</p>
-                    ) : null}
+                    <ImageCaption image={image} editing={Boolean(onDescriptionChange)} />
                   </div>
                 </div>
               ) : (
                 <>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={image.src} alt={image.alt} className="mx-auto max-h-100 w-full object-contain" />
-                  <p className="mt-2 truncate text-center text-sm text-textColorSecond">{image.alt}</p>
-                  {!onDescriptionChange && image.description ? (
-                    <p className="mt-1 line-clamp-2 text-center text-xs text-textColorThird">{image.description}</p>
-                  ) : null}
+                  <div className="mt-2">
+                    <ImageCaption image={image} editing={Boolean(onDescriptionChange)} />
+                  </div>
                 </>
               )}
             </button>

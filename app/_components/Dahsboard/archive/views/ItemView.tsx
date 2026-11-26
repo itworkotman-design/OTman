@@ -10,6 +10,9 @@ import { SettingsIcon, settingsIconButtonClass } from "@/app/_components/Dahsboa
 import { ItemContentSections } from "@/app/_components/Dahsboard/archive/ItemContentSections";
 import type { ArchiveContentSectionRow, ArchiveFileRow } from "@/app/_components/Dahsboard/archive/ItemContentSections";
 import type { ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
+import { ContentSectionPicker } from "@/app/_components/Dahsboard/archive/ContentSectionPicker";
+import { ContentSectionList } from "@/app/_components/Dahsboard/archive/ContentSectionList";
+import type { ArchiveContentSectionType } from "@prisma/client";
 
 type ArchiveItemDetail = ArchiveItemSummary;
 
@@ -22,7 +25,9 @@ type ArchiveFolderPathEntry =
 // its breadcrumb/settings links can't be code-path-based.
 type ArchiveLinkMode = { kind: "code" } | { kind: "sharedId" };
 
-// Pure browsing view of a single item — read-only. Upload/delete/restore/
+// Browsing view of a single item — read-only, except that admins can add a
+// section via "+ Add section", which switches the content to the same editor
+// the settings page uses (Save / Cancel return here). Upload/delete/restore/
 // status-and-date editing all live on this item's settings page instead.
 // `codePath` is this item's own code (e.g. "1.2F.3F.5") split on "." — its
 // last segment is the item's own number, every segment before that is its
@@ -43,6 +48,9 @@ export function ItemView({
   const archiveAccess = currentUser ? getModuleAccess(currentUser, "ARCHIVE") : null;
   const hasAccess = !currentUser || archiveAccess!.enabled;
   const canEdit = archiveAccess?.level === "ADMIN";
+  const [sectionPickerOpen, setSectionPickerOpen] = useState(false);
+  // Inline edit mode — see the ContentSectionList render below.
+  const [editing, setEditing] = useState<{ addSection: ArchiveContentSectionType | null } | null>(null);
 
   const [item, setItem] = useState<ArchiveItemDetail | null>(null);
   const [sections, setSections] = useState<ArchiveContentSectionRow[]>([]);
@@ -151,6 +159,29 @@ export function ItemView({
             {loading ? "..." : item?.name || (locale === "nb" ? "Ukjent element" : "Unknown item")}
             {item && <ConditionBadge flags={item} locale={locale} />}
           </h1>
+          {canEdit && settingsHref && !editing && !loading && !error && (
+            <button
+              type="button"
+              onClick={() => setEditing({ addSection: null })}
+              aria-label={locale === "nb" ? "Rediger innhold" : "Edit content"}
+              title={locale === "nb" ? "Rediger innhold" : "Edit content"}
+              className={settingsIconButtonClass}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                className="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 20h4l10.5-10.5a2.12 2.12 0 0 0-3-3L5 17v3z" />
+                <path d="m13.5 7.5 3 3" />
+              </svg>
+            </button>
+          )}
           {canEdit && settingsHref && (
             <Link
               href={settingsHref}
@@ -171,7 +202,43 @@ export function ItemView({
         </div>
       )}
 
-      {!loading && !error && <ItemContentSections sections={sections} files={files} locale={locale} />}
+      {/* Edit mode (admins): adding a section swaps the read-only view for
+          the same editor the settings page uses, with the new section added
+          at the bottom. Save or Cancel returns to the read view. */}
+      {!loading && !error && editing ? (
+        <ContentSectionList
+          itemId={itemId}
+          locale={locale}
+          initialAddSection={editing.addSection}
+          onCancel={() => setEditing(null)}
+          onDone={() => {
+            setEditing(null);
+            void loadItem(true);
+          }}
+        />
+      ) : (
+        !loading && !error && <ItemContentSections sections={sections} files={files} locale={locale} />
+      )}
+
+      {/* Admin quick-add, like FolderView's "+ Add new". */}
+      {!loading && !error && canEdit && settingsHref && !editing && (
+        <button
+          type="button"
+          className="mt-6 flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-lineSecondary py-6 text-textColorThird opacity-20 transition hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue hover:opacity-100"
+          onClick={() => setSectionPickerOpen(true)}
+        >
+          <span className="text-3xl font-light leading-none">+</span>
+          <span className="text-sm font-medium">{locale === "nb" ? "Legg til seksjon" : "Add section"}</span>
+        </button>
+      )}
+
+      {sectionPickerOpen && (
+        <ContentSectionPicker
+          locale={locale}
+          onPick={(type) => setEditing({ addSection: type })}
+          onClose={() => setSectionPickerOpen(false)}
+        />
+      )}
     </div>
   );
 }

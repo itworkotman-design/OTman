@@ -56,18 +56,20 @@ export function TextFieldsReadOnly({ sectionId, locale }: Props) {
   }
 
   return (
-    <div className="rounded-[20px] py-5 pr-5 divide-y divide-lineSecondary">
+    // Same title/text styling as the editor's rows (TextFieldsPanel), as a
+    // plain divided list — no box, matching the other read-only sections.
+    <div className="divide-y divide-lineSecondary">
       {fields.map((field) => (
         <div key={field.id} className="py-3 first:pt-0 last:pb-0">
           {isEmptyHtml(field.label) ? null : (
             <div
-              className="rich-text-content prose max-w-none font-semibold text-logoblue [&_p]:m-0"
+              className="rich-text-content prose max-w-none font-semibold text-textcolor [&_p]:m-0"
               dangerouslySetInnerHTML={{ __html: sanitizeBlogHtml(field.label) }}
             />
           )}
           {isEmptyHtml(field.value) ? null : (
             <div
-              className="rich-text-content prose mt-1 max-w-none text-sm text-textColorSecond [&_p]:m-0"
+              className="rich-text-content prose mt-0.5 max-w-none text-sm text-textColorSecond [&_p]:m-0"
               dangerouslySetInnerHTML={{ __html: sanitizeBlogHtml(field.value) }}
             />
           )}

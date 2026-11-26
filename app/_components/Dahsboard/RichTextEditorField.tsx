@@ -54,6 +54,14 @@ type Props = {
   // only while the editor is genuinely empty — makes it obvious at a glance
   // that a section is click-to-edit rather than looking like inert text.
   placeholder?: string;
+  // Archive section cards: render the formatting toolbar into this element
+  // (a slot in the card's header, right of the section name) instead of
+  // above the text. `null` = slot not mounted yet (toolbar hidden for that
+  // frame); omit to keep the toolbar in place (Blog/website editors).
+  toolbarTarget?: HTMLElement | null;
+  // Archive: give the typing surface a visible box (border + light fill,
+  // stronger on focus) so it's obvious where to write. Off for Blog/website.
+  boxed?: boolean;
 };
 
 const FONT_SIZE_OPTIONS = RICH_TEXT_FONT_SIZE_OPTIONS;
@@ -262,6 +270,8 @@ export function RichTextEditorField({
   size = "sm",
   livePreview = false,
   placeholder,
+  toolbarTarget,
+  boxed = false,
 }: Props) {
   const nb = locale === "nb";
   const [linkPanel, setLinkPanel] = useState<LinkPanelState | null>(null);
@@ -442,9 +452,7 @@ export function RichTextEditorField({
   const colorValue = editor.getAttributes("textStyle").color ?? "#000000";
   const charCount = editor.getText().length;
 
-  return (
-    <div className="">
-      <div className="flex flex-wrap items-center gap-2 border-b border-lineSecondary p-2">
+  const toolbar = (
         <ToolbarGroup>
           <ToolbarButton
             label="Bold"
@@ -615,7 +623,15 @@ export function RichTextEditorField({
             ⌫
           </ToolbarButton>
         </ToolbarGroup>
-      </div>
+  );
+
+  return (
+    <div className="">
+      {toolbarTarget === undefined ? (
+        <div className={`flex flex-wrap items-center gap-2 ${boxed ? "pb-2" : "border-b border-lineSecondary p-2"}`}>{toolbar}</div>
+      ) : toolbarTarget ? (
+        createPortal(toolbar, toolbarTarget)
+      ) : null}
 
       {linkPanel ? (
         <div className="flex flex-col gap-3 border-b border-lineSecondary bg-linePrimary/10 p-3">
@@ -667,14 +683,28 @@ export function RichTextEditorField({
         </div>
       ) : null}
 
-      <EditorContent
-        editor={editor}
-        className={`${livePreview ? "" : "rich-text-editor-surface "}prose max-w-none px-3 py-2 ${size === "lg" ? "text-xl font-semibold" : "text-sm"}`}
-      />
+      {boxed ? (
+        <>
+          <EditorContent
+            editor={editor}
+            className={`${livePreview ? "" : "rich-text-editor-surface "}prose max-w-none cursor-text rounded-lg border border-lineSecondary bg-black/3 transition-colors [&_.ProseMirror]:px-3 [&_.ProseMirror]:py-2 [&_.ProseMirror]:outline-none hover:border-textColorThird/50 focus-within:border-logoblue focus-within:bg-white ${size === "lg" ? "text-xl font-semibold" : "text-sm"}`}
+          />
+          <div className="px-1 pt-1 text-left text-xs text-textColorThird">
+            {charCount} {nb ? "tegn" : "characters"}
+          </div>
+        </>
+      ) : (
+        <>
+          <EditorContent
+            editor={editor}
+            className={`${livePreview ? "" : "rich-text-editor-surface "}prose max-w-none px-3 py-2 ${size === "lg" ? "text-xl font-semibold" : "text-sm"}`}
+          />
 
-      <div className="border-t border-linePrimary px-3 py-1 text-left text-xs text-textColorThird">
-        {charCount} {nb ? "tegn" : "characters"}
-      </div>
+          <div className="border-t border-linePrimary px-3 py-1 text-left text-xs text-textColorThird">
+            {charCount} {nb ? "tegn" : "characters"}
+          </div>
+        </>
+      )}
     </div>
   );
 }

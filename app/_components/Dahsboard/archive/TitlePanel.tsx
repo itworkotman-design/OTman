@@ -16,6 +16,8 @@ type TitlePanelProps = {
   sectionId: string | null;
   locale: string;
   onDirtyChange?: (dirty: boolean) => void;
+  // Header slot for the formatting toolbar (see ContentSectionCard).
+  toolbarTarget?: HTMLElement | null;
 };
 
 // A single rich-text heading content section — the simplest of the four
@@ -26,7 +28,7 @@ type TitlePanelProps = {
 // SpreadsheetPanel: nothing hits the network until the page-level Save
 // button flushes it via flushPendingChanges.
 export const TitlePanel = forwardRef<TitlePanelHandle, TitlePanelProps>(function TitlePanel(
-  { sectionId, locale, onDirtyChange },
+  { sectionId, locale, onDirtyChange, toolbarTarget },
   ref,
 ) {
   const [text, setText] = useState("");
@@ -144,6 +146,8 @@ export const TitlePanel = forwardRef<TitlePanelHandle, TitlePanelProps>(function
         showItalic
         size="lg"
         livePreview
+        boxed
+        toolbarTarget={toolbarTarget}
         placeholder={locale === "nb" ? "Klikk for å legge til en tittel..." : "Click to add a title..."}
       />
       {error && <p className="mt-2 text-sm font-medium text-red-600">{error}</p>}

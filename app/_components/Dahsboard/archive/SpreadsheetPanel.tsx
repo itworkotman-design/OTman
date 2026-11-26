@@ -25,6 +25,7 @@ import {
 } from "@/lib/docArchive/spreadsheetShared";
 import { importSpreadsheetFromExcelFile } from "@/lib/docArchive/spreadsheetExcel";
 import { SheetSizingContext, SizedCell, SizedRow, SizedTable, beginResizeDrag } from "@/app/_components/Dahsboard/archive/spreadsheetGrid";
+import { takePickedFiles } from "@/app/_components/Dahsboard/archive/takePickedFiles";
 
 // Preset fill-color swatches offered in the toolbar, alongside a native
 // color picker for anything else — soft/pastel so text stays readable on
@@ -546,26 +547,12 @@ export const SpreadsheetPanel = forwardRef<SpreadsheetPanelHandle, SpreadsheetPa
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
-        <label className="customButtonDefault cursor-pointer text-xs">
-          {importing ? (locale === "nb" ? "Importerer..." : "Importing...") : locale === "nb" ? "Importer fra Excel" : "Import from Excel"}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".xlsx"
-            className="hidden"
-            disabled={importing}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (file) void handleImportFile(file);
-            }}
-          />
-        </label>
-
-        <div className="flex items-center gap-1.5 border-l border-lineSecondary pl-3">
-          <span className="text-xs text-textColorThird">
-            {locale === "nb" ? "Fyllfarge:" : "Fill color:"}
+      {/* Toolbar: fill colour for the selected cells (one compact group, like
+          the text editor's toolbar), Excel import on the right. */}
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <div className="flex h-8 items-center gap-1.5 rounded-md border border-linePrimary px-2">
+          <span className="text-xs text-textColorSecond">
+            {locale === "nb" ? "Fyllfarge" : "Fill"}
           </span>
           {COLOR_PRESETS.map((color) => (
             <button
@@ -601,16 +588,36 @@ export const SpreadsheetPanel = forwardRef<SpreadsheetPanelHandle, SpreadsheetPa
             disabled={!hasSelection}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => applyColorToSelection(undefined)}
-            className="customButtonDefault text-xs disabled:cursor-not-allowed disabled:opacity-40"
+            title={locale === "nb" ? "Fjern farge" : "Clear color"}
+            aria-label={locale === "nb" ? "Fjern farge" : "Clear color"}
+            className="grid h-6 w-6 place-items-center rounded text-textColorSecond hover:bg-linePrimary disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {locale === "nb" ? "Fjern farge" : "Clear color"}
+            ⌫
           </button>
-          {!hasSelection && (
-            <span className="text-xs text-textColorThird">
-              {locale === "nb" ? "Velg celler først" : "Select cells first"}
-            </span>
-          )}
         </div>
+        {!hasSelection && (
+          <span className="text-xs text-textColorThird">
+            {locale === "nb" ? "Velg celler for å fargelegge" : "Select cells to color them"}
+          </span>
+        )}
+
+        <label className="customButtonDefault ml-auto inline-flex cursor-pointer items-center gap-1.5 text-xs">
+          <svg viewBox="0 0 24 24" aria-hidden="true" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
+          </svg>
+          {importing ? (locale === "nb" ? "Importerer..." : "Importing...") : locale === "nb" ? "Importer fra Excel" : "Import from Excel"}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx"
+            className="hidden"
+            disabled={importing}
+            onChange={(e) => {
+              const [file] = takePickedFiles(e.target);
+              if (file) void handleImportFile(file);
+            }}
+          />
+        </label>
       </div>
 
       {error && <p className="mb-2 text-sm font-medium text-red-600">{error}</p>}
@@ -622,7 +629,10 @@ export const SpreadsheetPanel = forwardRef<SpreadsheetPanelHandle, SpreadsheetPa
                 trailing add-row strip below (w-full) lines up under it exactly
                 instead of stretching to the scroll container's full width. */}
             <div className="inline-block">
-              <div className="flex items-stretch">
+              <div className="flex items-stretch gap-1">
+                {/* Rounded frame around the grid; .archive-sheet (globals.css)
+                    restyles react-spreadsheet's colours/spacing. */}
+                <div className="archive-sheet rounded-lg border border-lineSecondary">
                 <Spreadsheet<SheetCell>
                   ref={sheetRef}
                   data={cells}
@@ -637,12 +647,13 @@ export const SpreadsheetPanel = forwardRef<SpreadsheetPanelHandle, SpreadsheetPa
                   Row={SizedRow}
                   Cell={SizedCell}
                 />
+                </div>
                 <button
                   type="button"
                   onClick={handleAddColumn}
                   aria-label={locale === "nb" ? "Legg til kolonne" : "Add column"}
                   title={locale === "nb" ? "Legg til kolonne" : "Add column"}
-                  className="flex w-8 shrink-0 items-center justify-center border-2 border-dashed border-lineSecondary text-textColorThird transition-colors hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue"
+                  className="flex w-8 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-lineSecondary text-textColorThird transition-colors hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue"
                 >
                   +
                 </button>
@@ -652,7 +663,7 @@ export const SpreadsheetPanel = forwardRef<SpreadsheetPanelHandle, SpreadsheetPa
                 onClick={handleAddRow}
                 aria-label={locale === "nb" ? "Legg til rad" : "Add row"}
                 title={locale === "nb" ? "Legg til rad" : "Add row"}
-                className="flex h-8 w-full items-center justify-center border-2 border-dashed border-lineSecondary text-textColorThird transition-colors hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue"
+                className="mt-1 flex h-8 w-[calc(100%-2.25rem)] items-center justify-center rounded-lg border-2 border-dashed border-lineSecondary text-textColorThird transition-colors hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue"
               >
                 +
               </button>

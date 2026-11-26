@@ -6,6 +6,7 @@ import { SpreadsheetReadOnly } from "@/app/_components/Dahsboard/archive/Spreads
 import { TitleReadOnly } from "@/app/_components/Dahsboard/archive/TitleReadOnly";
 import { YoutubeEmbedReadOnly } from "@/app/_components/Dahsboard/archive/YoutubeEmbedReadOnly";
 import { getContentSectionLabel } from "@/lib/docArchive/contentSectionLabels";
+import { FILE_ICON_BUTTON_CLASS, FileList, FileListRow } from "@/app/_components/Dahsboard/archive/FileListRow";
 
 export type ArchiveContentSectionRow = {
   id: string;
@@ -21,13 +22,6 @@ export type ArchiveFileRow = {
   sectionId: string | null;
   description: string | null;
 };
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
 
 function DownloadIcon() {
   return (
@@ -96,39 +90,31 @@ export function ItemContentSections({
                 locale={locale}
               />
             ) : sectionFiles.length === 0 ? (
-              <div className="flex items-center justify-center rounded-[20px] border border-linePrimary px-5 py-8 text-sm text-textColorThird">
-                {locale === "nb" ? "Ingen filer" : "No files"}
-              </div>
+              <p className="py-4 text-sm text-textColorThird">{locale === "nb" ? "Ingen filer" : "No files"}</p>
             ) : (
-              <div className="rounded-[20px] pb-5 divide-y divide-lineSecondary">
-                {sectionFiles.map((file, fileIndex) => (
-                  <div
+              <FileList>
+                {sectionFiles.map((file) => (
+                  <FileListRow
                     key={file.id}
-                    className="grid grid-cols-[2rem_minmax(0,200px)_1fr_auto_auto] items-center gap-4 py-3 px-2 hover:bg-linePrimary"
-                  >
-                    <span className="text-sm text-textColorThird">{fileIndex + 1}</span>
-                    <a
-                      href={`/api/archive/files/${file.id}/download`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="min-w-0 truncate text-logoblue"
-                    >
-                      {file.originalFileName}
-                    </a>
-                    <span className="min-w-0 truncate text-left text-sm text-textColorThird">{file.description}</span>
-                    <span className="shrink-0 text-sm text-textColorThird">{formatBytes(file.sizeBytes)}</span>
-                    <a
-                      href={`/api/archive/files/${file.id}/download?download=1`}
-                      download
-                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-logoblue transition-colors hover:bg-logoblue/10"
-                      aria-label={locale === "nb" ? "Last ned" : "Download"}
-                      title={locale === "nb" ? "Last ned" : "Download"}
-                    >
-                      <DownloadIcon />
-                    </a>
-                  </div>
+                    fileName={file.originalFileName}
+                    mimeType={file.mimeType}
+                    sizeBytes={file.sizeBytes}
+                    href={`/api/archive/files/${file.id}/download`}
+                    description={file.description}
+                    actions={
+                      <a
+                        href={`/api/archive/files/${file.id}/download?download=1`}
+                        download
+                        className={`${FILE_ICON_BUTTON_CLASS} text-logoblue hover:bg-logoblue/10`}
+                        aria-label={locale === "nb" ? "Last ned" : "Download"}
+                        title={locale === "nb" ? "Last ned" : "Download"}
+                      >
+                        <DownloadIcon />
+                      </a>
+                    }
+                  />
                 ))}
-              </div>
+              </FileList>
             )}
           </div>
         );
