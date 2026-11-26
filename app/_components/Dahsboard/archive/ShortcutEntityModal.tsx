@@ -11,9 +11,6 @@ type ShortcutEntityModalProps = {
 };
 
 function errorMessage(locale: string, reason: string | undefined): string {
-  if (reason === "SAME_FOLDER") {
-    return locale === "nb" ? "Elementet ligger allerede i denne mappen." : "The item already lives in that folder.";
-  }
   if (reason === "DUPLICATE") {
     return locale === "nb" ? "Det finnes allerede en snarvei hit." : "A shortcut to this item already exists there.";
   }

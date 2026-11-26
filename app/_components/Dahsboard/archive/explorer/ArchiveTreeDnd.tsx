@@ -31,6 +31,8 @@ type TreeDndValue = {
   dropKey: string | null;
   startDrag: (entry: DraggedEntry, event: DragEvent) => void;
   endDrag: () => void;
+  // Show the explorer's bottom toast (also used by the tree's ⋯ menu).
+  notify: (tone: "success" | "error", message: string) => void;
   // Handlers for a folder row that can receive drops.
   dropHandlers: (target: DropTarget & { name: string; expandable: boolean; expanded: boolean }) => {
     onDragEnter: (event: DragEvent) => void;
@@ -50,10 +52,6 @@ const REASON_TEXT: Record<string, { nb: string; en: string }> = {
   CYCLE: { nb: "Kan ikke flytte en mappe inn i seg selv.", en: "Can't move a folder into itself." },
   SAME_FOLDER: { nb: "Den ligger allerede i denne mappen.", en: "It's already in that folder." },
   FORBIDDEN: { nb: "Du har ikke tilgang til å flytte dette.", en: "You don't have permission to move this." },
-  SOURCE_FOLDER: {
-    nb: "Snarveien kan ikke ligge i samme mappe som originalen.",
-    en: "A shortcut can't sit in the same folder as the original.",
-  },
   DUPLICATE: { nb: "Den mappen har allerede en snarvei til dette.", en: "That folder already has a shortcut to this." },
 };
 
@@ -84,6 +82,7 @@ export function TreeDndProvider({ locale, enabled, children }: { locale: string;
     return () => clearTimeout(timer);
   }, [toast]);
 
+const notify = useCallback((tone: "success" | "error", message: string) => setToast({ id: Date.now(), tone, message }), []);
   const endDrag = useCallback(() => {
     setDragged(null);
     setDropKey(null);
@@ -249,8 +248,8 @@ export function TreeDndProvider({ locale, enabled, children }: { locale: string;
   );
 
   const value = useMemo<TreeDndValue | null>(
-    () => (enabled ? { dragged, dropKey, startDrag, endDrag, dropHandlers } : null),
-    [enabled, dragged, dropKey, startDrag, endDrag, dropHandlers],
+    () => (enabled ? { dragged, dropKey, startDrag, endDrag, dropHandlers, notify } : null),
+    [enabled, dragged, dropKey, startDrag, endDrag, dropHandlers, notify],
   );
 
   return (

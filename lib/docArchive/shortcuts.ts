@@ -42,16 +42,9 @@ export async function listInjectedShortcuts(
       rows.map(async (row) => {
         const itemResult = await archive.readItem(ctx, row.itemId);
         if (!itemResult.ok) return null;
-        // Shortcut creation blocks pointing an item at its OWN current
-        // folder (SAME_FOLDER), but that's only checked once, at creation
-        // time — the item can be moved into this exact folder afterward
-        // (independently, or into what used to be a different folder that
-        // later became this shortcut's target), which would otherwise
-        // render the same item twice: once as itself, once as a "shortcut
-        // to itself". Re-checking live here, rather than trying to keep
-        // shortcuts in sync with every move, means a stale shortcut just
-        // stops rendering the moment it becomes redundant.
-        if (itemResult.value.folderId === targetFolderId) return null;
+        // A shortcut in its source item's own folder is listed too
+        // (Windows-style): the explorer tree's "Add shortcut" creates it
+        // right next to the original, to be dragged where it belongs.
         return { row, item: itemResult.value };
       }),
     )
@@ -77,7 +70,7 @@ export async function listInjectedShortcuts(
 
 export type CreateShortcutResult =
   | { ok: true; shortcutId: string }
-  | { ok: false; reason: "ITEM_NOT_FOUND" | "FOLDER_NOT_FOUND" | "SAME_FOLDER" | "DUPLICATE" | "INVALID_SECTION" };
+  | { ok: false; reason: "ITEM_NOT_FOUND" | "FOLDER_NOT_FOUND" | "DUPLICATE" | "INVALID_SECTION" };
 
 // The package has no native "create shortcut" primitive, so permission is
 // verified explicitly: `view` on the source item (via readItem — deliberately
@@ -90,9 +83,10 @@ export async function createItemShortcut(
   targetFolderId: string,
   sectionId: string | null,
 ): Promise<CreateShortcutResult> {
+  // The item's own folder is allowed (Windows-style "create shortcut here",
+  // then drag it away) — see listInjectedShortcuts.
   const itemResult = await archive.readItem(ctx, itemId);
   if (!itemResult.ok) return { ok: false, reason: "ITEM_NOT_FOUND" };
-  if (itemResult.value.folderId === targetFolderId) return { ok: false, reason: "SAME_FOLDER" };
 
   const capsResult = await archive.getEffectiveCapabilities(ctx, { targetType: "folder", targetId: targetFolderId });
   if (!capsResult.ok || !capsResult.value.create.allowed) return { ok: false, reason: "FOLDER_NOT_FOUND" };
@@ -174,7 +168,7 @@ export async function getShortcutDetail(ctx: ArchiveContextInput, shortcutId: st
 
 export type MoveShortcutResult =
   | { ok: true }
-  | { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "ITEM_NOT_FOUND" | "FOLDER_NOT_FOUND" | "SAME_FOLDER" | "SOURCE_FOLDER" | "DUPLICATE" };
+  | { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "ITEM_NOT_FOUND" | "FOLDER_NOT_FOUND" | "SAME_FOLDER" | "DUPLICATE" };
 
 // Re-points a shortcut at another folder (drag & drop in the archive tree).
 // Permission-wise it's a delete from the old folder plus a create in the new
@@ -182,8 +176,6 @@ export type MoveShortcutResult =
 // bar) and `create` @ the destination + `view` on the source item
 // (createItemShortcut's bar). Lands in the destination's Ungrouped bucket —
 // sections are per-folder, so the old placement doesn't carry over.
-// SOURCE_FOLDER: pointing a shortcut at its item's own real folder would just
-// make it disappear (listInjectedShortcuts hides that case), so it's refused.
 export async function moveItemShortcut(
   ctx: ArchiveContextInput,
   shortcutId: string,
@@ -201,7 +193,6 @@ export async function moveItemShortcut(
 
   const itemResult = await archive.readItem(ctx, row.itemId);
   if (!itemResult.ok) return { ok: false, reason: "ITEM_NOT_FOUND" };
-  if (itemResult.value.folderId === destinationFolderId) return { ok: false, reason: "SOURCE_FOLDER" };
 
   const destinationCaps = await archive.getEffectiveCapabilities(ctx, { targetType: "folder", targetId: destinationFolderId });
   if (!destinationCaps.ok || !destinationCaps.value.create.allowed) return { ok: false, reason: "FOLDER_NOT_FOUND" };

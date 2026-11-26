@@ -59,8 +59,9 @@ describe("moveItemShortcut", () => {
     expect(db.update).not.toHaveBeenCalled();
   });
 
-  it("SOURCE_FOLDER when dropped into the real item's own folder (it would just be hidden there)", async () => {
-    await expect(moveItemShortcut(ctx, "s1", "fHome")).resolves.toEqual({ ok: false, reason: "SOURCE_FOLDER" });
+  it("may move into the real item's own folder (Windows-style: a shortcut can sit next to its original)", async () => {
+    allowCreateOn("fOld", "fHome");
+    await expect(moveItemShortcut(ctx, "s1", "fHome")).resolves.toEqual({ ok: true });
   });
 
   it("FORBIDDEN without create on the folder it leaves", async () => {

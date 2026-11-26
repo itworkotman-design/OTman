@@ -8,6 +8,7 @@ import { getModuleAccess } from "@/lib/users/access";
 import { DotsIcon, MENU_ITEM_CLASS, useEntityActions } from "@/app/_components/Dahsboard/archive/useEntityActions";
 import type { EntityActionKey } from "@/app/_components/Dahsboard/archive/entityActions";
 import { notifyArchiveContentsChanged, useArchiveExplorer } from "./ArchiveExplorerContext";
+import { useTreeDnd } from "./ArchiveTreeDnd";
 import { ARCHIVE_BASE } from "./location";
 
 // The tree row's ⋯ menu: Rename, Pin, Add shortcut, Delete and Share (copy
@@ -31,6 +32,7 @@ export function TreeRowMenu({
   isPinned,
   isShortcut,
   sharedMode,
+  folderId,
 }: {
   kind: "folder" | "item";
   id: string;
@@ -43,8 +45,11 @@ export function TreeRowMenu({
   // Rows under "Shared with me": the viewer may not reach the code path, so
   // only Share (copy link) is offered there.
   sharedMode: boolean;
+  // The item's own (real) folder — where "Add shortcut" creates it.
+  folderId?: string;
 }) {
   const explorer = useArchiveExplorer();
+  const dnd = useTreeDnd();
   const router = useRouter();
   const pathname = usePathname();
   const currentUser = useCurrentUser();
@@ -54,6 +59,36 @@ export function TreeRowMenu({
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  async function createShortcutHere(targetFolderId: string) {
+    const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
+    try {
+      const res = await fetch(`/api/archive/items/${id}/shortcut`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderId: targetFolderId, sectionId: null }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        dnd?.notify(
+          "error",
+          data?.reason === "DUPLICATE"
+            ? t("Det finnes allerede en snarvei hit.", "There's already a shortcut to this here.")
+            : t("Kunne ikke legge til snarvei.", "Couldn't add the shortcut."),
+        );
+        return;
+      }
+      const keys = explorer?.reloadLoadedChildren() ?? [];
+      notifyArchiveContentsChanged([...keys, targetFolderId]);
+      dnd?.notify(
+        "success",
+        t(`Snarvei til «${name}» laget – dra den dit du vil ha den`, `Shortcut to "${name}" created – drag it where you want it`),
+      );
+    } catch {
+      dnd?.notify("error", t("Kunne ikke legge til snarvei.", "Couldn't add the shortcut."));
+    }
+  }
 
   const { actions, modals } = useEntityActions({
     kind,
@@ -83,6 +118,9 @@ export function TreeRowMenu({
       }
     },
     only: TREE_MENU_ACTIONS,
+    // Windows-style: create the shortcut right next to the item, then the
+    // user drags it where it should go (tree or main list).
+    onAddShortcut: folderId ? () => void createShortcutHere(folderId) : undefined,
   });
 
   useLayoutEffect(() => {
@@ -167,7 +205,11 @@ export function TreeRowMenu({
                     }}
                   >
                     {action.icon}
-                    {action.key === "copy" && !action.active ? (locale === "nb" ? "Del (kopier lenke)" : "Share (copy link)") : action.label}
+                    {action.key === "copy" && !action.active
+                      ? locale === "nb"
+                        ? "Del (kopier lenke)"
+                        : "Share (copy link)"
+                      : action.label}
                   </button>
                 ))}
               </div>

@@ -35,6 +35,9 @@ export type EntityActionsOptions = {
   onDeleted?: () => void;
   // Restrict to a subset (in this order), e.g. the tree's menu.
   only?: EntityActionKey[];
+  // Replaces the "pick a destination" dialog for Add shortcut (the tree
+  // creates the shortcut in place and lets you drag it away instead).
+  onAddShortcut?: () => void;
 };
 
 export type PillAction = {
@@ -194,6 +197,7 @@ export function useEntityActions({
   canCopy = canEdit,
   onDeleted,
   only,
+  onAddShortcut,
 }: EntityActionsOptions) {
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
@@ -302,7 +306,8 @@ export function useEntityActions({
   function handleAddShortcut(e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
-    setShortcutModalOpen(true);
+    if (onAddShortcut) onAddShortcut();
+    else setShortcutModalOpen(true);
   }
 
   function handleGoToSource(e: MouseEvent) {

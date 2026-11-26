@@ -521,6 +521,7 @@ function ItemNode({
           locale={locale}
           isPinned={item.isPinned}
           isShortcut={Boolean(item.isShortcut)}
+          folderId={item.isShortcut ? undefined : item.folderId}
           sharedMode={mode === "shared"}
         />
       }

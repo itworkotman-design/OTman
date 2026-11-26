@@ -24,7 +24,7 @@ export async function POST(
 
   if (!createResult.ok) {
     const status =
-      createResult.reason === "SAME_FOLDER" || createResult.reason === "DUPLICATE" || createResult.reason === "INVALID_SECTION"
+      createResult.reason === "DUPLICATE" || createResult.reason === "INVALID_SECTION"
         ? 400
         : 404;
     return NextResponse.json({ ok: false, reason: createResult.reason }, { status });

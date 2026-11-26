@@ -65,7 +65,7 @@ export async function PATCH(
     const status =
       moveResult.reason === "FORBIDDEN"
         ? 403
-        : moveResult.reason === "SAME_FOLDER" || moveResult.reason === "SOURCE_FOLDER" || moveResult.reason === "DUPLICATE"
+        : moveResult.reason === "SAME_FOLDER" || moveResult.reason === "DUPLICATE"
           ? 400
           : 404;
     return NextResponse.json({ ok: false, reason: moveResult.reason }, { status });

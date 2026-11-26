@@ -27,3 +27,14 @@ The ⋯ menu on folder and item rows in the archive explorer tree. It appears on
 - `onChanged` calls `explorer.reloadLoadedChildren()` to refetch every listing the tree has loaded.
 - It then calls `notifyArchiveContentsChanged([...keys, id])`, so the open FolderView or ItemView refetches quietly.
 - Pin toggles patch the stars in the tree's cache through `useArchivePinChanges` in the explorer context.
+
+## Add shortcut (tree only)
+
+- Works like Windows "Create shortcut": it creates the shortcut immediately in the item's own folder (`POST /api/archive/items/:id/shortcut`). There's no folder-picker dialog.
+- A toast says to drag the shortcut where it should go.
+- This uses the `onAddShortcut` override in `useEntityActions`. The main list's Add shortcut still opens `ShortcutEntityModal`.
+- Server side, `lib/docArchive/shortcuts.ts` no longer refuses a shortcut in its source item's folder:
+  - `createItemShortcut` no longer returns `SAME_FOLDER`.
+  - `moveItemShortcut` no longer returns `SOURCE_FOLDER`.
+  - `listInjectedShortcuts` no longer hides such shortcuts.
+- The toast is shared with drag and drop through `useTreeDnd().notify`.
