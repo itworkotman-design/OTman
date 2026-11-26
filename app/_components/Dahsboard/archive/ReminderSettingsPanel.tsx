@@ -1,35 +1,37 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { RecurrenceType } from "@prisma/client";
 import { ReminderRecurrencePicker, type ReminderRecurrenceConfigDraft } from "./ReminderRecurrencePicker";
+import { describeReminderSchedule, formatReminderDate } from "./reminderSummary";
+import { FILE_ICON_BUTTON_CLASS } from "./FileListRow";
+import { PencilIcon, TrashIcon } from "./useEntityActions";
 import { findNextRecurrenceDate, isRecurrenceConfigValid } from "@/lib/orders/recurringOrders/occurrenceDates";
 import { getOsloDateKey } from "@/lib/dates/isoDate";
 
 type ReminderSettingsPanelProps = {
   kind: "item" | "folder";
   id: string;
-  dueAt: string | null;
-  expiresAt: string | null;
-  reminderDescription: string | null;
-  reminderRecurrenceType: RecurrenceType | null;
-  reminderRecurrenceConfig: unknown | null;
   locale: string;
-  onSaved: () => void;
+  // After any add/edit/delete, with the new number of reminders (the
+  // settings page updates its tab dot and shows its "Saved" toast).
+  onChanged?: (count: number) => void;
 };
 
-type Tab = "recurrence" | "expiry";
+type Reminder = {
+  id: string;
+  description: string;
+  recurrenceType: RecurrenceType | null;
+  recurrenceConfig: unknown;
+  onceDate: string | null;
+  completedAt: string | null;
+  nextDate: string | null;
+};
 
-function toDateInputValue(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toISOString().slice(0, 10);
-}
+const EMPTY_DRAFT_CONFIG: ReminderRecurrenceConfigDraft = { weekdays: [], dayOfMonth: [1], dates: [] };
 
-// Reads either shape `reminderRecurrenceConfig` may already hold — a single
-// legacy number, or an array (up to MAX_MONTHLY_DAYS, enforced by the
-// picker, not here) — into the picker's always-array draft shape.
+// Reads either shape `dayOfMonth` may hold — a single legacy number or an
+// array — into the picker's always-array draft shape.
 function normalizeMonthlyDraftDays(value: unknown): number[] {
   if (typeof value === "number") return [value];
   if (Array.isArray(value)) {
@@ -41,7 +43,6 @@ function normalizeMonthlyDraftDays(value: unknown): number[] {
 
 function toRecurrenceDraft(type: RecurrenceType | null, config: unknown): ReminderRecurrenceConfigDraft {
   const candidate = (config ?? {}) as Record<string, unknown>;
-
   return {
     weekdays: type === "WEEKLY" && Array.isArray(candidate.weekdays) ? (candidate.weekdays as number[]) : [],
     dayOfMonth: type === "MONTHLY" ? normalizeMonthlyDraftDays(candidate.dayOfMonth) : [1],
@@ -55,353 +56,332 @@ function toStoredRecurrenceConfig(type: RecurrenceType, draft: ReminderRecurrenc
   return { dates: draft.dates };
 }
 
-function StatusDot({ active }: { active: boolean }) {
-  return (
-    <span
-      className={`inline-block h-2 w-2 rounded-full ${active ? "bg-green-500" : "bg-textColorThird/40"}`}
-      aria-hidden
-    />
-  );
-}
-
-// Everything reminder-shaped lives in this one section, split into two tabs
-// per explicit user request: "Recurrence" (the due date +
-// description-override + recurrence rule that drives the Reminders widget on
-// the admin dashboard (RemindersSection), and that
-// lib/docArchive/reminderRecurrence.ts advances) and "Expiry" (just the
-// expiry date that drives that same widget's Expiring rows). They're kept as
-// separate tabs with independent Save actions rather than one merged form —
-// they're unrelated fields with unrelated semantics (a recurring due date vs.
-// a one-time expiry date), and merging them back into one form is exactly
-// the "what does this field actually do" confusion this whole split was
-// meant to fix. Each tab also shows a live active/off status dot (so it's
-// visible without saving first) and its own "Clear" action, per explicit
-// user request to make it obvious at a glance whether a reminder or expiry
-// is currently enabled for this folder/item, and to disable one without
-// having to fiddle with the date input/picker.
-export function ReminderSettingsPanel({
-  kind,
-  id,
-  dueAt,
-  expiresAt,
-  reminderDescription,
-  reminderRecurrenceType,
-  reminderRecurrenceConfig,
-  locale,
-  onSaved,
-}: ReminderSettingsPanelProps) {
-  const [tab, setTab] = useState<Tab>("recurrence");
-
-  const [nextDueAt, setNextDueAt] = useState(toDateInputValue(dueAt));
-  const [nextDescription, setNextDescription] = useState(reminderDescription ?? "");
-  const [nextRecurrenceType, setNextRecurrenceType] = useState<RecurrenceType | null>(reminderRecurrenceType);
-  const [nextRecurrenceConfig, setNextRecurrenceConfig] = useState<ReminderRecurrenceConfigDraft>(
-    toRecurrenceDraft(reminderRecurrenceType, reminderRecurrenceConfig),
-  );
-
-  const [nextExpiresAt, setNextExpiresAt] = useState(toDateInputValue(expiresAt));
-
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
+// The Reminders tab of folder/item settings: any number of reminders, each
+// a compact card row (what, when, next date) with edit/delete, edited
+// inline. Each reminder shows on the dashboard's Reminders list from
+// UPCOMING_WINDOW_DAYS before it's due, and the earliest open one drives the
+// folder/item's Overdue / Due soon badge (lib/docArchive/reminders.ts).
+// Expiry dates were folded into reminders — a once reminder covers them.
+export function ReminderSettingsPanel({ kind, id, locale, onChanged }: ReminderSettingsPanelProps) {
+  const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
   const basePath = kind === "item" ? `/api/archive/items/${id}` : `/api/archive/folders/${id}`;
 
-  // Weekly/Monthly/Custom dates no longer take a separately-entered due
-  // date at all — the due date IS the next date the chosen pattern matches,
-  // derived here and re-derived live as the picker's selection changes.
-  // Only "Once" (recurrenceType === null) still uses the manually-entered
-  // `nextDueAt`, since there's no pattern to derive it from.
-  const storedRecurrenceConfig = useMemo(
-    () => (nextRecurrenceType ? toStoredRecurrenceConfig(nextRecurrenceType, nextRecurrenceConfig) : null),
-    [nextRecurrenceType, nextRecurrenceConfig],
-  );
-  const computedRecurrenceDueDate = useMemo(
-    () => (nextRecurrenceType ? findNextRecurrenceDate(nextRecurrenceType, storedRecurrenceConfig, getOsloDateKey()) : null),
-    [nextRecurrenceType, storedRecurrenceConfig],
-  );
+  const [reminders, setReminders] = useState<Reminder[] | null>(null);
+  const [loadError, setLoadError] = useState("");
+  // A reminder's id, "new", or null.
+  const [editing, setEditing] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Whether this folder/item is actually a "live" reminder is driven by the
-  // effective due date, not recurrenceType — "Once" is a legitimate, active
-  // reminder state that just happens to always store recurrenceType as
-  // null. Using recurrenceType here would make "Once" show "Not set"
-  // forever even with a real due date saved, which is exactly the
-  // "pressing Once does nothing" bug this was fixed for.
-  const reminderActive = nextRecurrenceType ? computedRecurrenceDueDate !== null : nextDueAt !== "";
-  const canClearRecurrence = nextRecurrenceType !== null;
-  const expiryActive = nextExpiresAt !== "";
-
-  // Save only shows once something in its own tab actually differs from
-  // what's persisted — Clear/StatusDot stay visible regardless, since those
-  // reflect current saved state rather than a pending edit.
-  const recurrenceDirty =
-    nextRecurrenceType !== reminderRecurrenceType ||
-    nextDescription !== (reminderDescription ?? "") ||
-    nextDueAt !== toDateInputValue(dueAt) ||
-    JSON.stringify(nextRecurrenceConfig) !== JSON.stringify(toRecurrenceDraft(reminderRecurrenceType, reminderRecurrenceConfig));
-  const expiryDirty = nextExpiresAt !== toDateInputValue(expiresAt);
-
-  async function saveRecurrence(recurrenceType: RecurrenceType | null, recurrenceConfig: unknown | null) {
-    const res = await fetch(`${basePath}/reminder-settings`, {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        description: nextDescription.trim() || null,
-        recurrenceType,
-        recurrenceConfig,
-      }),
-    });
+  // Returns the new count (null when the load failed).
+  const load = useCallback(async (): Promise<number | null> => {
+    const res = await fetch(`${basePath}/reminders`, { credentials: "include", cache: "no-store" });
     const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.ok) {
-      throw new Error(data?.reason || "Failed to update reminder settings");
+    if (res.ok && data?.ok) {
+      setReminders(data.reminders ?? []);
+      setLoadError("");
+      return (data.reminders ?? []).length;
+    } else {
+      setLoadError(data?.message || data?.reason || "Failed to load reminders");
+      setReminders((prev) => prev ?? []);
+      return null;
     }
+  }, [basePath]);
+
+  useEffect(() => {
+    // Fetch-on-mount; setState only happens after the await.
+    void load();
+  }, [load]);
+
+  async function handleSaved() {
+    setEditing(null);
+    const count = await load();
+    if (count !== null) onChanged?.(count);
   }
 
-  async function saveDueAt(value: string | null) {
-    const res = await fetch(`${basePath}/dates`, {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dueAt: value }),
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.ok) {
-      throw new Error(data?.reason || "Failed to update due date");
-    }
-  }
-
-  async function saveExpiresAt(value: string | null) {
-    const res = await fetch(`${basePath}/dates`, {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expiresAt: value }),
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.ok) {
-      throw new Error(data?.reason || "Failed to update expiry date");
-    }
-  }
-
-  async function handleSaveRecurrence() {
+  async function handleDelete(reminder: Reminder) {
+    const label = reminder.description || describeReminderSchedule(reminder, locale);
+    if (!confirm(t(`Slette påminnelsen «${label}»?`, `Delete the reminder "${label}"?`))) return;
+    setDeletingId(reminder.id);
     try {
-      setSaving(true);
-      setError("");
-
-      if (nextRecurrenceType && !isRecurrenceConfigValid(nextRecurrenceType, storedRecurrenceConfig)) {
-        setError(
-          locale === "nb"
-            ? "Velg minst én ukedag eller dato for gjentakelsen"
-            : "Select at least one weekday or date for the recurrence",
-        );
+      const res = await fetch(`/api/archive/reminders/${reminder.id}`, { method: "DELETE", credentials: "include" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        alert(t("Kunne ikke slette påminnelsen.", "Couldn't delete the reminder."));
         return;
       }
-
-      const effectiveDueDate = nextRecurrenceType ? computedRecurrenceDueDate : nextDueAt || null;
-
-      if (nextRecurrenceType && !effectiveDueDate) {
-        setError(
-          locale === "nb"
-            ? "Fant ingen kommende dato som passer gjentakelsen"
-            : "Couldn't find an upcoming date matching this recurrence",
-        );
-        return;
-      }
-
-      if (effectiveDueDate !== toDateInputValue(dueAt)) {
-        await saveDueAt(effectiveDueDate ? new Date(effectiveDueDate).toISOString() : null);
-      }
-
-      await saveRecurrence(nextRecurrenceType, storedRecurrenceConfig);
-      onSaved();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save reminder settings");
+      const count = await load();
+      if (count !== null) onChanged?.(count);
     } finally {
-      setSaving(false);
+      setDeletingId(null);
     }
   }
 
-  // Clear only stages the change in the draft state — it does NOT hit the
-  // network. It just resets the relevant fields so `recurrenceDirty` goes
-  // true and the Save button appears; the actual PATCH happens in
-  // handleSaveRecurrence like any other edit, same as Clear expiry below.
-  function handleClearRecurrence() {
-    setError("");
-    setNextRecurrenceType(null);
-    setNextRecurrenceConfig({ weekdays: [], dayOfMonth: [1], dates: [] });
+  if (reminders === null) {
+    return <p className="text-sm text-textColorThird">{t("Laster...", "Loading...")}</p>;
   }
 
-  function handleClearDueDate() {
-    setError("");
-    setNextDueAt("");
-  }
-
-  async function handleSaveExpiry() {
-    try {
-      setSaving(true);
-      setError("");
-      await saveExpiresAt(nextExpiresAt ? new Date(nextExpiresAt).toISOString() : null);
-      onSaved();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save expiry date");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  // Same staging-only behavior as handleClearRecurrence/handleClearDueDate
-  // above — no network call here, just marks the Expiry tab dirty so Save
-  // performs the actual PATCH.
-  function handleClearExpiry() {
-    setError("");
-    setNextExpiresAt("");
-  }
+  const showList = reminders.length > 0 || editing === "new";
 
   return (
-    <div className="grid gap-4">
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setTab("recurrence")}
-          className={`customButtonDefault flex items-center gap-2 ${tab === "recurrence" ? "customButtonEnabled" : ""}`}
-        >
-          <StatusDot active={reminderActive} />
-          {locale === "nb" ? "Gjentakelse" : "Recurrence"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("expiry")}
-          className={`customButtonDefault flex items-center gap-2 ${tab === "expiry" ? "customButtonEnabled" : ""}`}
-        >
-          <StatusDot active={expiryActive} />
-          {locale === "nb" ? "Utløp" : "Expiry"}
-        </button>
-      </div>
+    <div className="grid gap-3">
+      <p className="text-sm text-textColorThird">
+        {t(
+          "Påminnelser vises i påminnelseslisten på dashbordet fra 7 dager før de forfaller. Legg til så mange du trenger.",
+          "Reminders show up in the dashboard's Reminders list from 7 days before they're due. Add as many as you need.",
+        )}
+      </p>
 
-      {tab === "recurrence" ? (
-        <div className="grid gap-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="flex items-center gap-2 text-sm font-medium text-textColorSecond">
-              <StatusDot active={reminderActive} />
-              {reminderActive
-                ? locale === "nb" ? "Aktiv" : "Active"
-                : locale === "nb" ? "Ikke satt" : "Not set"}
-            </p>
-            <div className="flex gap-4">
-              {canClearRecurrence && (
-                <button
-                  type="button"
-                  className="text-sm font-medium text-red-600 hover:underline"
-                  onClick={handleClearRecurrence}
-                  disabled={saving}
-                >
-                  {locale === "nb" ? "Fjern gjentakelse" : "Clear recurrence"}
-                </button>
-              )}
-              {!nextRecurrenceType && reminderActive && (
-                <button
-                  type="button"
-                  className="text-sm font-medium text-red-600 hover:underline"
-                  onClick={handleClearDueDate}
-                  disabled={saving}
-                >
-                  {locale === "nb" ? "Fjern forfallsdato" : "Clear due date"}
-                </button>
-              )}
-            </div>
-          </div>
+      {loadError && <p className="text-sm font-medium text-red-600">{loadError}</p>}
 
-          <p className="text-xs text-textColorThird">
-            {nextRecurrenceType
-              ? locale === "nb"
-                ? "Gjentakelsen under styrer hvor mange påminnelser som vises under \"Reminders\" på admin-dashbordet (én per dato den treffer). Forfallsdatoen over er bare neste kommende dato, brukt andre steder i arkivet."
-                : "The recurrence pattern below controls how many reminders show up under \"Reminders\" on the admin dashboard (one per matching date). The due date above is just the next upcoming date, used elsewhere in the archive."
-              : locale === "nb"
-                ? "Forfallsdatoen styrer om dette vises under \"Reminders\" på admin-dashbordet."
-                : "The due date controls whether this shows up under \"Reminders\" on the admin dashboard."}
-          </p>
-
-          <ReminderRecurrencePicker
-            dueAt={nextDueAt}
-            onDueAtChange={setNextDueAt}
-            computedNextOccurrence={computedRecurrenceDueDate}
-            description={nextDescription}
-            onDescriptionChange={setNextDescription}
-            recurrenceType={nextRecurrenceType}
-            onRecurrenceTypeChange={setNextRecurrenceType}
-            recurrenceConfig={nextRecurrenceConfig}
-            onRecurrenceConfigChange={setNextRecurrenceConfig}
-            locale={locale}
-            disabled={saving}
-          />
-
-          {recurrenceDirty && (
-            <div>
-              <button
-                type="button"
-                className="customButtonEnabled h-10 px-6"
-                onClick={() => void handleSaveRecurrence()}
-                disabled={saving}
-              >
-                {saving ? (locale === "nb" ? "Lagrer..." : "Saving...") : locale === "nb" ? "Lagre" : "Save"}
-              </button>
-            </div>
+      {showList ? (
+        <div className="divide-y divide-lineSecondary rounded-xl border border-lineSecondary">
+          {reminders.map((reminder) =>
+            editing === reminder.id ? (
+              <ReminderEditor
+                key={reminder.id}
+                locale={locale}
+                endpoint={`/api/archive/reminders/${reminder.id}`}
+                method="PATCH"
+                initial={reminder}
+                onCancel={() => setEditing(null)}
+                onSaved={() => void handleSaved()}
+              />
+            ) : (
+              <ReminderRow
+                key={reminder.id}
+                reminder={reminder}
+                locale={locale}
+                disabled={editing !== null || deletingId === reminder.id}
+                onEdit={() => setEditing(reminder.id)}
+                onDelete={() => void handleDelete(reminder)}
+              />
+            ),
+          )}
+          {editing === "new" && (
+            <ReminderEditor
+              locale={locale}
+              endpoint={`${basePath}/reminders`}
+              method="POST"
+              initial={null}
+              onCancel={() => setEditing(null)}
+              onSaved={() => void handleSaved()}
+            />
           )}
         </div>
       ) : (
-        <div className="grid gap-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="flex items-center gap-2 text-sm font-medium text-textColorSecond">
-              <StatusDot active={expiryActive} />
-              {expiryActive
-                ? locale === "nb" ? "Aktiv" : "Active"
-                : locale === "nb" ? "Ikke satt" : "Not set"}
-            </p>
-            {expiryActive && (
-              <button
-                type="button"
-                className="text-sm font-medium text-red-600 hover:underline"
-                onClick={handleClearExpiry}
-                disabled={saving}
-              >
-                {locale === "nb" ? "Fjern utløpsdato" : "Clear expiry date"}
-              </button>
-            )}
-          </div>
+        <p className="text-sm text-textColorThird">{t("Ingen påminnelser ennå.", "No reminders yet.")}</p>
+      )}
 
-          <p className="text-xs text-textColorThird">
-            {locale === "nb"
-              ? "Denne utløpsdatoen styrer om dette vises under \"Expiring\" på admin-dashbordet. Den gjentar seg ikke."
-              : "This expiry date controls whether this shows up under \"Expiring\" on the admin dashboard. It does not repeat."}
-          </p>
+      {editing === null && (
+        <button
+          type="button"
+          onClick={() => setEditing("new")}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-lineSecondary py-3 text-sm font-medium text-textColorThird transition hover:border-logoblue hover:bg-logoblue/3 hover:text-logoblue"
+        >
+          <span className="text-lg leading-none">+</span>
+          {t("Legg til påminnelse", "Add reminder")}
+        </button>
+      )}
+    </div>
+  );
+}
 
-          <div className="min-w-[160]">
-            <label className="block pb-2 text-sm text-textColorThird">{locale === "nb" ? "Utløpsdato" : "Expiry date"}</label>
-            <input
-              type="date"
-              className="customInput w-full max-w-[240]"
-              value={nextExpiresAt}
-              onChange={(e) => setNextExpiresAt(e.target.value)}
-              disabled={saving}
-            />
-          </div>
+function ReminderRow({
+  reminder,
+  locale,
+  disabled,
+  onEdit,
+  onDelete,
+}: {
+  reminder: Reminder;
+  locale: string;
+  disabled: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
+  const today = getOsloDateKey();
+  const done = !reminder.recurrenceType && reminder.completedAt !== null;
+  const overdue = !done && reminder.nextDate !== null && reminder.nextDate < today;
 
-          {expiryDirty && (
-            <div>
-              <button
-                type="button"
-                className="customButtonEnabled h-10 px-6"
-                onClick={() => void handleSaveExpiry()}
-                disabled={saving}
-              >
-                {saving ? (locale === "nb" ? "Lagrer..." : "Saving...") : locale === "nb" ? "Lagre" : "Save"}
-              </button>
-            </div>
+  let status: { text: string; className: string } | null = null;
+  if (done) status = { text: t("Fullført", "Done"), className: "text-green-600" };
+  else if (!reminder.nextDate) status = { text: t("Ingen kommende datoer", "No upcoming dates"), className: "text-textColorThird" };
+  else if (overdue) status = { text: t(`Forfalt ${formatReminderDate(reminder.nextDate, locale)}`, `Overdue since ${formatReminderDate(reminder.nextDate, locale)}`), className: "font-medium text-red-600" };
+  else if (reminder.nextDate === today) status = { text: t("I dag", "Today"), className: "font-medium text-logoblue" };
+  else if (reminder.recurrenceType) status = { text: t(`Neste: ${formatReminderDate(reminder.nextDate, locale)}`, `Next: ${formatReminderDate(reminder.nextDate, locale)}`), className: "text-textColorSecond" };
+
+  return (
+    <div className={`flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-black/2 ${done ? "opacity-60" : ""}`}>
+      <span
+        className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${overdue ? "bg-red-50 text-red-600" : "bg-logoblue/10 text-logoblue"}`}
+        aria-hidden="true"
+      >
+        {reminder.recurrenceType ? <RepeatGlyph /> : <BellGlyph />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className={`truncate font-medium ${reminder.description ? "text-textcolor" : "italic text-textColorThird"}`}>
+          {reminder.description || t("Uten beskrivelse", "No description")}
+        </p>
+        <p className="flex flex-wrap items-center gap-x-2 text-sm text-textColorThird">
+          <span>{describeReminderSchedule(reminder, locale)}</span>
+          {status && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className={status.className}>{status.text}</span>
+            </>
           )}
-        </div>
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          className={`${FILE_ICON_BUTTON_CLASS} text-textColorThird hover:bg-logoblue/10 hover:text-logoblue`}
+          onClick={onEdit}
+          disabled={disabled}
+          title={t("Rediger", "Edit")}
+          aria-label={t("Rediger", "Edit")}
+        >
+          <PencilIcon />
+        </button>
+        <button
+          type="button"
+          className={`${FILE_ICON_BUTTON_CLASS} text-textColorThird hover:bg-red-50 hover:text-red-600`}
+          onClick={onDelete}
+          disabled={disabled}
+          title={t("Slett", "Delete")}
+          aria-label={t("Slett", "Delete")}
+        >
+          <TrashIcon />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ReminderEditor({
+  locale,
+  endpoint,
+  method,
+  initial,
+  onCancel,
+  onSaved,
+}: {
+  locale: string;
+  endpoint: string;
+  method: "POST" | "PATCH";
+  initial: Reminder | null;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [recurrenceType, setRecurrenceType] = useState<RecurrenceType | null>(initial?.recurrenceType ?? null);
+  const [config, setConfig] = useState<ReminderRecurrenceConfigDraft>(
+    initial ? toRecurrenceDraft(initial.recurrenceType, initial.recurrenceConfig) : EMPTY_DRAFT_CONFIG,
+  );
+  const [onceDate, setOnceDate] = useState(initial?.onceDate ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const storedConfig = useMemo(() => (recurrenceType ? toStoredRecurrenceConfig(recurrenceType, config) : null), [recurrenceType, config]);
+  const nextDate = useMemo(
+    () => (recurrenceType ? findNextRecurrenceDate(recurrenceType, storedConfig, getOsloDateKey()) : onceDate || null),
+    [recurrenceType, storedConfig, onceDate],
+  );
+
+  async function handleSave() {
+    setError("");
+    if (!recurrenceType && !onceDate) {
+      setError(t("Velg en dato.", "Pick a date."));
+      return;
+    }
+    if (recurrenceType && !isRecurrenceConfigValid(recurrenceType, storedConfig)) {
+      setError(t("Velg minst én ukedag eller dato.", "Select at least one weekday or date."));
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch(endpoint, {
+        method,
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description, recurrenceType, recurrenceConfig: storedConfig, onceDate: recurrenceType ? null : onceDate }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setError(data?.message || data?.reason || t("Kunne ikke lagre.", "Couldn't save."));
+        return;
+      }
+      onSaved();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-3 bg-logoblue/3 px-3 py-3">
+      <input
+        type="text"
+        className="customInput w-full"
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        maxLength={500}
+        placeholder={t("Hva skal gjøres? F.eks. «Forny forsikring»", 'What needs doing? E.g. "Renew insurance"')}
+        aria-label={t("Beskrivelse", "Description")}
+        disabled={saving}
+        autoFocus
+      />
+
+      <ReminderRecurrencePicker
+        recurrenceType={recurrenceType}
+        onRecurrenceTypeChange={setRecurrenceType}
+        recurrenceConfig={config}
+        onRecurrenceConfigChange={setConfig}
+        onceDate={onceDate}
+        onOnceDateChange={setOnceDate}
+        locale={locale}
+        disabled={saving}
+      />
+
+      {recurrenceType && (
+        <p className="text-sm text-textColorSecond">
+          {nextDate
+            ? t(`Første påminnelse: ${formatReminderDate(nextDate, locale)}`, `First reminder: ${formatReminderDate(nextDate, locale)}`)
+            : t("Velg minst én ukedag eller dato.", "Select at least one weekday or date.")}
+        </p>
       )}
 
       {error && <p className="text-sm font-medium text-red-600">{error}</p>}
+
+      <div className="flex justify-end gap-2">
+        <button type="button" className="customButtonDefault h-9 px-4" onClick={onCancel} disabled={saving}>
+          {t("Avbryt", "Cancel")}
+        </button>
+        <button type="button" className="customButtonEnabled h-9 px-5" onClick={() => void handleSave()} disabled={saving}>
+          {saving ? t("Lagrer...", "Saving...") : t("Lagre", "Save")}
+        </button>
+      </div>
     </div>
+  );
+}
+
+function BellGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+    </svg>
+  );
+}
+
+function RepeatGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <path d="m17 2 4 4-4 4" />
+      <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+      <path d="m7 22-4-4 4-4" />
+      <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+    </svg>
   );
 }

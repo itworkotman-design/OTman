@@ -2,11 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import type { RecurrenceType } from "@prisma/client";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { getModuleAccess } from "@/lib/users/access";
 import { formatDisplayDate } from "@/lib/dateDisplay";
-import { addDaysIso, getOsloDateKey } from "@/lib/dates/isoDate";
 import { codeToUrlPath } from "@/app/_components/Dahsboard/archive/types";
 
 const SNOOZE_DAYS = 7;
@@ -15,82 +13,30 @@ const MAX_ROWS = 10;
 // collapse/fade takes before the row is actually dropped from state.
 const ROW_LEAVE_MS = 300;
 
-// "legacy" rows are driven by the entity's single dueAt/expiresAt (search API
-// isOverdue/isDueSoon/isExpired/isExpiringSoon) and PATCH
-// /api/archive/{items,folders}/{id}/dates directly. "occurrence" rows come
-// from the new per-occurrence backlog (lib/docArchive/reminderOccurrences.ts)
-// for recurring reminders — a single recurring item can contribute several of
-// these at once (one per missed/upcoming matching date) — and PATCH
-// /api/archive/reminder-occurrences/{occurrenceId} instead. Non-recurring
-// ("Once") reminders and all expiring rows stay on the legacy path since they
-// only ever have exactly one relevant date.
-type NotificationRow =
-  | {
-      source: "legacy";
-      key: string;
-      kind: "reminder" | "expiring";
-      entityKind: "item" | "folder";
-      entityId: string;
-      code: string;
-      name: string;
-      description: string | null;
-      date: string | null;
-      href: string;
-    }
-  | {
-      source: "occurrence";
-      key: string;
-      kind: "reminder";
-      entityKind: "item" | "folder";
-      entityId: string;
-      occurrenceId: string;
-      code: string;
-      name: string;
-      description: string | null;
-      date: string | null;
-      href: string;
-    };
+// One open occurrence of an archive reminder (lib/docArchive/reminders.ts) —
+// a folder/item can have several reminders, and a repeating one can
+// contribute several rows at once (one per missed/upcoming date). Accept /
+// snooze PATCH /api/archive/reminder-occurrences/{occurrenceId}.
+type NotificationRow = {
+  key: string;
+  occurrenceId: string;
+  entityKind: "item" | "folder";
+  entityId: string;
+  code: string;
+  name: string;
+  description: string | null;
+  repeats: boolean;
+  date: string | null;
+  href: string;
+};
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
-// True once a row's date is overdue or within the next 24h — a tighter
-// window than the isOverdue/isDueSoon/isExpiringSoon flags the search API
-// filters on (those use a 72h threshold, see lib/docArchive/client.ts), so
-// this is computed client-side from the raw date instead of reusing those
-// flags.
+// True once a row's date is overdue or within the next 24h.
 function isDueWithinOneDay(dateIso: string | null): boolean {
   if (!dateIso) return false;
   return new Date(dateIso).getTime() - Date.now() <= ONE_DAY_MS;
 }
-
-type FolderSearchApiResult = {
-  ok?: boolean;
-  items?: Array<{
-    id: string;
-    name: string;
-    description: string | null;
-    reminderDescription: string | null;
-    reminderRecurrenceType: RecurrenceType | null;
-    dueAt?: string | null;
-    expiresAt?: string | null;
-    code: string;
-  }>;
-};
-
-type ItemSearchApiResult = {
-  ok?: boolean;
-  items?: Array<{
-    id: string;
-    folderId: string;
-    name: string;
-    description: string | null;
-    reminderDescription: string | null;
-    reminderRecurrenceType: RecurrenceType | null;
-    dueAt?: string | null;
-    expiresAt?: string | null;
-    code: string;
-  }>;
-};
 
 type OccurrenceApiResult = {
   ok?: boolean;
@@ -101,18 +47,15 @@ type OccurrenceApiResult = {
     code: string;
     name: string;
     description: string | null;
+    repeats: boolean;
     date: string;
     status: "PENDING" | "SNOOZED";
   }>;
 };
 
-// Same merged "things that need attention" list previously shown on the
-// archive homepage (ArchiveNotificationsPanel, now removed) — moved here per
-// explicit user request, restyled to match DashboardHome's card/row language
-// instead of the archive section's bordered-table look. Only rendered for
-// members with ARCHIVE module access at ADMIN level (mirrors the archive
-// root page's isArchiveAdmin gate) since the accept/snooze actions PATCH
-// archive endpoints that require that same level.
+// The archive's "things that need attention" list, restyled to match
+// DashboardHome's card/row language. Only rendered for members with ARCHIVE
+// module access at ADMIN level, since accept/snooze require that level.
 export function RemindersSection() {
   const currentUser = useCurrentUser();
   const archiveAccess = currentUser ? getModuleAccess(currentUser, "ARCHIVE") : null;
@@ -127,179 +70,22 @@ export function RemindersSection() {
   const loadNotifications = useCallback(async () => {
     try {
       setLoading(true);
-
-      const [
-        overdueItemsRes,
-        dueSoonItemsRes,
-        overdueFoldersRes,
-        dueSoonFoldersRes,
-        expiredItemsRes,
-        expiringSoonItemsRes,
-        expiredFoldersRes,
-        expiringSoonFoldersRes,
-        occurrencesRes,
-      ] = await Promise.all([
-        fetch("/api/archive/search/items?isOverdue=true", { credentials: "include", cache: "no-store" }),
-        fetch("/api/archive/search/items?isDueSoon=true", { credentials: "include", cache: "no-store" }),
-        fetch("/api/archive/search/folders?isOverdue=true", { credentials: "include", cache: "no-store" }),
-        fetch("/api/archive/search/folders?isDueSoon=true", { credentials: "include", cache: "no-store" }),
-        fetch("/api/archive/search/items?isExpired=true", { credentials: "include", cache: "no-store" }),
-        fetch("/api/archive/search/items?isExpiringSoon=true", { credentials: "include", cache: "no-store" }),
-        fetch("/api/archive/search/folders?isExpired=true", { credentials: "include", cache: "no-store" }),
-        fetch("/api/archive/search/folders?isExpiringSoon=true", { credentials: "include", cache: "no-store" }),
-        fetch("/api/archive/reminder-occurrences", { credentials: "include", cache: "no-store" }),
-      ]);
-
-      const [
-        overdueItems,
-        dueSoonItems,
-        overdueFolders,
-        dueSoonFolders,
-        expiredItems,
-        expiringSoonItems,
-        expiredFolders,
-        expiringSoonFolders,
-        occurrences,
-      ] = await Promise.all([
-        overdueItemsRes.json().catch(() => null) as Promise<ItemSearchApiResult | null>,
-        dueSoonItemsRes.json().catch(() => null) as Promise<ItemSearchApiResult | null>,
-        overdueFoldersRes.json().catch(() => null) as Promise<FolderSearchApiResult | null>,
-        dueSoonFoldersRes.json().catch(() => null) as Promise<FolderSearchApiResult | null>,
-        expiredItemsRes.json().catch(() => null) as Promise<ItemSearchApiResult | null>,
-        expiringSoonItemsRes.json().catch(() => null) as Promise<ItemSearchApiResult | null>,
-        expiredFoldersRes.json().catch(() => null) as Promise<FolderSearchApiResult | null>,
-        expiringSoonFoldersRes.json().catch(() => null) as Promise<FolderSearchApiResult | null>,
-        occurrencesRes.json().catch(() => null) as Promise<OccurrenceApiResult | null>,
-      ]);
-
-      // Recurring reminders are sourced from the occurrence endpoint instead
-      // (below) — only non-recurring ("Once") reminders stay on this
-      // dueAt-driven path, since they only ever have one relevant date.
-      const combined: NotificationRow[] = [
-        ...(overdueItems?.items ?? [])
-          .filter((item) => !item.reminderRecurrenceType)
-          .map((item) => ({
-            source: "legacy" as const,
-            key: `reminder-item-${item.id}`,
-            kind: "reminder" as const,
-            entityKind: "item" as const,
-            entityId: item.id,
-            code: item.code,
-            name: item.name,
-            description: item.reminderDescription,
-            date: item.dueAt ?? null,
-            href: `/dashboard/archive/${codeToUrlPath(item.code)}`,
-          })),
-        ...(dueSoonItems?.items ?? [])
-          .filter((item) => !item.reminderRecurrenceType)
-          .map((item) => ({
-            source: "legacy" as const,
-            key: `reminder-item-${item.id}`,
-            kind: "reminder" as const,
-            entityKind: "item" as const,
-            entityId: item.id,
-            code: item.code,
-            name: item.name,
-            description: item.reminderDescription,
-            date: item.dueAt ?? null,
-            href: `/dashboard/archive/${codeToUrlPath(item.code)}`,
-          })),
-        ...(overdueFolders?.items ?? [])
-          .filter((folder) => !folder.reminderRecurrenceType)
-          .map((folder) => ({
-            source: "legacy" as const,
-            key: `reminder-folder-${folder.id}`,
-            kind: "reminder" as const,
-            entityKind: "folder" as const,
-            entityId: folder.id,
-            code: folder.code,
-            name: folder.name,
-            description: folder.reminderDescription,
-            date: folder.dueAt ?? null,
-            href: `/dashboard/archive/${codeToUrlPath(folder.code)}`,
-          })),
-        ...(dueSoonFolders?.items ?? [])
-          .filter((folder) => !folder.reminderRecurrenceType)
-          .map((folder) => ({
-            source: "legacy" as const,
-            key: `reminder-folder-${folder.id}`,
-            kind: "reminder" as const,
-            entityKind: "folder" as const,
-            entityId: folder.id,
-            code: folder.code,
-            name: folder.name,
-            description: folder.reminderDescription,
-            date: folder.dueAt ?? null,
-            href: `/dashboard/archive/${codeToUrlPath(folder.code)}`,
-          })),
-        ...(expiredItems?.items ?? []).map((item) => ({
-          source: "legacy" as const,
-          key: `expiring-item-${item.id}`,
-          kind: "expiring" as const,
-          entityKind: "item" as const,
-          entityId: item.id,
-          code: item.code,
-          name: item.name,
-          description: item.description,
-          date: item.expiresAt ?? null,
-          href: `/dashboard/archive/${codeToUrlPath(item.code)}`,
-        })),
-        ...(expiringSoonItems?.items ?? []).map((item) => ({
-          source: "legacy" as const,
-          key: `expiring-item-${item.id}`,
-          kind: "expiring" as const,
-          entityKind: "item" as const,
-          entityId: item.id,
-          code: item.code,
-          name: item.name,
-          description: item.description,
-          date: item.expiresAt ?? null,
-          href: `/dashboard/archive/${codeToUrlPath(item.code)}`,
-        })),
-        ...(expiredFolders?.items ?? []).map((folder) => ({
-          source: "legacy" as const,
-          key: `expiring-folder-${folder.id}`,
-          kind: "expiring" as const,
-          entityKind: "folder" as const,
-          entityId: folder.id,
-          code: folder.code,
-          name: folder.name,
-          description: folder.description,
-          date: folder.expiresAt ?? null,
-          href: `/dashboard/archive/${codeToUrlPath(folder.code)}`,
-        })),
-        ...(expiringSoonFolders?.items ?? []).map((folder) => ({
-          source: "legacy" as const,
-          key: `expiring-folder-${folder.id}`,
-          kind: "expiring" as const,
-          entityKind: "folder" as const,
-          entityId: folder.id,
-          code: folder.code,
-          name: folder.name,
-          description: folder.description,
-          date: folder.expiresAt ?? null,
-          href: `/dashboard/archive/${codeToUrlPath(folder.code)}`,
-        })),
-        ...(occurrences?.occurrences ?? []).map((occurrence) => ({
-          source: "occurrence" as const,
-          key: `occurrence-${occurrence.id}`,
-          kind: "reminder" as const,
-          entityKind: occurrence.entityKind,
-          entityId: occurrence.entityId,
-          occurrenceId: occurrence.id,
-          code: occurrence.code,
-          name: occurrence.name,
-          description: occurrence.description,
-          date: occurrence.date,
-          href: `/dashboard/archive/${codeToUrlPath(occurrence.code)}`,
-        })),
-      ].sort((a, b) => {
-        if (!a.date) return 1;
-        if (!b.date) return -1;
-        return new Date(a.date).getTime() - new Date(b.date).getTime();
-      });
-
-      setRows(combined.slice(0, MAX_ROWS));
+      const res = await fetch("/api/archive/reminder-occurrences", { credentials: "include", cache: "no-store" });
+      const data = (await res.json().catch(() => null)) as OccurrenceApiResult | null;
+      const next: NotificationRow[] = (data?.occurrences ?? []).map((occurrence) => ({
+        key: `occurrence-${occurrence.id}`,
+        occurrenceId: occurrence.id,
+        entityKind: occurrence.entityKind,
+        entityId: occurrence.entityId,
+        code: occurrence.code,
+        name: occurrence.name,
+        description: occurrence.description,
+        repeats: occurrence.repeats,
+        date: occurrence.date,
+        href: `/dashboard/archive/${codeToUrlPath(occurrence.code)}`,
+      }));
+      // Already sorted by date server-side.
+      setRows(next.slice(0, MAX_ROWS));
     } finally {
       setLoading(false);
     }
@@ -310,70 +96,23 @@ export function RemindersSection() {
     void loadNotifications();
   }, [canManage, loadNotifications]);
 
-  // Legacy accept/snooze both PATCH the same archive /dates endpoint the
-  // archive settings' ReminderSettingsPanel Save/Clear actions use. These
-  // rows are always non-recurring by the time they reach here (recurring
-  // reminders are "occurrence" rows instead, handled separately below), so
-  // Accept always just clears the date and Snooze pushes it SNOOZE_DAYS
-  // forward.
-  async function patchDate(
-    row: Extract<NotificationRow, { source: "legacy" }>,
-    field: "dueAt" | "expiresAt",
-    value: string | null,
-  ) {
-    const basePath = row.entityKind === "item" ? `/api/archive/items/${row.entityId}` : `/api/archive/folders/${row.entityId}`;
-    const res = await fetch(`${basePath}/dates`, {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ [field]: value }),
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.ok) throw new Error(data?.reason || "Failed to update");
-  }
-
-  async function patchOccurrence(row: Extract<NotificationRow, { source: "occurrence" }>, action: "accept" | "snooze") {
-    const res = await fetch(`/api/archive/reminder-occurrences/${row.occurrenceId}`, {
-      method: "PATCH",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.ok) throw new Error(data?.reason || "Failed to update");
-  }
-
   async function runRowAction(row: NotificationRow, action: "accept" | "snooze") {
     try {
       setActingKey(row.key);
       setActionError("");
 
-      if (row.source === "occurrence") {
-        await patchOccurrence(row, action);
-      } else {
-        const field: "dueAt" | "expiresAt" = row.kind === "reminder" ? "dueAt" : "expiresAt";
+      const res = await fetch(`/api/archive/reminder-occurrences/${row.occurrenceId}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) throw new Error(data?.reason || "Failed to update");
 
-        if (action === "accept") {
-          await patchDate(row, field, null);
-        } else {
-          // Always snooze from today, not from the row's (possibly long-past)
-          // current date — matches the occurrence path's
-          // addDaysIso(getOsloDateKey(), SNOOZE_DAYS) below. Basing this on
-          // row.date instead used to mean anything overdue/expired by more
-          // than SNOOZE_DAYS got a new date that was still in the past, so it
-          // stayed flagged overdue/expired and reappeared immediately.
-          const snoozedDate = addDaysIso(getOsloDateKey(), SNOOZE_DAYS);
-          await patchDate(row, field, `${snoozedDate}T00:00:00.000Z`);
-        }
-      }
-
-      // The mutation succeeded, and by construction its new state can no
-      // longer match any of the "needs attention" filters that put this row
-      // here — so collapse it out locally instead of re-fetching all nine
-      // endpoints via loadNotifications(). A full reload here would replace
-      // the whole list at once (re-sorted, re-rendered), which reads as an
-      // abrupt flash/jump instead of the row the user just acted on smoothly
-      // disappearing.
+      // Done/snoozed rows no longer match the list, so collapse this one out
+      // locally instead of reloading (a reload re-renders the whole list at
+      // once, which reads as a jump rather than the row leaving).
       setLeavingKeys((prev) => new Set(prev).add(row.key));
       window.setTimeout(() => {
         setRows((prev) => prev.filter((r) => r.key !== row.key));
@@ -425,13 +164,9 @@ export function RemindersSection() {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-semibold text-logoblue">{row.code}</span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                        row.kind === "reminder" ? "bg-blue-50 text-blue-700" : "bg-orange-50 text-orange-700"
-                      }`}
-                    >
-                      <span className={`h-1.5 w-1.5 rounded-full ${row.kind === "reminder" ? "bg-blue-500" : "bg-orange-500"}`} />
-                      {row.kind === "reminder" ? "Reminder" : "Expiring"}
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700">
+                      <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+                      {row.repeats ? "Repeating" : "Reminder"}
                     </span>
                     <span className={`text-sm font-medium ${dueSoon ? "text-red-600" : "text-slate-500"}`}>{formatDisplayDate(row.date)}</span>
                   </div>

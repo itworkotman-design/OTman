@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireArchiveMembership } from "@/lib/docArchive/route";
-import { resolveArchiveReminderOccurrence } from "@/lib/docArchive/reminderOccurrences";
+import { resolveArchiveReminderOccurrence } from "@/lib/docArchive/reminders";
 
 export async function PATCH(
   req: Request,

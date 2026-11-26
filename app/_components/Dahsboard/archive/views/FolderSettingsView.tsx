@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { RecurrenceType } from "@prisma/client";
 import Link from "next/link";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
@@ -20,9 +19,8 @@ import type {
 import type { ArchiveFolderSummary } from "@/app/_components/Dahsboard/archive/types";
 
 type ArchiveFolderDetail = ArchiveFolderSummary & {
-  reminderDescription: string | null;
-  reminderRecurrenceType: RecurrenceType | null;
-  reminderRecurrenceConfig: unknown | null;
+  // Number of reminders (the Reminders tab's dot).
+  reminderCount: number;
 };
 
 // This folder's own settings — permissions, details/status, reminders.
@@ -298,18 +296,15 @@ export function FolderSettingsView({ folderId, codePath }: { folderId: string; c
           {
             id: "reminders",
             title: locale === "nb" ? "Påminnelser" : "Reminders",
-            dotColor: folder.reminderRecurrenceType ? "bg-green-500" : "bg-gray-300",
+            dotColor: folder.reminderCount > 0 ? "bg-green-500" : "bg-gray-300",
             content: (
               <ReminderSettingsPanel
                 kind="folder"
                 id={folderId}
-                dueAt={folder.dueAt}
-                expiresAt={folder.expiresAt}
-                reminderDescription={folder.reminderDescription}
-                reminderRecurrenceType={folder.reminderRecurrenceType}
-                reminderRecurrenceConfig={folder.reminderRecurrenceConfig}
                 locale={locale}
-                onSaved={() => void handleFolderSettingsSaved()}
+                onChanged={(reminderCount) => {
+                  setFolder((prev) => (prev ? { ...prev, reminderCount } : prev));
+                }}
               />
             ),
           },

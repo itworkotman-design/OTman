@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { RecurrenceType } from "@prisma/client";
 import Link from "next/link";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
@@ -21,9 +20,8 @@ import type {
 import type { ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
 
 type ArchiveItemDetail = ArchiveItemSummary & {
-  reminderDescription: string | null;
-  reminderRecurrenceType: RecurrenceType | null;
-  reminderRecurrenceConfig: unknown | null;
+  // Number of reminders (the Reminders tab's dot).
+  reminderCount: number;
 };
 
 // Item settings: Permissions, Details and Reminders tabs — the same set as a
@@ -310,18 +308,16 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
         {
           id: "reminders",
           title: locale === "nb" ? "Påminnelser" : "Reminders",
-          dotColor: item.reminderRecurrenceType ? "bg-green-500" : "bg-gray-300",
+          dotColor: item.reminderCount > 0 ? "bg-green-500" : "bg-gray-300",
           content: (
             <ReminderSettingsPanel
               kind="item"
               id={itemId}
-              dueAt={item.dueAt}
-              expiresAt={item.expiresAt}
-              reminderDescription={item.reminderDescription}
-              reminderRecurrenceType={item.reminderRecurrenceType}
-              reminderRecurrenceConfig={item.reminderRecurrenceConfig}
               locale={locale}
-              onSaved={() => void handleItemSettingsSaved()}
+              onChanged={(reminderCount) => {
+                setItem((prev) => (prev ? { ...prev, reminderCount } : prev));
+                triggerSavedToast();
+              }}
             />
           ),
         },

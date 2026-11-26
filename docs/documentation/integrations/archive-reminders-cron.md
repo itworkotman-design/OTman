@@ -3,62 +3,47 @@
 ## Source
 
 - `app/api/cron/archive-reminders/route.ts`
+- `app/api/cron/archive-reminder-occurrences/route.ts`
 - `app/api/archive/reminders/generate-now/route.ts`
-- `lib/docArchive/reminderRecurrence.ts`
-- `lib/docArchive/reminderNotes.ts`
+- `app/api/cron/archive-backfill-reminders/route.ts` (one-time)
+- `lib/docArchive/reminders.ts`, `lib/docArchive/reminderSchedule.ts`
 
 ## Responsibility
 
-Same shape as the Scheduler Orders recurring-order templates
-(`docs/documentation/integrations/scheduler-orders-cron.md`): there is no
-in-process scheduler, so a looping reminder only actually advances when
-something calls `POST /api/cron/archive-reminders`.
+Folders and items can have any number of reminders (`ArchiveReminder`, see [archive-reminders.md](../lib/archive-reminders.md)). There is no in-process scheduler, so the reminder pass runs whenever one of these is called:
 
-A folder/item reminder can optionally be given a recurrence rule (set from
-the folder/item settings page, alongside the reminder description) via
-`PATCH /api/archive/folders/[folderId]/reminder-settings` or the item
-equivalent — `recurrenceType` (`WEEKLY` | `MONTHLY` | `CUSTOM_DATES`, or
-`null` for no recurrence) and `recurrenceConfig` (a JSON shape depending on
-type — see `lib/orders/recurringOrders/occurrenceDates.ts`: `{ weekdays }`,
-`{ dayOfMonth }`, or `{ dates }`). This is the exact same enum and config
-shapes `RecurringOrderTemplate` uses, stored instead in OTman's own
-`ArchiveFolderReminderNote`/`ArchiveItemReminderNote` tables — the
-`@customprojects/custom-archive` package itself has no recurrence concept,
-only a single `dueAt`. `isRecurrenceConfigValid`/`matchesRecurrence` from the
-Scheduler Orders code are reused as-is rather than duplicated, since they're
-already pure functions of `(date, type, config)` with nothing order-specific
-baked in.
+- `POST /api/cron/archive-reminders` and `POST /api/cron/archive-reminder-occurrences` are `CRON_SECRET` bearer-authenticated. Both run the same pass, `generateAndReconcileArchiveReminderOccurrences()`. The two URLs are kept so existing schedules keep working.
+- `POST /api/archive/reminders/generate-now` is session-authenticated (archive admin) and scoped to the caller's company.
+- `GET /api/archive/reminder-occurrences` (the dashboard widget) runs the pass lazily for the caller's company on every read, so reminders work in dev without a cron.
 
-`advanceDueArchiveReminders()` scans every reminder note with a
-`recurrenceType` set, and for any whose target's current `dueAt` is today or
-in the past (Europe/Oslo calendar date), scans forward day-by-day (capped at
-`MAX_DAYS_SCANNED`, same safety cap as `computeUpcomingOccurrenceDates`) for
-the next date the rule matches, then calls `archive.setFolderDates`/
-`setItemDates` to persist it as the new `dueAt`. If no future match is found
-(e.g. a `CUSTOM_DATES` reminder whose configured dates are all in the past),
-it's left as-is rather than erroring — the target just stays overdue until
-its recurrence is edited. The recurring order templates need a separate
-`RecurringOrderOccurrence` idempotency table because generating an
-occurrence creates a brand new `Order` that must never be duplicated; this
-doesn't need one, because re-deriving "the next matching date after today"
-converges to the same value no matter how many times or how late it runs —
-running the sweep twice in the same day is a no-op the second time.
+The pass does the following for every reminder of every non-deleted folder or item:
 
-The `ctx.userId` used for `setFolderDates`/`setItemDates` is the target's own
-`createdByUserId` — `createFolder`/`createItem` only auto-grant
-`manage_metadata` to the creator (see the custom-archive-integration notes),
-so reusing that id is what makes the call authorized without any extra
-permission plumbing or per-company "pick an actor" logic.
+- **Occurrences:** creates the missing occurrence rows (repeating: every match from 14 days back to 7 days ahead; once: its date as soon as it's within 7 days) and drops open ones that no longer fit after an edit. Of a repeating reminder's missed dates, only the latest 5 stay pending.
+- **Due date:** sets the entity's own `dueAt` (the archive package's Overdue/Due soon badges and search filters) to the earliest open reminder date, or clears it.
+  - It calls `archive.setFolderDates`/`setItemDates` as the entity's `createdByUserId`, who has `manage_metadata`.
+  - It only writes when the date actually changes.
 
-Same auth split as the recurring-orders cron: `POST /api/cron/archive-reminders`
-is `CRON_SECRET` Bearer-authenticated for an external scheduler, while
-`POST /api/archive/reminders/generate-now` is session-authenticated
-(OWNER/ADMIN only, scoped to the caller's own company) and backs the
-"Run reminder check now" button on the archive root page's reminders panel.
+Running the pass twice is a no-op the second time.
+
+## One-time backfill (multiple reminders migration)
+
+Migration `20261126120000_archive_multiple_reminders` moved every recurring reminder note into `ArchiveReminder` and re-pointed its occurrences.
+
+The SQL can't move one-time reminders or expiry dates, because their dates live in the archive DB's `dueAt`/`expiresAt`. Run this right after deploying:
+
+```
+POST /api/cron/archive-backfill-reminders          # dry run, lists what it would create
+POST /api/cron/archive-backfill-reminders?apply=1  # writes
+```
+
+What the backfill does:
+
+- **Creates once reminders:** one for each one-time due date (with the old note's description) and one for each expiry date (description "Utløper").
+- **Clears `expiresAt`:** expiry is now part of reminders.
+- **Idempotent:** it never creates the same entity + date + description twice.
+
+`ArchiveFolderReminderNote` and `ArchiveItemReminderNote` can be dropped once this has run on every database.
 
 ## Render deployment (manual step)
 
-Same pattern as `scheduler-orders-cron.md` — set up a Render Cron Job hitting
-`POST /api/cron/archive-reminders` with the same `CRON_SECRET` bearer token,
-on whatever schedule matches how promptly loops should re-fire (e.g. once
-daily). Not yet wired up in Render as of this writing.
+Set up a Render Cron Job that calls `POST /api/cron/archive-reminders` with the `CRON_SECRET` bearer token, e.g. once daily. As of this writing it isn't wired up in Render.

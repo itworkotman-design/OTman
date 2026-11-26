@@ -411,6 +411,7 @@ export function FolderView({
                       fields={itemFields}
                       onChanged={loadFolderAndItems}
                       isShortcut={item.isShortcut}
+                      shortcutHere={{ folderId, sectionId: item.sectionId }}
                       showFavorite={canPin}
                       dragEntry={rowDragEntry("item", item.id, item.name, Boolean(item.isShortcut))}
                       isPinned={item.isPinned}

@@ -69,6 +69,8 @@ type EntityPillProps = {
   // action set (Go to source instead of Rename/Archive/Move/Shortcut). See
   // ShortcutEntityModal.
   isShortcut?: boolean;
+  // Passed to PillActions: Add shortcut creates the shortcut here.
+  shortcutHere?: { folderId: string; sectionId: string | null };
 };
 
 // Single component for both folders and items, in both admin and viewer
@@ -102,6 +104,7 @@ export function EntityPill({
   dragEntry,
   dropTarget,
   isShortcut = false,
+  shortcutHere,
 }: EntityPillProps) {
   const rowDragProps = useMainListRowDrag(dragEntry);
   // Folder rows accept drops (from this list or the explorer tree) — same
@@ -182,6 +185,7 @@ export function EntityPill({
           isPinned={showFavorite ? isPinned : undefined}
           onPinChanged={showFavorite ? onPinChanged : undefined}
           isShortcut={isShortcut}
+          shortcutHere={shortcutHere}
           code={code}
         />
       )}

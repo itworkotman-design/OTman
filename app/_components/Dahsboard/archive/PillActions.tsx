@@ -44,6 +44,9 @@ type PillActionsProps = {
   // link (present on every item pill, real or shortcut).
   isShortcut?: boolean;
   code?: string;
+  // Where the item lives — Add shortcut then creates the shortcut right
+  // there instead of asking for a destination (see useEntityActions).
+  shortcutHere?: { folderId: string; sectionId: string | null };
 };
 
 // Trailing action zone on a folder/item pill (see EntityPill) — everything
@@ -77,6 +80,7 @@ export function PillActions({
   onPinChanged,
   isShortcut,
   code,
+  shortcutHere,
 }: PillActionsProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -104,6 +108,7 @@ export function PillActions({
     onPinChanged,
     isShortcut,
     code,
+    shortcutHere,
   });
   // Desktop only: Go to source sits in the fixed trailing slot instead of the
   // hover bar (see the desktop block below).

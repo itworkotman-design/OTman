@@ -6,8 +6,13 @@ import { MoveEntityModal } from "@/app/_components/Dahsboard/archive/MoveEntityM
 import { RenameEntityModal } from "@/app/_components/Dahsboard/archive/RenameEntityModal";
 import { ShortcutEntityModal } from "@/app/_components/Dahsboard/archive/ShortcutEntityModal";
 import { codeToUrlPath } from "@/app/_components/Dahsboard/archive/types";
-import { notifyArchivePinsChanged } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
-import { entityActionKeys, type EntityActionKey } from "@/app/_components/Dahsboard/archive/entityActions";
+import {
+  notifyArchiveContentsChanged,
+  notifyArchivePinsChanged,
+  useArchiveExplorer,
+} from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
+import { useTreeDnd } from "@/app/_components/Dahsboard/archive/explorer/ArchiveTreeDnd";
+import { entityActionKeys, shortcutInPlaceMessage, type EntityActionKey } from "@/app/_components/Dahsboard/archive/entityActions";
 
 // Per-entry actions (pin, rename, archive, move, add shortcut, delete, go to
 // source, copy link) — handlers, labels, icons and modals — shared by the
@@ -35,9 +40,10 @@ export type EntityActionsOptions = {
   onDeleted?: () => void;
   // Restrict to a subset (in this order), e.g. the tree's menu.
   only?: EntityActionKey[];
-  // Replaces the "pick a destination" dialog for Add shortcut (the tree
-  // creates the shortcut in place and lets you drag it away instead).
-  onAddShortcut?: () => void;
+  // Where the item itself lives. When given, Add shortcut creates the
+  // shortcut right there (Windows-style) and the user drags or moves it
+  // where it should go, instead of opening the destination dialog.
+  shortcutHere?: { folderId: string; sectionId: string | null };
 };
 
 export type PillAction = {
@@ -197,9 +203,11 @@ export function useEntityActions({
   canCopy = canEdit,
   onDeleted,
   only,
-  onAddShortcut,
+  shortcutHere,
 }: EntityActionsOptions) {
   const router = useRouter();
+  const explorer = useArchiveExplorer();
+  const dnd = useTreeDnd();
   const [deleting, setDeleting] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -306,8 +314,36 @@ export function useEntityActions({
   function handleAddShortcut(e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
-    if (onAddShortcut) onAddShortcut();
+    if (shortcutHere) void createShortcutHere(shortcutHere);
     else setShortcutModalOpen(true);
+  }
+
+  async function createShortcutHere(target: { folderId: string; sectionId: string | null }) {
+    let result: { ok: boolean; reason?: string } = { ok: false };
+    try {
+      const res = await fetch(`/api/archive/items/${id}/shortcut`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderId: target.folderId, sectionId: target.sectionId }),
+      });
+      const data = await res.json().catch(() => null);
+      result = { ok: res.ok && Boolean(data?.ok), reason: data?.reason };
+    } catch {
+      // Network failure: reported as the generic error below.
+    }
+
+    if (result.ok) {
+      // Refresh the tree, and the open folder page refetches quietly when
+      // it's the destination (it listens for contents-changed).
+      const keys = explorer?.reloadLoadedChildren() ?? [];
+      notifyArchiveContentsChanged([...keys, target.folderId]);
+    }
+    const feedback = shortcutInPlaceMessage(result, name, locale);
+    // The explorer's toast when mounted inside it; outside it, an alert for
+    // errors only (the new row appearing is feedback enough).
+    if (dnd) dnd.notify(feedback.tone, feedback.message);
+    else if (feedback.tone === "error") alert(feedback.message);
   }
 
   function handleGoToSource(e: MouseEvent) {

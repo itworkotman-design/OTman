@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { generateAndReconcileArchiveReminderOccurrences } from "@/lib/docArchive/reminderOccurrences";
+import { generateAndReconcileArchiveReminderOccurrences } from "@/lib/docArchive/reminders";
 
 // Same CRON_SECRET Bearer-auth pattern as the other cron routes
 // (archive-retention, archive-reminders): the read API already triggers

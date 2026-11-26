@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
-import { advanceDueArchiveReminders } from "@/lib/docArchive/reminderRecurrence";
+import { generateAndReconcileArchiveReminderOccurrences } from "@/lib/docArchive/reminders";
 
-// Same CRON_SECRET Bearer-auth pattern as the other cron routes
-// (archive-retention, recurring-orders): meant to be called by an external
-// scheduler, not a user session.
+// Same CRON_SECRET Bearer-auth pattern as the other cron routes. Kept at this
+// URL for existing schedules: it used to roll each entity's single dueAt
+// forward; with multiple reminders per entity that's part of the one
+// reminder pass (occurrences + dueAt sync), same as
+// archive-reminder-occurrences.
 export async function POST(req: Request) {
   const header = req.headers.get("authorization") ?? "";
   const secret = header.replace(/^Bearer\s+/i, "").trim();
@@ -13,7 +15,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, reason: "UNAUTHORIZED" }, { status: 401 });
   }
 
-  const summary = await advanceDueArchiveReminders();
+  await generateAndReconcileArchiveReminderOccurrences();
 
-  return NextResponse.json({ ok: true, ...summary });
+  return NextResponse.json({ ok: true });
 }

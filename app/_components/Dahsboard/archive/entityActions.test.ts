@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entityActionKeys } from "./entityActions";
+import { entityActionKeys, shortcutInPlaceMessage } from "./entityActions";
 
 const base = {
   kind: "item" as const,
@@ -40,5 +40,26 @@ describe("entityActionKeys", () => {
 
   it("archive toggle only when a status is known", () => {
     expect(entityActionKeys({ ...base, hasStatus: false })).not.toContain("archive");
+  });
+});
+
+describe("shortcutInPlaceMessage", () => {
+  it("success tells you to drag it where you want it", () => {
+    expect(shortcutInPlaceMessage({ ok: true }, "Report", "en")).toEqual({
+      tone: "success",
+      message: 'Shortcut to "Report" created – drag it where you want it',
+    });
+    expect(shortcutInPlaceMessage({ ok: true }, "Rapport", "nb").message).toBe("Snarvei til «Rapport» laget – dra den dit du vil ha den");
+  });
+
+  it("a duplicate gets its own message", () => {
+    expect(shortcutInPlaceMessage({ ok: false, reason: "DUPLICATE" }, "Report", "en")).toEqual({
+      tone: "error",
+      message: "There's already a shortcut to this here.",
+    });
+  });
+
+  it("anything else is a generic failure", () => {
+    expect(shortcutInPlaceMessage({ ok: false }, "Report", "nb")).toEqual({ tone: "error", message: "Kunne ikke legge til snarvei." });
   });
 });

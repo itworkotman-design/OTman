@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { RecurrenceType } from "@prisma/client";
 import { toIsoDate, getOsloDateKey } from "@/lib/dates/isoDate";
+import DatePicker from "@/app/_components/utils/DatePicker";
 
 export type ReminderRecurrenceConfigDraft = {
   weekdays: number[];
@@ -17,19 +18,13 @@ export type ReminderRecurrenceConfigDraft = {
 const MAX_MONTHLY_DAYS = 6;
 
 type Props = {
-  dueAt: string;
-  onDueAtChange: (value: string) => void;
-  // Live-computed "next date this recurrence pattern matches", shown as a
-  // read-only preview instead of the due-date input whenever a recurrence
-  // type is selected — Weekly/Monthly/Custom dates derive the due date from
-  // the pattern itself rather than taking a separately-entered one.
-  computedNextOccurrence: string | null;
-  description: string;
-  onDescriptionChange: (value: string) => void;
+  // "Once" = recurrenceType null, which uses onceDate instead of a pattern.
   recurrenceType: RecurrenceType | null;
   onRecurrenceTypeChange: (type: RecurrenceType | null) => void;
   recurrenceConfig: ReminderRecurrenceConfigDraft;
   onRecurrenceConfigChange: (config: ReminderRecurrenceConfigDraft) => void;
+  onceDate: string;
+  onOnceDateChange: (value: string) => void;
   locale: string;
   disabled?: boolean;
 };
@@ -64,32 +59,20 @@ function buildCalendarDays(month: Date) {
   });
 }
 
-// Same weekly/monthly/custom-dates recurrence model as the Scheduler Orders
-// RecurrencePicker (app/_components/Dahsboard/automaticOrders/RecurrencePicker.tsx),
-// minus the order-specific leadTimeDays/startDate/endDate fields (a reminder
-// anchors off the folder/item's own dueAt, not a separate template window),
-// plus an "Once" option (a reminder is allowed to fire a single time on its
-// due date without repeating — a scheduler order template never has that
-// choice) and a year selector on the custom-dates calendar so dates further
-// out than a few months away can be reached without repeated
-// month-by-month clicking.
-//
-// Due date and the reminder description live inside this same container
-// (not as separate fields above it in the parent) per explicit user
-// request — "Once"/Weekly/Monthly/Custom dates are all just different
-// answers to "when does this due date fire", so the due date itself
-// belongs with the picker that controls its behavior, not floating outside
-// it.
+// The schedule part of a reminder's editor (ReminderSettingsPanel's
+// ReminderEditor): Once / Weekly / Monthly / Custom dates, then the date,
+// weekdays, days of month or calendar for that choice. Same
+// weekly/monthly/custom-dates model as the Scheduler Orders RecurrencePicker
+// (app/_components/Dahsboard/automaticOrders/RecurrencePicker.tsx), minus the
+// order-specific lead time/start/end, plus "Once" and a year selector on the
+// custom-dates calendar so far-off dates are reachable quickly.
 export function ReminderRecurrencePicker({
-  dueAt,
-  onDueAtChange,
-  computedNextOccurrence,
-  description,
-  onDescriptionChange,
   recurrenceType,
   onRecurrenceTypeChange,
   recurrenceConfig,
   onRecurrenceConfigChange,
+  onceDate,
+  onOnceDateChange,
   locale,
   disabled = false,
 }: Props) {
@@ -162,63 +145,53 @@ export function ReminderRecurrencePicker({
     new Date(2000, i, 1).toLocaleDateString(locale === "nb" ? "nb-NO" : "en-GB", { month: "long" }),
   );
 
-  return (
-    <div className="rounded-xl border border-lineSecondary p-4">
-      <h3 className="mb-3 text-lg font-semibold text-logoblue">
-        {locale === "nb" ? "Gjentakelse" : "Recurrence"}
-      </h3>
+  const typeOptions: { type: RecurrenceType | null; label: string }[] = [
+    { type: null, label: locale === "nb" ? "Én gang" : "Once" },
+    { type: "WEEKLY", label: locale === "nb" ? "Ukentlig" : "Weekly" },
+    { type: "MONTHLY", label: locale === "nb" ? "Månedlig" : "Monthly" },
+    { type: "CUSTOM_DATES", label: locale === "nb" ? "Egne datoer" : "Custom dates" },
+  ];
 
-      <div className="mb-4 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => onRecurrenceTypeChange(null)}
-          className={`customButtonDefault ${recurrenceType === null ? "customButtonEnabled" : ""}`}
-          disabled={disabled}
-        >
-          {locale === "nb" ? "Engangs" : "Once"}
-        </button>
-        {(["WEEKLY", "MONTHLY", "CUSTOM_DATES"] as RecurrenceType[]).map((type) => (
-          <button
-            key={type}
-            type="button"
-            onClick={() => onRecurrenceTypeChange(type)}
-            className={`customButtonDefault ${recurrenceType === type ? "customButtonEnabled" : ""}`}
-            disabled={disabled}
-          >
-            {type === "WEEKLY"
-              ? locale === "nb" ? "Ukentlig" : "Weekly"
-              : type === "MONTHLY"
-                ? locale === "nb" ? "Månedlig" : "Monthly"
-                : locale === "nb" ? "Egendefinert" : "Custom dates"}
-          </button>
-        ))}
+  return (
+    <div className="grid gap-3">
+      {/* Segmented control */}
+      <div className="inline-flex w-fit flex-wrap rounded-lg bg-black/5 p-0.5" role="radiogroup">
+        {typeOptions.map((option) => {
+          const selected = recurrenceType === option.type;
+          return (
+            <button
+              key={option.label}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onRecurrenceTypeChange(option.type)}
+              className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${
+                selected ? "bg-white text-logoblue shadow-sm" : "text-textColorSecond hover:text-textcolor"
+              }`}
+              disabled={disabled}
+            >
+              {option.label}
+            </button>
+          );
+        })}
       </div>
 
-      {recurrenceType === null ? (
-        <div className="mb-4 min-w-[160]">
-          <label className="block pb-2 text-sm text-textColorThird">{locale === "nb" ? "Forfallsdato" : "Due date"}</label>
-          <input
-            type="date"
-            className="customInput w-full max-w-[240]"
-            value={dueAt}
-            onChange={(e) => onDueAtChange(e.target.value)}
-            disabled={disabled}
+      {recurrenceType === null && (
+        // The shared OTman date picker (same as the booking form). Past dates
+        // are blocked for new picks; an existing overdue date still shows.
+        <div className={`max-w-xs ${disabled ? "pointer-events-none opacity-60" : ""}`}>
+          <DatePicker
+            value={onceDate}
+            onChange={onOnceDateChange}
+            min={getOsloDateKey()}
+            locale={locale === "nb" ? "nb" : "en"}
+            placeholder={locale === "nb" ? "Velg dato" : "Pick a date"}
           />
         </div>
-      ) : (
-        <p className="mb-4 text-sm text-textColorSecond">
-          {computedNextOccurrence
-            ? locale === "nb"
-              ? `Neste forfallsdato: ${computedNextOccurrence}`
-              : `Next due date: ${computedNextOccurrence}`
-            : locale === "nb"
-              ? "Velg minst én ukedag eller dato for å se neste forfallsdato"
-              : "Select at least one weekday or date to see the next due date"}
-        </p>
       )}
 
       {recurrenceType === "WEEKLY" && (
-        <div className="mb-2 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           {weekdayLabels.map((label, isoIndex) => {
             const jsDay = ISO_TO_JS_DAY[isoIndex];
             const selected = recurrenceConfig.weekdays.includes(jsDay);
@@ -227,7 +200,10 @@ export function ReminderRecurrencePicker({
                 key={label}
                 type="button"
                 onClick={() => toggleWeekday(isoIndex)}
-                className={`customButtonDefault ${selected ? "customButtonEnabled" : ""}`}
+                className={`h-9 min-w-11 rounded-full border px-3 text-sm font-medium transition-colors ${
+                  selected ? "border-logoblue bg-logoblue text-white" : "border-lineSecondary text-textColorSecond hover:border-logoblue/50"
+                }`}
+                aria-pressed={selected}
                 disabled={disabled}
               >
                 {label}
@@ -238,8 +214,8 @@ export function ReminderRecurrencePicker({
       )}
 
       {recurrenceType === "MONTHLY" && (
-        <div className="mb-2">
-          <label className="mb-1 block text-sm font-medium">
+        <div>
+          <label className="mb-1 block text-sm text-textColorThird">
             {locale === "nb" ? "Dag i måneden" : "Day of month"}
           </label>
           <div className="flex flex-wrap items-center gap-2">
@@ -291,7 +267,7 @@ export function ReminderRecurrencePicker({
       )}
 
       {recurrenceType === "CUSTOM_DATES" && (
-        <div className="mb-2">
+        <div>
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <select
               className="customInput"
@@ -319,7 +295,7 @@ export function ReminderRecurrencePicker({
             </select>
           </div>
 
-          <div className="grid grid-cols-7 gap-1 text-center text-xs">
+          <div className="grid max-w-sm grid-cols-7 gap-1 text-center text-xs">
             {weekdayLabels.map((label) => (
               <div key={label} className="py-1 text-textColorThird">
                 {label}
@@ -353,23 +329,6 @@ export function ReminderRecurrencePicker({
         </div>
       )}
 
-      <div className="mt-4">
-        <label className="block pb-2 text-sm text-textColorThird">
-          {locale === "nb" ? "Påminnelsesbeskrivelse" : "Reminder description"}
-        </label>
-        <textarea
-          className="customInput w-full"
-          rows={2}
-          value={description}
-          onChange={(e) => onDescriptionChange(e.target.value)}
-          disabled={disabled}
-          placeholder={
-            locale === "nb"
-              ? "Vises i påminnelseslisten i stedet for den vanlige beskrivelsen"
-              : "Shown in the reminders list instead of the regular description"
-          }
-        />
-      </div>
     </div>
   );
 }

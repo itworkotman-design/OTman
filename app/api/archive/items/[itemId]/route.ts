@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { archive } from "@/lib/docArchive/client";
 import { buildArchiveContext } from "@/lib/docArchive/context";
 import { archiveErrorStatus, requireArchiveMembership } from "@/lib/docArchive/route";
-import { getItemReminderSettings } from "@/lib/docArchive/reminderNotes";
+import { countEntityReminders } from "@/lib/docArchive/reminders";
 
 export async function GET(
   req: Request,
@@ -22,15 +22,14 @@ export async function GET(
     );
   }
 
-  const reminderSettings = await getItemReminderSettings(itemId);
+  // For the Reminders tab's status dot; the list itself is /reminders.
+  const reminderCount = await countEntityReminders(ctx.companyId, "item", itemId);
 
   return NextResponse.json({
     ok: true,
     item: {
       ...readResult.value,
-      reminderDescription: reminderSettings.description,
-      reminderRecurrenceType: reminderSettings.recurrenceType,
-      reminderRecurrenceConfig: reminderSettings.recurrenceConfig,
+      reminderCount,
     },
   });
 }

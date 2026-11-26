@@ -47,3 +47,21 @@ export function entityActionKeys({
   if (canCopy) keys.push("copy");
   return keys;
 }
+
+// Feedback after "Add shortcut" created the shortcut in place (next to the
+// item, Windows-style), shared by the tree's ⋯ menu and the main list.
+export function shortcutInPlaceMessage(
+  result: { ok: boolean; reason?: string },
+  name: string,
+  locale: string,
+): { tone: "success" | "error"; message: string } {
+  const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
+  if (result.ok) {
+    return {
+      tone: "success",
+      message: t(`Snarvei til «${name}» laget – dra den dit du vil ha den`, `Shortcut to "${name}" created – drag it where you want it`),
+    };
+  }
+  if (result.reason === "DUPLICATE") return { tone: "error", message: t("Det finnes allerede en snarvei hit.", "There's already a shortcut to this here.") };
+  return { tone: "error", message: t("Kunne ikke legge til snarvei.", "Couldn't add the shortcut.") };
+}

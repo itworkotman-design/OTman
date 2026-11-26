@@ -50,8 +50,6 @@ export default function ArchiveSearchPage() {
   const [status, setStatus] = useState<(typeof STATUS_OPTIONS)[number]>("");
   const [isOverdue, setIsOverdue] = useState(false);
   const [isDueSoon, setIsDueSoon] = useState(false);
-  const [isExpiringSoon, setIsExpiringSoon] = useState(false);
-  const [isExpired, setIsExpired] = useState(false);
 
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
@@ -71,8 +69,6 @@ export default function ArchiveSearchPage() {
     if (status) params.set("status", status);
     if (isOverdue) params.set("isOverdue", "true");
     if (isDueSoon) params.set("isDueSoon", "true");
-    if (isExpiringSoon) params.set("isExpiringSoon", "true");
-    if (isExpired) params.set("isExpired", "true");
     if (cursor) params.set("cursor", cursor);
     return params;
   }
@@ -234,14 +230,6 @@ export default function ArchiveSearchPage() {
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={isDueSoon} onChange={(e) => setIsDueSoon(e.target.checked)} />
             {locale === "nb" ? "Forfaller snart" : "Due soon"}
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={isExpiringSoon} onChange={(e) => setIsExpiringSoon(e.target.checked)} />
-            {locale === "nb" ? "Utløper snart" : "Expiring soon"}
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={isExpired} onChange={(e) => setIsExpired(e.target.checked)} />
-            {locale === "nb" ? "Utløpt" : "Expired"}
           </label>
         </div>
 
