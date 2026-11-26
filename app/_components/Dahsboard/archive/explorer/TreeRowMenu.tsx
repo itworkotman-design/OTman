@@ -19,6 +19,9 @@ import { ARCHIVE_BASE } from "./location";
 // are portalled to <body> so the pane's scroll container can't clip them
 // and the dashboard sidebar can't cover them.
 const TREE_MENU_ACTIONS: EntityActionKey[] = ["rename", "pin", "shortcut", "delete", "go-to-source", "copy"];
+// Folders and items are moved by dragging; shortcut rows also get "Move to
+// folder" (works on touch, where dragging doesn't).
+const TREE_SHORTCUT_MENU_ACTIONS: EntityActionKey[] = ["move", "delete", "go-to-source", "copy"];
 
 const MENU_WIDTH = 200;
 
@@ -117,7 +120,7 @@ export function TreeRowMenu({
         router.push(parent.startsWith(ARCHIVE_BASE) ? parent : ARCHIVE_BASE);
       }
     },
-    only: TREE_MENU_ACTIONS,
+    only: isShortcut ? TREE_SHORTCUT_MENU_ACTIONS : TREE_MENU_ACTIONS,
     // Windows-style: create the shortcut right next to the item, then the
     // user drags it where it should go (tree or main list).
     onAddShortcut: folderId ? () => void createShortcutHere(folderId) : undefined,

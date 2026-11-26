@@ -1,6 +1,7 @@
 "use client";
 
 import { DestinationPicker } from "@/app/_components/Dahsboard/archive/DestinationPicker";
+import { useArchiveExplorer } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 
 type ShortcutEntityModalProps = {
   itemId: string;
@@ -26,6 +27,9 @@ function errorMessage(locale: string, reason: string | undefined): string {
 // item's folder. Folders are never shortcut-able (only items), so `kind` is
 // always "item" here.
 export function ShortcutEntityModal({ itemId, itemName, locale, onClose, onShortcutCreated }: ShortcutEntityModalProps) {
+  // The explorer tree caches folder listings; refresh the ones it has loaded
+  // (source and destination included) so it doesn't keep showing the old place.
+  const explorer = useArchiveExplorer();
   return (
     <DestinationPicker
       kind="item"
@@ -50,6 +54,7 @@ export function ShortcutEntityModal({ itemId, itemName, locale, onClose, onShort
       errorText={(reason) => errorMessage(locale, reason)}
       onSuccess={() => {
         onShortcutCreated();
+        explorer?.reloadLoadedChildren();
         onClose();
       }}
     />

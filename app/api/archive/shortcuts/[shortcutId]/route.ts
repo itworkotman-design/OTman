@@ -53,19 +53,20 @@ export async function PATCH(
   const { shortcutId } = await params;
   const body = await req.json().catch(() => null);
   const folderId = typeof body?.folderId === "string" ? body.folderId.trim() : "";
+  const sectionId = typeof body?.sectionId === "string" ? body.sectionId.trim() || null : null;
 
   if (!folderId) {
     return NextResponse.json({ ok: false, reason: "FOLDER_REQUIRED" }, { status: 400 });
   }
 
   const ctx = buildArchiveContext(result.session, result.membership);
-  const moveResult = await moveItemShortcut(ctx, shortcutId, folderId);
+  const moveResult = await moveItemShortcut(ctx, shortcutId, folderId, sectionId);
 
   if (!moveResult.ok) {
     const status =
       moveResult.reason === "FORBIDDEN"
         ? 403
-        : moveResult.reason === "SAME_FOLDER" || moveResult.reason === "DUPLICATE"
+        : moveResult.reason === "SAME_FOLDER" || moveResult.reason === "DUPLICATE" || moveResult.reason === "INVALID_SECTION"
           ? 400
           : 404;
     return NextResponse.json({ ok: false, reason: moveResult.reason }, { status });

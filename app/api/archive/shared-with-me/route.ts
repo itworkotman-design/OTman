@@ -3,6 +3,7 @@ import { archive } from "@/lib/docArchive/client";
 import { buildArchiveContext } from "@/lib/docArchive/context";
 import { requireArchiveMembership } from "@/lib/docArchive/route";
 import { listDirectlyGrantedTargets } from "@/lib/docArchive/sharedWithMe";
+import { excludeBrowsableTargets } from "@/lib/docArchive/sharedWithMeFilter";
 import { withFolderStats } from "@/lib/docArchive/withFolderStats";
 import { withItemStats } from "@/lib/docArchive/withItemStats";
 
@@ -28,8 +29,19 @@ export async function GET(req: Request) {
     Promise.all(itemIds.map((id) => archive.readItem(ctx, id))),
   ]);
 
-  const folders = folderResults.filter((r) => r.ok).map((r) => r.value);
-  const items = itemResults.filter((r) => r.ok).map((r) => r.value);
+  const grantedFolders = folderResults.filter((r) => r.ok).map((r) => r.value);
+  const grantedItems = itemResults.filter((r) => r.ok).map((r) => r.value);
+
+  // Leave out anything the user can already browse to from the archive root
+  // (they can see every folder above it) — it's already in their tree.
+  const { folders, items } = await excludeBrowsableTargets({
+    folders: grantedFolders,
+    items: grantedItems,
+    getPath: async (folderId) => {
+      const pathResult = await archive.getFolderPath(ctx, folderId);
+      return pathResult.ok ? pathResult.value : null;
+    },
+  });
 
   const [foldersWithStats, itemsWithStats] = await Promise.all([
     withFolderStats(ctx, folders),

@@ -168,18 +168,20 @@ export async function getShortcutDetail(ctx: ArchiveContextInput, shortcutId: st
 
 export type MoveShortcutResult =
   | { ok: true }
-  | { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "ITEM_NOT_FOUND" | "FOLDER_NOT_FOUND" | "SAME_FOLDER" | "DUPLICATE" };
+  | { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "ITEM_NOT_FOUND" | "FOLDER_NOT_FOUND" | "SAME_FOLDER" | "DUPLICATE" | "INVALID_SECTION" };
 
 // Re-points a shortcut at another folder (drag & drop in the archive tree).
 // Permission-wise it's a delete from the old folder plus a create in the new
 // one, so it needs both: `create` @ the folder it leaves (deleteItemShortcut's
 // bar) and `create` @ the destination + `view` on the source item
-// (createItemShortcut's bar). Lands in the destination's Ungrouped bucket —
+// (createItemShortcut's bar). Lands in `destinationSectionId` (validated like
+// createItemShortcut's) or, by default (drag & drop), the Ungrouped bucket —
 // sections are per-folder, so the old placement doesn't carry over.
 export async function moveItemShortcut(
   ctx: ArchiveContextInput,
   shortcutId: string,
   destinationFolderId: string,
+  destinationSectionId: string | null = null,
 ): Promise<MoveShortcutResult> {
   const row = await prisma.archiveItemShortcut.findFirst({
     where: { id: shortcutId, companyId: ctx.companyId, tenantId: ctx.tenantId },
@@ -197,6 +199,13 @@ export async function moveItemShortcut(
   const destinationCaps = await archive.getEffectiveCapabilities(ctx, { targetType: "folder", targetId: destinationFolderId });
   if (!destinationCaps.ok || !destinationCaps.value.create.allowed) return { ok: false, reason: "FOLDER_NOT_FOUND" };
 
+  if (
+    destinationSectionId &&
+    !(await sectionBelongsToScope(ctx.companyId, ctx.tenantId, destinationFolderId, destinationSectionId))
+  ) {
+    return { ok: false, reason: "INVALID_SECTION" };
+  }
+
   const existing = await prisma.archiveItemShortcut.findUnique({
     where: { itemId_targetFolderId: { itemId: row.itemId, targetFolderId: destinationFolderId } },
     select: { id: true },
@@ -207,7 +216,7 @@ export async function moveItemShortcut(
   try {
     await prisma.archiveItemShortcut.update({
       where: { id: row.id },
-      data: { targetFolderId: destinationFolderId, sectionId: null },
+      data: { targetFolderId: destinationFolderId, sectionId: destinationSectionId },
     });
     return { ok: true };
   } catch (error) {

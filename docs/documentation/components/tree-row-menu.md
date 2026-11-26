@@ -38,3 +38,10 @@ The ⋯ menu on folder and item rows in the archive explorer tree. It appears on
   - `moveItemShortcut` no longer returns `SOURCE_FOLDER`.
   - `listInjectedShortcuts` no longer hides such shortcuts.
 - The toast is shared with drag and drop through `useTreeDnd().notify`.
+
+## Move to folder for shortcuts
+
+- Admins get "Move to folder" on shortcut rows, both in the main list's row actions and in the tree's ⋯ menu.
+- It opens `MoveEntityModal` with `kind="shortcut"`, which calls `PATCH /api/archive/shortcuts/:id` with `{ folderId, sectionId }`. That moves only the shortcut, never its source item.
+- `moveItemShortcut` takes an optional `destinationSectionId`, validated with `sectionBelongsToScope` (`INVALID_SECTION` if it isn't in the destination). Drag and drop still uses Ungrouped.
+- This gives touch devices a way to move the shortcuts that the tree's Add shortcut creates.

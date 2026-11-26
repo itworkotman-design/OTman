@@ -208,14 +208,9 @@ export function DestinationPicker({
         className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-2xl bg-white p-6 shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="min-w-0 truncate text-lg font-bold text-textcolor">
-            {title} &ldquo;{entityName}&rdquo;
-          </h2>
-          <button type="button" className="customButtonDefault shrink-0" onClick={onClose}>
-            {locale === "nb" ? "Lukk" : "Close"}
-          </button>
-        </div>
+        <h2 className="mb-4 min-w-0 truncate text-lg font-bold text-textcolor">
+          {title} &ldquo;{entityName}&rdquo;
+        </h2>
 
         {!destination ? (
           <>
@@ -233,12 +228,6 @@ export function DestinationPicker({
                 </span>
               ))}
             </div>
-
-            {!atRoot && (
-              <button type="button" className="customButtonEnabled mb-3 self-start" onClick={() => void chooseDestination()}>
-                {confirmHereLabel}
-              </button>
-            )}
 
             <div className="scrollbar-always min-h-0 flex-1 overflow-y-auto">
               {loadingBrowse ? (
@@ -363,6 +352,19 @@ export function DestinationPicker({
             </div>
           </>
         )}
+
+        {/* Footer: Close and (while browsing a real folder) the confirm
+            button sit together at the bottom, like a standard dialog. */}
+        <div className="mt-4 flex shrink-0 items-center justify-end gap-2 border-t border-lineSecondary pt-4">
+          <button type="button" className="customButtonDefault" onClick={onClose}>
+            {locale === "nb" ? "Lukk" : "Close"}
+          </button>
+          {!destination && !atRoot && (
+            <button type="button" className="customButtonEnabled" onClick={() => void chooseDestination()}>
+              {confirmHereLabel}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

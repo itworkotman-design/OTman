@@ -1,9 +1,12 @@
 "use client";
 
 import { DestinationPicker } from "@/app/_components/Dahsboard/archive/DestinationPicker";
+import { useArchiveExplorer } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 
 type MoveEntityModalProps = {
-  kind: "item" | "folder";
+  // "shortcut": moves only the shortcut row (entityId = the shortcut's id),
+  // never its source item.
+  kind: "item" | "folder" | "shortcut";
   entityId: string;
   entityName: string;
   locale: string;
@@ -11,9 +14,9 @@ type MoveEntityModalProps = {
   onMoved: () => void;
 };
 
-function errorMessage(kind: "item" | "folder", locale: string, reason: string | undefined): string {
+function errorMessage(kind: "item" | "folder" | "shortcut", locale: string, reason: string | undefined): string {
   if (reason === "SAME_FOLDER") {
-    return kind === "item"
+    return kind !== "folder"
       ? locale === "nb"
         ? "Elementet er allerede i denne mappen."
         : "The item is already in that folder."
@@ -26,6 +29,9 @@ function errorMessage(kind: "item" | "folder", locale: string, reason: string | 
       ? "Kan ikke flytte en mappe inn i seg selv eller en av sine egne undermapper."
       : "Can't move a folder into itself or one of its own subfolders.";
   }
+  if (reason === "DUPLICATE") {
+    return locale === "nb" ? "Den mappen har allerede en snarvei til dette." : "That folder already has a shortcut to this.";
+  }
   if (reason === "INVALID_SECTION") {
     return locale === "nb" ? "Ugyldig seksjon" : "Invalid section";
   }
@@ -37,9 +43,12 @@ function errorMessage(kind: "item" | "folder", locale: string, reason: string | 
 // ShortcutEntityModal). This wrapper only owns move's own semantics: which
 // PATCH route to call and how to read its error reasons.
 export function MoveEntityModal({ kind, entityId, entityName, locale, onClose, onMoved }: MoveEntityModalProps) {
+  // The explorer tree caches folder listings; refresh the ones it has loaded
+  // (source and destination included) so it doesn't keep showing the old place.
+  const explorer = useArchiveExplorer();
   return (
     <DestinationPicker
-      kind={kind}
+      kind={kind === "folder" ? "folder" : "item"}
       entityId={entityId}
       entityName={entityName}
       locale={locale}
@@ -50,19 +59,26 @@ export function MoveEntityModal({ kind, entityId, entityName, locale, onClose, o
       onClose={onClose}
       onSubmit={async (folderId, sectionId) => {
         const res =
-          kind === "item"
-            ? await fetch(`/api/archive/items/${entityId}/folder`, {
+          kind === "shortcut"
+            ? await fetch(`/api/archive/shortcuts/${entityId}`, {
                 method: "PATCH",
                 credentials: "include",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ folderId, sectionId }),
               })
-            : await fetch(`/api/archive/folders/${entityId}/parent`, {
-                method: "PATCH",
-                credentials: "include",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ parentFolderId: folderId, sectionId }),
-              });
+            : kind === "item"
+              ? await fetch(`/api/archive/items/${entityId}/folder`, {
+                  method: "PATCH",
+                  credentials: "include",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ folderId, sectionId }),
+                })
+              : await fetch(`/api/archive/folders/${entityId}/parent`, {
+                  method: "PATCH",
+                  credentials: "include",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ parentFolderId: folderId, sectionId }),
+                });
 
         const data = await res.json().catch(() => null);
         return res.ok && data?.ok ? { ok: true } : { ok: false, reason: data?.reason };
@@ -70,6 +86,7 @@ export function MoveEntityModal({ kind, entityId, entityName, locale, onClose, o
       errorText={(reason) => errorMessage(kind, locale, reason)}
       onSuccess={() => {
         onMoved();
+        explorer?.reloadLoadedChildren();
         onClose();
       }}
     />

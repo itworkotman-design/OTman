@@ -39,6 +39,9 @@ export function entityActionKeys({
     keys.push("move");
     if (kind === "item") keys.push("shortcut");
   }
+  // Moving a shortcut only moves the pointer (never the source item), so it's
+  // offered on shortcut rows too.
+  if (canManage && isShortcut) keys.push("move");
   if (canManage) keys.push("delete");
   if (isShortcut && hasCode) keys.push("go-to-source");
   if (canCopy) keys.push("copy");

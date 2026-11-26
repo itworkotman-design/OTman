@@ -428,7 +428,7 @@ export function useEntityActions({
     <>
       {moveModalOpen && onChanged && (
         <MoveEntityModal
-          kind={kind}
+          kind={isShortcut ? "shortcut" : kind}
           entityId={id}
           entityName={name}
           locale={locale}

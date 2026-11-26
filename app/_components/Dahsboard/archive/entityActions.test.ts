@@ -30,8 +30,12 @@ describe("entityActionKeys", () => {
     expect(entityActionKeys({ ...base, hasOnChanged: false })).toEqual(["pin", "copy"]);
   });
 
-  it("a shortcut row only offers remove, go to source and copy link", () => {
-    expect(entityActionKeys({ ...base, isShortcut: true })).toEqual(["delete", "go-to-source", "copy"]);
+  it("a shortcut row offers move, remove, go to source and copy link", () => {
+    expect(entityActionKeys({ ...base, isShortcut: true })).toEqual(["move", "delete", "go-to-source", "copy"]);
+  });
+
+  it("a viewer can't move a shortcut", () => {
+    expect(entityActionKeys({ ...base, isShortcut: true, canEdit: false })).toEqual(["go-to-source", "copy"]);
   });
 
   it("archive toggle only when a status is known", () => {
