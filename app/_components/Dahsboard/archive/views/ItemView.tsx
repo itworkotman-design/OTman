@@ -4,7 +4,7 @@ import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
 import { ConditionBadge } from "@/app/_components/Dahsboard/archive/ConditionBadge";
-import { useArchiveLocation } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
+import { useArchiveContentsChanged, useArchiveLocation } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 import { buildCodeLocation, buildSharedLocation } from "@/app/_components/Dahsboard/archive/explorer/location";
 import { SettingsIcon, settingsIconButtonClass } from "@/app/_components/Dahsboard/archive/SettingsIcon";
 import { ItemContentSections } from "@/app/_components/Dahsboard/archive/ItemContentSections";
@@ -63,9 +63,15 @@ export function ItemView({
           : null,
   );
 
-  async function loadItem() {
+  // Something changed this item from the explorer tree (e.g. renamed via its
+  // ⋯ menu) — refetch quietly, without the "Loading..." state.
+  useArchiveContentsChanged((keys) => {
+    if (keys.includes(itemId) || keys.includes(folderId)) void loadItem(true);
+  });
+
+  async function loadItem(silent?: boolean) {
     try {
-      setLoading(true);
+      if (silent !== true) setLoading(true);
       setError("");
 
       const [itemRes, sectionsRes, filesRes, pathRes] = await Promise.all([

@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { usePathname } from "next/navigation";
 import type { ArchiveFolderSummary, ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
 import type { ArchiveLocation } from "./location";
-import type { ArchivePinChange } from "./pins";
+import { applyPinChange, type ArchivePinChange } from "./pins";
 
 export { ROOT_FOLDER_KEY } from "./location";
 import { ROOT_FOLDER_KEY } from "./location";
@@ -79,6 +79,7 @@ type ArchiveExplorerContextValue = {
 
   children: Record<string, FolderChildren>;
   loadChildren: (folderKey: string, options?: { force?: boolean }) => Promise<FolderChildren | null>;
+  reloadLoadedChildren: () => string[];
   seedChildren: (folderKey: string, folders: ArchiveFolderSummary[], items: ArchiveItemSummary[]) => void;
   nameForCode: (code: string) => string | null;
 
@@ -164,6 +165,29 @@ export function ArchiveExplorerProvider({ children: content }: { children: React
     }
   }, []);
 
+  // Quietly re-fetch every listing the tree currently has loaded (after a
+  // rename/delete/new shortcut from the tree's ⋯ menu); returns their keys.
+  const reloadLoadedChildren = useCallback(() => {
+    const keys = Object.keys(childrenRef.current);
+    keys.forEach((key) => void loadChildren(key, { force: true }));
+    return keys;
+  }, [loadChildren]);
+
+  // Keep cached rows' pin stars in sync with toggles made anywhere.
+  useArchivePinChanges((change) => {
+    setChildren((prev) => {
+      let changed = false;
+      const next: Record<string, FolderChildren> = {};
+      for (const [key, entry] of Object.entries(prev)) {
+        const folders = change.kind === "folder" ? applyPinChange(entry.folders, change.id, change.pinned) : entry.folders;
+        const items = change.kind === "item" ? applyPinChange(entry.items, change.id, change.pinned) : entry.items;
+        changed ||= folders !== entry.folders || items !== entry.items;
+        next[key] = folders === entry.folders && items === entry.items ? entry : { ...entry, folders, items };
+      }
+      return changed ? next : prev;
+    });
+  });
+
   const nameForCode = useCallback(
     (code: string) => {
       for (const entry of Object.values(children)) {
@@ -208,6 +232,7 @@ export function ArchiveExplorerProvider({ children: content }: { children: React
       publishLocation,
       children,
       loadChildren,
+      reloadLoadedChildren,
       seedChildren,
       nameForCode,
       expanded,
@@ -216,7 +241,7 @@ export function ArchiveExplorerProvider({ children: content }: { children: React
       refreshVersion,
       refreshAll,
     }),
-    [published, publishLocation, children, loadChildren, seedChildren, nameForCode, expanded, setExpanded, expandKeys, refreshVersion, refreshAll],
+    [published, publishLocation, children, loadChildren, reloadLoadedChildren, seedChildren, nameForCode, expanded, setExpanded, expandKeys, refreshVersion, refreshAll],
   );
 
   return <ArchiveExplorerContext.Provider value={value}>{content}</ArchiveExplorerContext.Provider>;

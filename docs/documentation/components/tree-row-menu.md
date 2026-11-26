@@ -1,0 +1,29 @@
+# app/_components/Dahsboard/archive/explorer/TreeRowMenu.tsx (+ useEntityActions.tsx, entityActions.ts)
+
+The ⋯ menu on folder and item rows in the archive explorer tree. It appears on hover, and is always visible on touch devices.
+
+## Actions
+
+- **Rename, Pin/Unpin, Add shortcut (items only), Delete, Share (copy link).** Shortcut rows get Remove shortcut, Go to source and Share instead.
+- **Who sees what:** viewers get Pin and Share; archive admins get everything. Rows under "Shared with me" only get Share.
+- **Move** is left out on purpose, because the tree moves things by dragging (see `archive-tree-dnd.md`).
+
+## Shared code
+
+- `entityActions.ts` → `entityActionKeys(...)` is a pure function, unit-tested, that decides which actions a row offers.
+- `useEntityActions.tsx` holds the handlers, labels, icons and modals for those actions (rename, move and shortcut modals). Both the main list's `PillActions` and this menu use it.
+- Options specific to the tree menu:
+  - `canCopy: true`: Copy link is admin-only in the main list, but available to everyone in the tree.
+  - `only`: limits the menu to the tree's subset of actions.
+  - `onDeleted`: if you delete the page you're on, or something it lives in, navigates up.
+
+## Rendering
+
+- The menu and its modals are portalled to `<body>`, so the pane's scroll container can't clip them and the dashboard sidebar can't cover them.
+- The menu closes on outside click, Escape, scroll or resize. It stays open after Copy so "Copied!" stays visible.
+
+## After an action
+
+- `onChanged` calls `explorer.reloadLoadedChildren()` to refetch every listing the tree has loaded.
+- It then calls `notifyArchiveContentsChanged([...keys, id])`, so the open FolderView or ItemView refetches quietly.
+- Pin toggles patch the stars in the tree's cache through `useArchivePinChanges` in the explorer context.

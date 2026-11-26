@@ -1,38 +1,16 @@
 "use client";
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type DragEvent,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSearchBar";
 import { codeToUrlPath } from "@/app/_components/Dahsboard/archive/types";
-import type {
-  ArchiveFolderSummary,
-  ArchiveItemSummary,
-} from "@/app/_components/Dahsboard/archive/types";
-import {
-  ARCHIVE_CONTENTS_CHANGED_EVENT,
-  ARCHIVE_PINS_CHANGED_EVENT,
-  ROOT_FOLDER_KEY,
-  useArchiveExplorer,
-} from "./ArchiveExplorerContext";
-import {
-  TreeDndProvider,
-  autoScrollOnDrag,
-  useTreeDnd,
-} from "./ArchiveTreeDnd";
+import type { ArchiveFolderSummary, ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
+import { ARCHIVE_CONTENTS_CHANGED_EVENT, ARCHIVE_PINS_CHANGED_EVENT, ROOT_FOLDER_KEY, useArchiveExplorer } from "./ArchiveExplorerContext";
+import { TreeDndProvider, autoScrollOnDrag, useTreeDnd } from "./ArchiveTreeDnd";
 import { parentFolderKeyFromTreeKey, type DraggedEntry } from "./dragDrop";
-import {
-  ARCHIVE_BASE,
-  treeExpansionKeys,
-  type ArchiveLocation,
-} from "./location";
+import { TreeRowMenu } from "./TreeRowMenu";
+import { ARCHIVE_BASE, treeExpansionKeys, type ArchiveLocation } from "./location";
 
 // Windows Explorer-style navigation pane for the archive: Quick access
 // (pinned), the archive's own folder tree (folders AND items, loaded lazily
@@ -45,24 +23,18 @@ type LinkMode = "code" | "shared";
 const INDENT_PX = 14;
 
 function folderHref(folder: ArchiveFolderSummary, mode: LinkMode) {
-  return mode === "code"
-    ? `${ARCHIVE_BASE}/${codeToUrlPath(folder.code)}`
-    : `${ARCHIVE_BASE}/shared/folder/${folder.id}`;
+  return mode === "code" ? `${ARCHIVE_BASE}/${codeToUrlPath(folder.code)}` : `${ARCHIVE_BASE}/shared/folder/${folder.id}`;
 }
 
 function itemHref(item: ArchiveItemSummary, mode: LinkMode) {
   if (item.isShortcut) return `${ARCHIVE_BASE}/shortcut/${item.id}`;
-  return mode === "code"
-    ? `${ARCHIVE_BASE}/${codeToUrlPath(item.code)}`
-    : `${ARCHIVE_BASE}/shared/item/${item.id}`;
+  return mode === "code" ? `${ARCHIVE_BASE}/${codeToUrlPath(item.code)}` : `${ARCHIVE_BASE}/shared/item/${item.id}`;
 }
 
 // The tree highlights the node for the page you're on; a settings page
 // highlights the entity it belongs to.
 function activeHrefFor(pathname: string) {
-  return pathname.endsWith("/settings")
-    ? pathname.slice(0, -"/settings".length)
-    : pathname;
+  return pathname.endsWith("/settings") ? pathname.slice(0, -"/settings".length) : pathname;
 }
 
 export function ArchiveTreePane({
@@ -113,9 +85,7 @@ export function ArchiveTreePane({
   // Keep the highlighted node in view.
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      treeRef.current
-        ?.querySelector<HTMLElement>('[data-active="true"]')
-        ?.scrollIntoView({ block: "nearest" });
+      treeRef.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
     });
     return () => cancelAnimationFrame(frame);
   }, [activeHref, explorer?.children]);
@@ -140,8 +110,7 @@ export function ArchiveTreePane({
         if (cancelled) return;
         setPinned({
           status: "loaded",
-          folders:
-            foldersRes.ok && foldersData?.ok ? (foldersData.folders ?? []) : [],
+          folders: foldersRes.ok && foldersData?.ok ? (foldersData.folders ?? []) : [],
           items: itemsRes.ok && itemsData?.ok ? (itemsData.items ?? []) : [],
         });
       } catch {
@@ -195,9 +164,7 @@ export function ArchiveTreePane({
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (!explorer) return;
-    const rows = Array.from(
-      treeRef.current?.querySelectorAll<HTMLElement>("[data-tree-row]") ?? [],
-    );
+    const rows = Array.from(treeRef.current?.querySelectorAll<HTMLElement>("[data-tree-row]") ?? []);
     const current = document.activeElement as HTMLElement | null;
     const index = current ? rows.indexOf(current) : -1;
     if (index === -1) return;
@@ -234,11 +201,8 @@ export function ArchiveTreePane({
           explorer.setExpanded(key, false);
           break;
         }
-        const parentKey = key.includes("/")
-          ? key.slice(0, key.lastIndexOf("/"))
-          : null;
-        if (parentKey)
-          rows.find((row) => row.dataset.treeKey === parentKey)?.focus();
+        const parentKey = key.includes("/") ? key.slice(0, key.lastIndexOf("/")) : null;
+        if (parentKey) rows.find((row) => row.dataset.treeKey === parentKey)?.focus();
         break;
       }
     }
@@ -255,11 +219,7 @@ export function ArchiveTreePane({
             locale={locale}
             compact
             dropdownClassName="left-0 w-[min(28rem,calc(100vw-2rem))]"
-            placeholder={
-              location.folderId
-                ? t("Søk i denne mappen", "Search this folder")
-                : t("Søk i arkivet", "Search archive")
-            }
+            placeholder={location.folderId ? t("Søk i denne mappen", "Search this folder") : t("Søk i arkivet", "Search archive")}
           />
         </div>
 
@@ -268,9 +228,7 @@ export function ArchiveTreePane({
           role="tree"
           aria-label={t("Arkivnavigasjon", "Archive navigation")}
           onKeyDown={handleKeyDown}
-          onDragOver={(event) =>
-            autoScrollOnDrag(event.currentTarget, event.clientY)
-          }
+          onDragOver={(event) => autoScrollOnDrag(event.currentTarget, event.clientY)}
           className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-2 text-[13px]"
         >
           <TreeRow
@@ -283,17 +241,11 @@ export function ArchiveTreePane({
             bold
           >
             {pinned.status === "loading" ? (
-              <TreeMessage depth={1}>
-                {t("Laster...", "Loading...")}
-              </TreeMessage>
+              <TreeMessage depth={1}>{t("Laster...", "Loading...")}</TreeMessage>
             ) : pinned.status === "error" ? (
-              <TreeMessage depth={1}>
-                {t("Kunne ikke laste", "Couldn't load")}
-              </TreeMessage>
+              <TreeMessage depth={1}>{t("Kunne ikke laste", "Couldn't load")}</TreeMessage>
             ) : pinned.folders.length === 0 && pinned.items.length === 0 ? (
-              <TreeMessage depth={1}>
-                {t("Ingen festede", "Nothing pinned")}
-              </TreeMessage>
+              <TreeMessage depth={1}>{t("Ingen festede", "Nothing pinned")}</TreeMessage>
             ) : (
               <>
                 {pinned.folders.map((folder) => (
@@ -308,14 +260,7 @@ export function ArchiveTreePane({
                   />
                 ))}
                 {pinned.items.map((item) => (
-                  <ItemNode
-                    key={item.id}
-                    item={item}
-                    parentKey="quick"
-                    depth={1}
-                    mode="code"
-                    activeHref={activeHref}
-                  />
+                  <ItemNode key={item.id} item={item} parentKey="quick" depth={1} mode="code" activeHref={activeHref} locale={locale} />
                 ))}
               </>
             )}
@@ -356,17 +301,11 @@ export function ArchiveTreePane({
             bold
           >
             {shared.status === "loading" || shared.status === "idle" ? (
-              <TreeMessage depth={1}>
-                {t("Laster...", "Loading...")}
-              </TreeMessage>
+              <TreeMessage depth={1}>{t("Laster...", "Loading...")}</TreeMessage>
             ) : shared.status === "error" ? (
-              <TreeMessage depth={1}>
-                {t("Kunne ikke laste", "Couldn't load")}
-              </TreeMessage>
+              <TreeMessage depth={1}>{t("Kunne ikke laste", "Couldn't load")}</TreeMessage>
             ) : shared.folders.length === 0 && shared.items.length === 0 ? (
-              <TreeMessage depth={1}>
-                {t("Ingenting delt med deg", "Nothing shared with you")}
-              </TreeMessage>
+              <TreeMessage depth={1}>{t("Ingenting delt med deg", "Nothing shared with you")}</TreeMessage>
             ) : (
               <>
                 {shared.folders.map((folder) => (
@@ -381,14 +320,7 @@ export function ArchiveTreePane({
                   />
                 ))}
                 {shared.items.map((item) => (
-                  <ItemNode
-                    key={item.id}
-                    item={item}
-                    parentKey="shared"
-                    depth={1}
-                    mode="shared"
-                    activeHref={activeHref}
-                  />
+                  <ItemNode key={item.id} item={item} parentKey="shared" depth={1} mode="shared" activeHref={activeHref} locale={locale} />
                 ))}
               </>
             )}
@@ -440,24 +372,13 @@ function FolderChildrenList({
 
   const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
 
-  if (
-    !entry ||
-    (entry.status === "loading" &&
-      entry.folders.length === 0 &&
-      entry.items.length === 0)
-  ) {
-    return (
-      <TreeMessage depth={depth}>{t("Laster...", "Loading...")}</TreeMessage>
-    );
+  if (!entry || (entry.status === "loading" && entry.folders.length === 0 && entry.items.length === 0)) {
+    return <TreeMessage depth={depth}>{t("Laster...", "Loading...")}</TreeMessage>;
   }
   if (entry.status === "error") {
     return (
       <TreeMessage depth={depth}>
-        <button
-          type="button"
-          className="hover:underline"
-          onClick={() => loadChildren?.(folderKey, { force: true })}
-        >
+        <button type="button" className="hover:underline" onClick={() => loadChildren?.(folderKey, { force: true })}>
           {t("Kunne ikke laste – prøv igjen", "Couldn't load – retry")}
         </button>
       </TreeMessage>
@@ -481,14 +402,7 @@ function FolderChildrenList({
         />
       ))}
       {entry.items.map((item) => (
-        <ItemNode
-          key={item.id}
-          item={item}
-          parentKey={parentKey}
-          depth={depth}
-          mode={mode}
-          activeHref={activeHref}
-        />
+        <ItemNode key={item.id} item={item} parentKey={parentKey} depth={depth} mode={mode} activeHref={activeHref} locale={locale} />
       ))}
     </>
   );
@@ -513,10 +427,7 @@ function FolderNode({
   const treeKey = `${parentKey}/${folder.id}`;
   const loaded = explorer?.children[folder.id];
   // Before loading, trust the server's entry count; afterwards, what we got.
-  const hasChildren =
-    loaded?.status === "loaded"
-      ? loaded.folders.length + loaded.items.length > 0
-      : folder.entryCount > 0;
+  const hasChildren = loaded?.status === "loaded" ? loaded.folders.length + loaded.items.length > 0 : folder.entryCount > 0;
   // Drag & drop only in the real (code-path) tree — shared entries may sit
   // under folders the viewer can't see.
   const movable = mode === "code";
@@ -543,15 +454,21 @@ function FolderNode({
           : undefined
       }
       dropFolderId={movable ? folder.id : undefined}
+      menu={
+        <TreeRowMenu
+          kind="folder"
+          id={folder.id}
+          name={folder.name}
+          href={folderHref(folder, mode)}
+          code={folder.code}
+          locale={locale}
+          isPinned={folder.isPinned}
+          isShortcut={false}
+          sharedMode={mode === "shared"}
+        />
+      }
     >
-      <FolderChildrenList
-        folderKey={folder.id}
-        parentKey={treeKey}
-        depth={depth + 1}
-        mode={mode}
-        activeHref={activeHref}
-        locale={locale}
-      />
+      <FolderChildrenList folderKey={folder.id} parentKey={treeKey} depth={depth + 1} mode={mode} activeHref={activeHref} locale={locale} />
     </TreeRow>
   );
 }
@@ -562,12 +479,14 @@ function ItemNode({
   depth,
   mode,
   activeHref,
+  locale,
 }: {
   item: ArchiveItemSummary;
   parentKey: string;
   depth: number;
   mode: LinkMode;
   activeHref: string;
+  locale: string;
 }) {
   const treeKey = `${parentKey}/item-${item.id}`;
   // A shortcut row's id is the shortcut's own id, so dragging it moves the
@@ -594,6 +513,19 @@ function ItemNode({
             }
           : undefined
       }
+      menu={
+        <TreeRowMenu
+          kind="item"
+          id={item.id}
+          name={item.name}
+          href={itemHref(item, mode)}
+          code={item.code}
+          locale={locale}
+          isPinned={item.isPinned}
+          isShortcut={Boolean(item.isShortcut)}
+          sharedMode={mode === "shared"}
+        />
+      }
     />
   );
 }
@@ -610,6 +542,7 @@ function TreeRow({
   bold = false,
   dragEntry,
   dropFolderId,
+  menu,
   children,
 }: {
   treeKey: string;
@@ -625,6 +558,8 @@ function TreeRow({
   dragEntry?: DraggedEntry;
   // Set when this row is a folder that accepts drops.
   dropFolderId?: string;
+  // The row's ⋯ actions menu (TreeRowMenu), shown on hover at the right end.
+  menu?: ReactNode;
   children?: ReactNode;
 }) {
   const explorer = useArchiveExplorer();
@@ -641,7 +576,7 @@ function TreeRow({
       : isActive
         ? "bg-logoblue/12 text-logoblue font-medium"
         : "text-textcolor hover:bg-linePrimary"
-  } ${bold ? "font-semibold" : ""} ${isBeingDragged ? "opacity-40" : ""}`;
+  } ${bold ? "font-semibold" : ""} ${isBeingDragged ? "opacity-40" : ""} ${menu ? "pr-8" : ""}`;
 
   const dropProps =
     dnd && dropFolderId
@@ -683,11 +618,7 @@ function TreeRow({
 
   return (
     <div role="none">
-      <div
-        className="flex items-center px-1.5"
-        style={{ paddingLeft: 6 + depth * INDENT_PX }}
-        {...dropProps}
-      >
+      <div className="group/row relative flex items-center px-1.5" style={{ paddingLeft: 6 + depth * INDENT_PX }} {...dropProps}>
         <button
           type="button"
           tabIndex={-1}
@@ -703,15 +634,11 @@ function TreeRow({
             {content}
           </Link>
         ) : (
-          <button
-            type="button"
-            className={`${rowClass} text-left`}
-            onClick={() => explorer?.setExpanded(treeKey, !isOpen)}
-            {...rowProps}
-          >
+          <button type="button" className={`${rowClass} text-left`} onClick={() => explorer?.setExpanded(treeKey, !isOpen)} {...rowProps}>
             {content}
           </button>
         )}
+        {menu && <div className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center">{menu}</div>}
       </div>
       {isOpen && (
         <div role="group" className="relative">
@@ -727,18 +654,9 @@ function TreeRow({
   );
 }
 
-function TreeMessage({
-  depth,
-  children,
-}: {
-  depth: number;
-  children: ReactNode;
-}) {
+function TreeMessage({ depth, children }: { depth: number; children: ReactNode }) {
   return (
-    <div
-      className="flex h-6 items-center truncate text-xs italic text-textColorThird"
-      style={{ paddingLeft: 6 + depth * INDENT_PX + 26 }}
-    >
+    <div className="flex h-6 items-center truncate text-xs italic text-textColorThird" style={{ paddingLeft: 6 + depth * INDENT_PX + 26 }}>
       {children}
     </div>
   );
@@ -763,25 +681,12 @@ function ChevronIcon({ open }: { open: boolean }) {
 
 function FolderIcon({ open }: { open: boolean }) {
   return open ? (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      className="h-4 w-4 text-logoblue"
-      fill="currentColor"
-    >
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4 text-logoblue" fill="currentColor">
       <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.88a2 2 0 0 1 1.42.59L12.2 6H18a2.5 2.5 0 0 1 2.5 2.5V9H7.6a2 2 0 0 0-1.9 1.37L3.4 17.3A2.5 2.5 0 0 1 3 16z" />
-      <path
-        d="M6.65 10.7A1 1 0 0 1 7.6 10h14.02a1 1 0 0 1 .95 1.32l-2.13 6.6A3 3 0 0 1 17.58 20H5a1 1 0 0 1-.95-1.32z"
-        opacity={0.75}
-      />
+      <path d="M6.65 10.7A1 1 0 0 1 7.6 10h14.02a1 1 0 0 1 .95 1.32l-2.13 6.6A3 3 0 0 1 17.58 20H5a1 1 0 0 1-.95-1.32z" opacity={0.75} />
     </svg>
   ) : (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      className="h-4 w-4 text-logoblue"
-      fill="currentColor"
-    >
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4 text-logoblue" fill="currentColor">
       <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.88a2 2 0 0 1 1.42.59L12.2 6H18.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
     </svg>
   );
@@ -823,12 +728,7 @@ function ItemIcon({ shortcut }: { shortcut?: boolean }) {
 
 function StarIcon() {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      className="h-4 w-4 text-amber-500"
-      fill="currentColor"
-    >
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4 text-amber-500" fill="currentColor">
       <path d="m12 3.2 2.6 5.5 6 .7-4.4 4.1 1.2 5.9L12 16.5l-5.4 2.9 1.2-5.9-4.4-4.1 6-.7z" />
     </svg>
   );
