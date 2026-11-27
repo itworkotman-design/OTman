@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { DestinationPicker } from "@/app/_components/Dahsboard/archive/DestinationPicker";
 import { useArchiveExplorer } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 
@@ -11,7 +12,9 @@ type MoveEntityModalProps = {
   entityName: string;
   locale: string;
   onClose: () => void;
-  onMoved: () => void;
+  // Gets the folder it was moved into (e.g. so the tree menu can follow the
+  // open page to its new code path).
+  onMoved: (destinationFolderId: string) => void;
 };
 
 function errorMessage(kind: "item" | "folder" | "shortcut", locale: string, reason: string | undefined): string {
@@ -46,6 +49,8 @@ export function MoveEntityModal({ kind, entityId, entityName, locale, onClose, o
   // The explorer tree caches folder listings; refresh the ones it has loaded
   // (source and destination included) so it doesn't keep showing the old place.
   const explorer = useArchiveExplorer();
+  // Set by onSubmit, read by onSuccess (which runs right after a successful one).
+  const movedTo = useRef("");
   return (
     <DestinationPicker
       kind={kind === "folder" ? "folder" : "item"}
@@ -58,6 +63,7 @@ export function MoveEntityModal({ kind, entityId, entityName, locale, onClose, o
       creatingAndConfirmingLabel={locale === "nb" ? "Oppretter og flytter..." : "Creating & moving..."}
       onClose={onClose}
       onSubmit={async (folderId, sectionId) => {
+        movedTo.current = folderId;
         const res =
           kind === "shortcut"
             ? await fetch(`/api/archive/shortcuts/${entityId}`, {
@@ -85,7 +91,7 @@ export function MoveEntityModal({ kind, entityId, entityName, locale, onClose, o
       }}
       errorText={(reason) => errorMessage(kind, locale, reason)}
       onSuccess={() => {
-        onMoved();
+        onMoved(movedTo.current);
         explorer?.reloadLoadedChildren();
         onClose();
       }}

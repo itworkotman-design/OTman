@@ -29,9 +29,9 @@ type DestinationPickerProps = {
 // Destination picker — deliberately mirrors the real archive browsing UI
 // (breadcrumb + section-grouped folder list, drill in/out) rather than a
 // search box, per explicit user request, with two steps: first browse to and
-// pick a *folder*, then optionally pick a *section* inside it — sections are
-// optional, same as creating something there directly, so there's always an
-// "Ungrouped" choice alongside the destination's real sections. The archive
+// pick a *folder*, then — only if that folder has sections — pick where in
+// it: a section or "No section". A folder without sections is submitted
+// straight away (most folders have none). The archive
 // root itself is never a selectable destination (see moveFolder.ts's
 // file-top comment on why root moves were removed) — you can only browse
 // through it to reach a real folder. Shared by MoveEntityModal and
@@ -67,6 +67,7 @@ export function DestinationPicker({
   const [newSectionName, setNewSectionName] = useState("");
   const [newSectionDescription, setNewSectionDescription] = useState("");
   const [creatingSection, setCreatingSection] = useState(false);
+  const [newSectionOpen, setNewSectionOpen] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -123,18 +124,23 @@ export function DestinationPicker({
 
   function enterFolder(folder: ArchiveFolderSummary) {
     setPath((prev) => [...prev, { id: folder.id, name: folder.name }]);
+    setError("");
   }
 
   function jumpTo(index: number) {
     setPath((prev) => prev.slice(0, index + 1));
+    setError("");
   }
 
+  // Most folders have no sections: then "Move here" moves straight into the
+  // folder. Only a folder with sections gets the second step asking where in
+  // it (a section, or no section).
   async function chooseDestination() {
     if (!currentFolderId) return;
     const name = path[path.length - 1].name;
-    setDestination({ id: currentFolderId, name });
     setError("");
 
+    let found: ArchiveSectionSummary[] = [];
     try {
       setLoadingSections(true);
       const res = await fetch(`/api/archive/folders/${currentFolderId}/sections`, {
@@ -142,15 +148,23 @@ export function DestinationPicker({
         cache: "no-store",
       });
       const data = await res.json().catch(() => null);
-      if (res.ok && data?.ok) setDestinationSections(data.sections ?? []);
+      if (res.ok && data?.ok) found = data.sections ?? [];
     } finally {
       setLoadingSections(false);
     }
+
+    if (found.length === 0) {
+      await submitTo(currentFolderId, null);
+      return;
+    }
+    setDestinationSections(found);
+    setDestination({ id: currentFolderId, name });
   }
 
   function backToBrowse() {
     setDestination(null);
     setDestinationSections([]);
+    setNewSectionOpen(false);
     setNewSectionName("");
     setNewSectionDescription("");
     setError("");
@@ -158,11 +172,15 @@ export function DestinationPicker({
 
   async function submit(sectionId: string | null) {
     if (!destination) return;
+    await submitTo(destination.id, sectionId);
+  }
+
+  async function submitTo(folderId: string, sectionId: string | null) {
     try {
       setSubmitting(true);
       setError("");
 
-      const result = await onSubmit(destination.id, sectionId);
+      const result = await onSubmit(folderId, sectionId);
       if (!result.ok) {
         setError(errorText(result.reason));
         return;
@@ -229,6 +247,8 @@ export function DestinationPicker({
               ))}
             </div>
 
+            {error && <p className="mb-3 text-sm font-medium text-red-600">{error}</p>}
+
             <div className="scrollbar-always min-h-0 flex-1 overflow-y-auto">
               {loadingBrowse ? (
                 <p className="py-4 text-center text-sm text-textColorThird">
@@ -281,51 +301,72 @@ export function DestinationPicker({
               {locale === "nb" ? "← Velg en annen mappe" : "← Choose a different folder"}
             </button>
             <p className="mb-3 text-sm text-textColorThird">
-              {locale === "nb" ? "Velg en seksjon i" : "Choose a section in"}{" "}
               <span className="font-semibold text-textcolor">{destination.name}</span>{" "}
-              {locale === "nb" ? "(valgfritt)" : "(optional)"}
+              {locale === "nb"
+                ? "har seksjoner. Trykk der den skal ligge – den flyttes med en gang."
+                : "has sections. Tap where it should go – it's placed there right away."}
             </p>
 
             {error && <p className="mb-3 text-sm font-medium text-red-600">{error}</p>}
 
             <div className="scrollbar-always min-h-0 flex-1 overflow-y-auto">
               <div className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  className="rounded-xl border border-lineSecondary px-4 py-3 text-left font-semibold text-textcolor transition-colors hover:border-logoblue disabled:opacity-50"
+                <DestinationOption
+                  label={locale === "nb" ? "Ingen seksjon" : "No section"}
+                  hint={locale === "nb" ? "Rett i mappen, utenfor seksjonene" : "Directly in the folder, outside the sections"}
+                  action={confirmHereLabel}
                   onClick={() => void submit(null)}
                   disabled={submitting || creatingSection}
-                >
-                  {locale === "nb" ? "Ugruppert (ingen seksjon)" : "Ungrouped (no section)"}
-                </button>
-
-                {loadingSections ? (
-                  <p className="py-4 text-center text-sm text-textColorThird">
-                    {locale === "nb" ? "Laster..." : "Loading..."}
-                  </p>
-                ) : (
-                  destinationSections.map((section) => (
-                    <button
-                      key={section.id}
-                      type="button"
-                      className="rounded-xl bg-logoblue px-4 py-3 text-left font-semibold text-white transition-colors hover:brightness-110 disabled:opacity-50"
-                      onClick={() => void submit(section.id)}
-                      disabled={submitting || creatingSection}
-                    >
-                      {section.name}
-                    </button>
-                  ))
-                )}
+                />
+                {destinationSections.map((section) => (
+                  <DestinationOption
+                    key={section.id}
+                    label={section.name}
+                    hint={locale === "nb" ? "Seksjon" : "Section"}
+                    action={confirmHereLabel}
+                    onClick={() => void submit(section.id)}
+                    disabled={submitting || creatingSection}
+                  />
+                ))}
               </div>
             </div>
 
+            {/* Creating a section is the uncommon path: a button first, the
+                name/description fields only once it's tapped. */}
             <div className="mt-3 border-t border-lineSecondary pt-3">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-textColorThird">
-                {locale === "nb" ? "Ny seksjon" : "New section"}
-              </p>
+              {!newSectionOpen ? (
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-lineSecondary px-4 py-2.5 text-sm font-medium text-textColorSecond transition-colors hover:border-logoblue hover:text-logoblue disabled:opacity-50"
+                  onClick={() => setNewSectionOpen(true)}
+                  disabled={submitting}
+                >
+                  <span className="text-base leading-none">+</span>
+                  {locale === "nb" ? "Ny seksjon" : "New section"}
+                </button>
+              ) : (
+              <>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-textColorThird">
+                  {locale === "nb" ? "Ny seksjon" : "New section"}
+                </p>
+                <button
+                  type="button"
+                  className="text-sm text-textColorThird hover:text-textcolor"
+                  onClick={() => {
+                    setNewSectionOpen(false);
+                    setNewSectionName("");
+                    setNewSectionDescription("");
+                  }}
+                  disabled={creatingSection}
+                >
+                  {locale === "nb" ? "Avbryt" : "Cancel"}
+                </button>
+              </div>
               <div className="flex flex-wrap items-end gap-2">
                 <input
                   type="text"
+                  autoFocus
                   value={newSectionName}
                   onChange={(e) => setNewSectionName(e.target.value)}
                   placeholder={locale === "nb" ? "Navn" : "Name"}
@@ -349,6 +390,8 @@ export function DestinationPicker({
                   {creatingSection ? creatingAndConfirmingLabel : createAndConfirmLabel}
                 </button>
               </div>
+              </>
+              )}
             </div>
           </>
         )}
@@ -360,12 +403,49 @@ export function DestinationPicker({
             {locale === "nb" ? "Lukk" : "Close"}
           </button>
           {!destination && !atRoot && (
-            <button type="button" className="customButtonEnabled" onClick={() => void chooseDestination()}>
-              {confirmHereLabel}
+            <button
+              type="button"
+              className="customButtonEnabled"
+              onClick={() => void chooseDestination()}
+              disabled={loadingSections || submitting}
+            >
+              {loadingSections || submitting ? "..." : confirmHereLabel}
             </button>
           )}
         </div>
       </div>
     </div>
+  );
+}
+
+// One choice in the "where in this folder" step: what it is on the left,
+// the action it performs ("Move here") spelled out on the right, so it's
+// obvious that tapping it moves the entry.
+function DestinationOption({
+  label,
+  hint,
+  action,
+  onClick,
+  disabled,
+}: {
+  label: string;
+  hint: string;
+  action: string;
+  onClick: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="group flex items-center gap-3 rounded-xl border border-lineSecondary px-4 py-3 text-left transition-colors hover:border-logoblue hover:bg-linePrimary/40 disabled:opacity-50"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold text-textcolor">{label}</span>
+        <span className="block truncate text-xs text-textColorThird">{hint}</span>
+      </span>
+      <span className="shrink-0 rounded-lg bg-logoblue px-3 py-1.5 text-sm font-semibold text-white group-hover:brightness-110">{action}</span>
+    </button>
   );
 }

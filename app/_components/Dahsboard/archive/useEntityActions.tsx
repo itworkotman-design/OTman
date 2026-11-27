@@ -38,6 +38,9 @@ export type EntityActionsOptions = {
   canCopy?: boolean;
   // Called after a successful delete, after onChanged.
   onDeleted?: () => void;
+  // Called after a successful "Move to folder", after onChanged, with the
+  // folder it went into.
+  onMoved?: (destinationFolderId: string) => void;
   // Restrict to a subset (in this order), e.g. the tree's menu.
   only?: EntityActionKey[];
   // Where the item itself lives. When given, Add shortcut creates the
@@ -202,6 +205,7 @@ export function useEntityActions({
   code,
   canCopy = canEdit,
   onDeleted,
+  onMoved,
   only,
   shortcutHere,
 }: EntityActionsOptions) {
@@ -469,7 +473,10 @@ export function useEntityActions({
           entityName={name}
           locale={locale}
           onClose={() => setMoveModalOpen(false)}
-          onMoved={onChanged}
+          onMoved={(destinationFolderId) => {
+            onChanged();
+            onMoved?.(destinationFolderId);
+          }}
         />
       )}
       {renameModalOpen && onChanged && (

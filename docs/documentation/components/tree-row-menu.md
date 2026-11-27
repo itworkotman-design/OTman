@@ -4,9 +4,12 @@ The ⋯ menu on folder and item rows in the archive explorer tree. It appears on
 
 ## Actions
 
-- **Rename, Pin/Unpin, Add shortcut (items only), Delete, Share (copy link).** Shortcut rows get Remove shortcut, Go to source and Share instead.
+- **Rename, Move to folder, Pin/Unpin, Add shortcut (items only), Delete, Share (copy link).** Shortcut rows get Move to folder, Remove shortcut, Go to source and Share instead.
 - **Who sees what:** viewers get Pin and Share; archive admins get everything. Rows under "Shared with me" only get Share.
-- **Move** is left out on purpose, because the tree moves things by dragging (see `archive-tree-dnd.md`).
+- **Move to folder** sits alongside dragging (see `archive-tree-dnd.md`), because dragging doesn't work on touch screens.
+  - It opens `MoveEntityModal`, which now passes the destination folder to `onMoved`.
+  - If the open page is the moved entry or inside it, the menu reloads the destination listing and `router.replace`s to the new code path (`hrefAfterMove`), like dragging does.
+- **Placement:** the menu is portalled to `<body>`, measured off-screen first, then placed with `placeMenu` (`menu-placement.md`). It opens below the ⋯ button, or flips above it near the bottom of the screen.
 
 ## Shared code
 

@@ -255,26 +255,66 @@ export function AddEntityModal({ locale, sections, onClose, onCreateFolder, onCr
               <label className={label}>{tr(locale, "Description", "Beskrivelse")}</label>
               <input className="customInput h-11 w-full" value={description} onChange={(e) => setDescription(e.target.value)} disabled={submitting} />
             </div>
+            {/* Section (optional): existing sections as tap-to-pick chips;
+                a new section is a button first, its name field only once
+                tapped. Without sections only that button shows. */}
             <div>
-              <label className={label}>{tr(locale, "Section", "Seksjon")}</label>
-              <select className="customInput h-11 w-full" value={sectionChoice} onChange={(e) => setSectionChoice(e.target.value)} disabled={submitting}>
-                <option value="">{tr(locale, "Ungrouped", "Ugruppert")}</option>
-                {sections.map((section) => (
-                  <option key={section.id} value={section.id}>
-                    {section.name}
-                  </option>
-                ))}
-                <option value={NEW_SECTION_VALUE}>{tr(locale, "New section...", "Ny seksjon...")}</option>
-              </select>
-              {sectionChoice === NEW_SECTION_VALUE && (
-                <input
-                  className="customInput mt-2 h-11 w-full"
-                  placeholder={tr(locale, "New section name", "Navn på ny seksjon")}
-                  value={newSectionName}
-                  onChange={(e) => setNewSectionName(e.target.value)}
-                  disabled={submitting}
-                  autoFocus
-                />
+              <span className={label}>{tr(locale, "Section (optional)", "Seksjon (valgfritt)")}</span>
+              {sectionChoice === NEW_SECTION_VALUE ? (
+                <div className="flex items-center gap-2">
+                  <input
+                    className="customInput h-11 min-w-0 flex-1"
+                    placeholder={tr(locale, "New section name", "Navn på ny seksjon")}
+                    value={newSectionName}
+                    onChange={(e) => setNewSectionName(e.target.value)}
+                    disabled={submitting}
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    className="shrink-0 px-2 text-sm text-textColorThird hover:text-textcolor"
+                    onClick={() => {
+                      setSectionChoice("");
+                      setNewSectionName("");
+                    }}
+                    disabled={submitting}
+                  >
+                    {tr(locale, "Cancel", "Avbryt")}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={tr(locale, "Section", "Seksjon")}>
+                  {sections.length > 0 &&
+                    [{ id: "", name: tr(locale, "No section", "Ingen seksjon") }, ...sections].map((section) => {
+                      const selected = sectionChoice === section.id;
+                      return (
+                        <button
+                          key={section.id || "none"}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => setSectionChoice(section.id)}
+                          disabled={submitting}
+                          className={`h-9 rounded-full border px-3.5 text-sm font-medium transition-colors ${
+                            selected
+                              ? "border-logoblue bg-logoblue text-white"
+                              : "border-lineSecondary bg-white text-textColorSecond hover:border-logoblue hover:text-logoblue"
+                          }`}
+                        >
+                          {section.name}
+                        </button>
+                      );
+                    })}
+                  <button
+                    type="button"
+                    onClick={() => setSectionChoice(NEW_SECTION_VALUE)}
+                    disabled={submitting}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-dashed border-lineSecondary px-3.5 text-sm font-medium text-textColorSecond transition-colors hover:border-logoblue hover:text-logoblue"
+                  >
+                    <span className="text-base leading-none">+</span>
+                    {tr(locale, "New section", "Ny seksjon")}
+                  </button>
+                </div>
               )}
             </div>
 

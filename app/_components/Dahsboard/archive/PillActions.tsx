@@ -89,7 +89,6 @@ export function PillActions({
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -115,17 +114,15 @@ export function PillActions({
 
   // Measure after the menu mounts (off-screen) so its real height decides
   // whether it opens below or above the button.
+  // Written straight to the element (no state → no extra render).
   useLayoutEffect(() => {
-    if (!mobileMenuOpen) {
-      setMenuPos(null);
-      return;
-    }
+    const popupEl = popupRef.current;
     const trigger = triggerRef.current?.getBoundingClientRect();
-    const popup = popupRef.current?.getBoundingClientRect();
-    if (!trigger || !popup) return;
-    setMenuPos(
-      placeMenu(trigger, { width: popup.width, height: popup.height }, { width: window.innerWidth, height: window.innerHeight }),
-    );
+    if (!mobileMenuOpen || !popupEl || !trigger) return;
+    const popup = popupEl.getBoundingClientRect();
+    const pos = placeMenu(trigger, { width: popup.width, height: popup.height }, { width: window.innerWidth, height: window.innerHeight });
+    popupEl.style.top = `${pos.top}px`;
+    popupEl.style.left = `${pos.left}px`;
   }, [mobileMenuOpen]);
 
   const { actions, modals, copied, canManageMutations, settingsLabel, moreLabel } = useEntityActions({
@@ -222,7 +219,7 @@ export function PillActions({
           createPortal(
           <div
             ref={popupRef}
-            style={{ position: "fixed", top: menuPos?.top ?? -9999, left: menuPos?.left ?? -9999 }}
+            style={{ position: "fixed", top: -9999, left: -9999 }}
             className="z-50 w-48 overflow-hidden rounded-2xl border border-lineSecondary bg-white text-left shadow-lg"
             onClick={(e) => e.stopPropagation()}
           >

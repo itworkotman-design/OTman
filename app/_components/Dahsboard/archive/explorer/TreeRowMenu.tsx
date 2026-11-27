@@ -9,17 +9,18 @@ import { DotsIcon, MENU_ITEM_CLASS, useEntityActions } from "@/app/_components/D
 import type { EntityActionKey } from "@/app/_components/Dahsboard/archive/entityActions";
 import { notifyArchiveContentsChanged, useArchiveExplorer } from "./ArchiveExplorerContext";
 import { ARCHIVE_BASE } from "./location";
+import { placeMenu } from "@/app/_components/Dahsboard/archive/menuPlacement";
+import { codeToUrlPath } from "@/app/_components/Dahsboard/archive/types";
+import { hrefAfterMove } from "./dragDrop";
 
 // The tree row's ⋯ menu: Rename, Pin, Add shortcut, Delete and Share (copy
 // link), plus Go to source on shortcut rows. Same handlers, rules and modals
 // as the main list's row actions (useEntityActions / entityActionKeys):
-// viewers get Pin + Share, archive admins everything. Moving is done by
-// dragging in the tree, so it isn't repeated here. The menu and its modals
-// are portalled to <body> so the pane's scroll container can't clip them
-// and the dashboard sidebar can't cover them.
-const TREE_MENU_ACTIONS: EntityActionKey[] = ["rename", "pin", "shortcut", "delete", "go-to-source", "copy"];
-// Folders and items are moved by dragging; shortcut rows also get "Move to
-// folder" (works on touch, where dragging doesn't).
+// viewers get Pin + Share, archive admins everything. "Move to folder" is
+// offered alongside dragging, since dragging doesn't work on touch screens.
+// The menu and its modals are portalled to <body> so the pane's scroll
+// container can't clip them and the dashboard sidebar can't cover them.
+const TREE_MENU_ACTIONS: EntityActionKey[] = ["rename", "move", "pin", "shortcut", "delete", "go-to-source", "copy"];
 const TREE_SHORTCUT_MENU_ACTIONS: EntityActionKey[] = ["move", "delete", "go-to-source", "copy"];
 
 const MENU_WIDTH = 200;
@@ -57,7 +58,6 @@ export function TreeRowMenu({
   const isArchiveAdmin = currentUser ? getModuleAccess(currentUser, "ARCHIVE").level === "ADMIN" : false;
 
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -88,17 +88,38 @@ export function TreeRowMenu({
         router.push(parent.startsWith(ARCHIVE_BASE) ? parent : ARCHIVE_BASE);
       }
     },
+    onMoved: (destinationFolderId) => {
+      // Moved the page you're on (or something it lives in): its code path
+      // changed, so follow it — same as dragging (ArchiveTreeDnd). A
+      // shortcut's own page URL doesn't change.
+      if (isShortcut || !explorer || !(pathname === href || pathname.startsWith(`${href}/`))) return;
+      void explorer.loadChildren(destinationFolderId, { force: true }).then((listing) => {
+        const newCode = (kind === "folder" ? listing?.folders : listing?.items)?.find((row) => row.id === id)?.code;
+        if (!newCode) return;
+        const next = hrefAfterMove(pathname, href, `${ARCHIVE_BASE}/${codeToUrlPath(newCode)}`);
+        if (next) router.replace(next);
+      });
+    },
     only: isShortcut ? TREE_SHORTCUT_MENU_ACTIONS : TREE_MENU_ACTIONS,
     // Windows-style: create the shortcut right next to the item, then the
     // user drags it where it should go (tree or main list).
     shortcutHere: folderId ? { folderId, sectionId: null } : undefined,
   });
 
+  // The menu first mounts off-screen; its measured height then decides
+  // whether it opens below the button or flips above it (see placeMenu).
+  // Written straight to the element (no state → no extra render).
   useLayoutEffect(() => {
-    if (!open || !buttonRef.current) return;
-    const rect = buttonRef.current.getBoundingClientRect();
-    const left = Math.min(Math.max(8, rect.right - MENU_WIDTH), window.innerWidth - MENU_WIDTH - 8);
-    setPosition({ top: rect.bottom + 4, left });
+    const menuEl = menuRef.current;
+    const trigger = buttonRef.current?.getBoundingClientRect();
+    if (!open || !menuEl || !trigger) return;
+    const pos = placeMenu(
+      trigger,
+      { width: MENU_WIDTH, height: menuEl.getBoundingClientRect().height },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+    menuEl.style.top = `${pos.top}px`;
+    menuEl.style.left = `${pos.left}px`;
   }, [open]);
 
   useEffect(() => {
@@ -155,12 +176,12 @@ export function TreeRowMenu({
       {typeof document !== "undefined" &&
         createPortal(
           <>
-            {open && position && (
+            {open && (
               <div
                 ref={menuRef}
                 role="menu"
                 className="fixed z-[60] overflow-hidden rounded-2xl border border-lineSecondary bg-white text-left shadow-lg"
-                style={{ top: position.top, left: position.left, width: MENU_WIDTH }}
+                style={{ top: -9999, left: -9999, width: MENU_WIDTH }}
               >
                 {actions.map((action) => (
                   <button
