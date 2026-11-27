@@ -4,7 +4,6 @@ import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
 import { AddEntityModal } from "@/app/_components/Dahsboard/archive/AddEntityModal";
-import { ArchiveSearchBar } from "@/app/_components/Dahsboard/archive/ArchiveSearchBar";
 import { useArchiveContentsChanged, useArchiveLocation, useArchivePinChanges, useSeedArchiveTree } from "@/app/_components/Dahsboard/archive/explorer/ArchiveExplorerContext";
 import { applyPinChange } from "@/app/_components/Dahsboard/archive/explorer/pins";
 import { mainListDragEntry, mainListDropTarget } from "@/app/_components/Dahsboard/archive/explorer/dragDrop";
@@ -324,16 +323,6 @@ export function FolderView({
           </div>
         </div>
         <EntityCodeLine code={linkMode.kind === "code" && !loading ? codePath.join(".") : null} description={folder?.description ?? null} locale={locale} />
-
-        {/* Desktop searches from the explorer's navigation pane; the pane is
-            a drawer on mobile, so the in-page search stays there. */}
-        <div className="w-full max-w-[400] lg:hidden">
-          <ArchiveSearchBar
-            scopeFolderId={folderId}
-            locale={locale}
-            placeholder={locale === "nb" ? "Søk i denne mappen" : "Search this folder"}
-          />
-        </div>
       </div>
 
       {error && (
@@ -363,7 +352,7 @@ export function FolderView({
                 fields={headerFields}
                 title={group.name}
               />
-              <div className="divide-y divide-lineSecondary border-y border-lineSecondary">
+              <div className="divide-y divide-lineSecondary">
                 {group.folders.map((childFolder) => {
                   const folderFields: PillField[] = [{ key: "entries", value: childFolder.entryCount }];
                   if (canEdit) folderFields.push({ key: "users", value: childFolder.viewerCount });

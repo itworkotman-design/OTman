@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { placeMenu } from "@/app/_components/Dahsboard/archive/menuPlacement";
 import { DotsIcon, ICON_BUTTON_CLASS, MENU_ITEM_CLASS, useEntityActions } from "@/app/_components/Dahsboard/archive/useEntityActions";
 
 type PillActionsProps = {
@@ -85,14 +87,45 @@ export function PillActions({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
     function handlePointerDown(e: PointerEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMobileMenuOpen(false);
+      const target = e.target as Node;
+      if (menuRef.current?.contains(target) || popupRef.current?.contains(target)) return;
+      setMobileMenuOpen(false);
+    }
+    // The menu is fixed-positioned, so it would drift from its button on
+    // scroll — just close it instead.
+    function close() {
+      setMobileMenuOpen(false);
     }
     document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [mobileMenuOpen]);
+
+  // Measure after the menu mounts (off-screen) so its real height decides
+  // whether it opens below or above the button.
+  useLayoutEffect(() => {
+    if (!mobileMenuOpen) {
+      setMenuPos(null);
+      return;
+    }
+    const trigger = triggerRef.current?.getBoundingClientRect();
+    const popup = popupRef.current?.getBoundingClientRect();
+    if (!trigger || !popup) return;
+    setMenuPos(
+      placeMenu(trigger, { width: popup.width, height: popup.height }, { width: window.innerWidth, height: window.innerHeight }),
+    );
   }, [mobileMenuOpen]);
 
   const { actions, modals, copied, canManageMutations, settingsLabel, moreLabel } = useEntityActions({
@@ -167,6 +200,7 @@ export function PillActions({
           text rows, since hover-reveal has no touch equivalent. */}
       <div ref={menuRef} className="relative shrink-0 px-3 sm:hidden">
         <button
+          ref={triggerRef}
           type="button"
           className={ICON_BUTTON_CLASS}
           onClick={(e) => {
@@ -181,9 +215,15 @@ export function PillActions({
           <DotsIcon />
         </button>
 
-        {mobileMenuOpen && (
+        {/* Portalled to <body> with fixed positioning: the section list
+            scrolls horizontally on phones, which would clip an absolutely
+            positioned dropdown. Flips above the button near the bottom. */}
+        {mobileMenuOpen &&
+          createPortal(
           <div
-            className="absolute right-0 top-[calc(100%+4px)] z-20 w-48 overflow-hidden rounded-2xl border border-lineSecondary bg-white text-left shadow-lg"
+            ref={popupRef}
+            style={{ position: "fixed", top: menuPos?.top ?? -9999, left: menuPos?.left ?? -9999 }}
+            className="z-50 w-48 overflow-hidden rounded-2xl border border-lineSecondary bg-white text-left shadow-lg"
             onClick={(e) => e.stopPropagation()}
           >
             {actions.map((action) => (
@@ -207,8 +247,9 @@ export function PillActions({
                 {settingsLabel}
               </Link>
             )}
-          </div>
-        )}
+          </div>,
+            document.body,
+          )}
       </div>
 
       {modals}
