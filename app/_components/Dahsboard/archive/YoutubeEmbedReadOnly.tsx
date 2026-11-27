@@ -51,6 +51,12 @@ export function YoutubeEmbedReadOnly({ sectionId, locale }: Props) {
     );
   }
 
+  return <YoutubeEmbedView url={url} title={title} />;
+}
+
+// The display alone — also drawn by YoutubeEmbedPanel from its staged url/
+// title when its section is closed in edit mode.
+export function YoutubeEmbedView({ url, title }: { url: string; title: string | null }) {
   const videoId = extractYoutubeVideoId(url);
   if (!videoId) return null;
 

@@ -51,6 +51,12 @@ export function TextFieldsReadOnly({ sectionId, locale }: Props) {
     );
   }
 
+  return <TextFieldsView fields={fields} locale={locale} />;
+}
+
+// The display alone — also drawn by TextFieldsPanel from its staged fields
+// when its section is closed in edit mode.
+export function TextFieldsView({ fields, locale }: { fields: { id: string; label: string; value: string }[]; locale: string }) {
   if (fields.length === 0) {
     return <p className="text-sm text-textColorThird">{locale === "nb" ? "Ingen tekstfelt" : "No text fields"}</p>;
   }

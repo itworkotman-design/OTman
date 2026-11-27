@@ -1,6 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { emptyNewSectionKeys } from "@/app/_components/Dahsboard/archive/emptySections";
+import {
+  EMPTY_SECTION_EDIT_STATE,
+  closeSection,
+  openNewSection,
+  openSection,
+  sectionDisplayMode,
+  type SectionEditState,
+} from "@/app/_components/Dahsboard/archive/sectionEditMode";
 import type { ArchiveContentSectionType } from "@prisma/client";
 import {
   DndContext,
@@ -139,6 +148,13 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Which sections show their editor / a staged preview / the plain
+  // item-page look (see sectionEditMode.ts). Keyed by section.key, which
+  // survives Save.
+  const [editState, setEditState] = useState<SectionEditState>(EMPTY_SECTION_EDIT_STATE);
+  // Sections that lost a file to a staged delete (the file itself is gone
+  // from `files`), so their preview keeps the "Unsaved" chip.
+  const [fileDeleteSectionIds, setFileDeleteSectionIds] = useState<Set<string>>(new Set());
 
   // Sections deleted locally but not yet confirmed with the server — removed
   // from `sections` immediately (optimistic hide), actually DELETEd only
@@ -252,6 +268,7 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
       setYoutubeEmbedDirty({});
       setPendingSectionDeletes(new Set());
       setPendingFileDeletes(new Set());
+      setFileDeleteSectionIds(new Set());
       setPendingDescriptions({});
       if (filesRes.ok && filesData?.ok) setFiles(filesData.files ?? []);
     } catch {
@@ -401,7 +418,33 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
   // first phase runs (see handleSave). `id: null` marks it pending.
   function handleAddSection(type: ArchiveContentSectionType) {
     const key = `pending-${crypto.randomUUID()}`;
+    // New sections that were added and left empty go away first.
+    const handleFor = (k: string) =>
+      titleHandles.current.get(k) ?? textFieldsHandles.current.get(k) ?? spreadsheetHandles.current.get(k) ?? youtubeEmbedHandles.current.get(k);
+    // handleDeleteSection also clears their dirty flags/handles, so Save
+    // doesn't stay enabled for a section that's gone.
+    for (const dropKey of emptyNewSectionKeys(
+      sections,
+      (k) => handleFor(k)?.hasContent() ?? false,
+      new Set(pendingUploads.map((u) => u.sectionKey)),
+    )) {
+      handleDeleteSection(dropKey);
+    }
     setSections((prev) => [...prev, { key, id: null, type, position: prev.length }]);
+    // Opens only the new one; other open sections close into their preview.
+    setEditState((prev) => openNewSection(prev, key));
+  }
+
+  // Drives the "Unsaved" chip: new, or anything staged for this section.
+  function isSectionUnsaved(section: ArchiveContentSectionRow): boolean {
+    const key = section.key;
+    return (
+      section.id === null ||
+      Boolean(textFieldsDirty[key] || spreadsheetDirty[key] || titleDirty[key] || youtubeEmbedDirty[key]) ||
+      pendingUploads.some((upload) => upload.sectionKey === key) ||
+      fileDeleteSectionIds.has(section.id) ||
+      files.some((file) => file.sectionId === section.id && file.id in pendingDescriptions)
+    );
   }
 
   // A pending (never-created) section just disappears with no bookkeeping.
@@ -467,6 +510,8 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
   // Hides the file immediately (optimistic); the actual soft-delete only
   // happens at Save time. Reversible for free by just not clicking Save.
   function handleDeleteFile(fileId: string) {
+    const sectionId = files.find((f) => f.id === fileId)?.sectionId;
+    if (sectionId) setFileDeleteSectionIds((prev) => new Set(prev).add(sectionId));
     setFiles((prev) => prev.filter((f) => f.id !== fileId));
     setPendingFileDeletes((prev) => new Set(prev).add(fileId));
     setPendingDescriptions((prev) => {
@@ -785,6 +830,7 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
       );
       setPendingSectionDeletes(new Set());
       setPendingFileDeletes(new Set());
+      setFileDeleteSectionIds(new Set());
 
       // 4. Persist the final order, if it changed. `resolvedSections` already
       // excludes anything just deleted above, so this now matches exactly
@@ -911,6 +957,10 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
               <ContentSectionCard
                 key={section.key}
                 section={section}
+                mode={sectionDisplayMode(section, editState)}
+                unsaved={isSectionUnsaved(section)}
+                onEdit={(key) => setEditState((prev) => openSection(prev, key))}
+                onClose={(key) => setEditState((prev) => closeSection(prev, key))}
                 index={index}
                 total={sections.length}
                 locale={locale}

@@ -50,6 +50,12 @@ export function TitleReadOnly({ sectionId, locale }: Props) {
     );
   }
 
+  return <TitleView text={text} />;
+}
+
+// The display alone — also drawn by TitlePanel from its staged text when its
+// section is closed in edit mode (see sectionEditMode.ts).
+export function TitleView({ text }: { text: string }) {
   if (isEmptyHtml(text)) {
     return null;
   }

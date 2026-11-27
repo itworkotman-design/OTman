@@ -2,12 +2,15 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { extractYoutubeVideoId, buildYoutubeEmbedUrl } from "@/lib/docArchive/youtubeUtil";
+import { YoutubeEmbedView } from "@/app/_components/Dahsboard/archive/YoutubeEmbedReadOnly";
 
 export type YoutubeEmbedPanelHandle = {
   // Takes the section's real id as a call-time argument — same reasoning as
   // TitlePanelHandle.flushPendingChanges (a pending section has no real id
   // until Save's first phase creates it).
   flushPendingChanges: (sectionId: string) => Promise<void>;
+  // Link or title entered? (Empty new sections are dropped — emptySections.ts.)
+  hasContent: () => boolean;
 };
 
 type YoutubeEmbedPanelProps = {
@@ -16,6 +19,9 @@ type YoutubeEmbedPanelProps = {
   sectionId: string | null;
   locale: string;
   onDirtyChange?: (dirty: boolean) => void;
+  // Section closed in edit mode: stay mounted (keeps the staged url/title)
+  // but draw the item-page look instead of the inputs.
+  previewing?: boolean;
 };
 
 // A single YouTube embed content section — structurally the same as
@@ -24,7 +30,7 @@ type YoutubeEmbedPanelProps = {
 // extractYoutubeVideoId the server re-checks on save, and shows a live
 // preview iframe the moment the pasted URL parses.
 export const YoutubeEmbedPanel = forwardRef<YoutubeEmbedPanelHandle, YoutubeEmbedPanelProps>(
-  function YoutubeEmbedPanel({ sectionId, locale, onDirtyChange }, ref) {
+  function YoutubeEmbedPanel({ sectionId, locale, onDirtyChange, previewing = false }, ref) {
     const [url, setUrl] = useState("");
     const [title, setTitle] = useState("");
     const [savedSnapshot, setSavedSnapshot] = useState<{ url: string; title: string } | null>(null);
@@ -86,6 +92,7 @@ export const YoutubeEmbedPanel = forwardRef<YoutubeEmbedPanelHandle, YoutubeEmbe
     }, [dirty]);
 
     useImperativeHandle(ref, () => ({
+      hasContent: () => url.trim().length > 0 || title.trim().length > 0,
       async flushPendingChanges(resolvedSectionId: string) {
         if (!dirty) return;
 
@@ -112,6 +119,8 @@ export const YoutubeEmbedPanel = forwardRef<YoutubeEmbedPanelHandle, YoutubeEmbe
     if (loading) {
       return <p className="text-sm text-textColorThird">{locale === "nb" ? "Laster..." : "Loading..."}</p>;
     }
+
+    if (previewing) return <YoutubeEmbedView url={url.trim()} title={title} />;
 
     const trimmed = url.trim();
     const videoId = trimmed ? extractYoutubeVideoId(trimmed) : null;

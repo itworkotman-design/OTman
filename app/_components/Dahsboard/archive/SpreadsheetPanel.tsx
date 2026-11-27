@@ -26,6 +26,7 @@ import {
 import { importSpreadsheetFromExcelFile } from "@/lib/docArchive/spreadsheetExcel";
 import { SheetSizingContext, SizedCell, SizedRow, SizedTable, beginResizeDrag } from "@/app/_components/Dahsboard/archive/spreadsheetGrid";
 import { takePickedFiles } from "@/app/_components/Dahsboard/archive/takePickedFiles";
+import { SpreadsheetView } from "@/app/_components/Dahsboard/archive/SpreadsheetReadOnly";
 
 // Preset fill-color swatches offered in the toolbar, alongside a native
 // color picker for anything else — soft/pastel so text stays readable on
@@ -55,6 +56,8 @@ export type SpreadsheetPanelHandle = {
   // TextFieldsPanelHandle.flushPendingAdds (a pending section has no real id
   // until Save's first phase creates it).
   flushPendingChanges: (sectionId: string) => Promise<void>;
+  // Any cell filled in? (Empty new sections are dropped — emptySections.ts.)
+  hasContent: () => boolean;
 };
 
 type SpreadsheetPanelProps = {
@@ -63,6 +66,9 @@ type SpreadsheetPanelProps = {
   sectionId: string | null;
   locale: string;
   onDirtyChange?: (dirty: boolean) => void;
+  // Section closed in edit mode: stay mounted (keeps the staged sheet) but
+  // draw the item-page look instead of the editable grid.
+  previewing?: boolean;
 };
 
 function columnIndexToLetters(index: number): string {
@@ -285,7 +291,7 @@ function SheetCornerIndicator({ selected, onSelect }: CornerIndicatorProps) {
 // padding unfilled (a colored rectangle with a plain "halo" around it), and
 // that fix is what made it worth exposing a color picker here.
 export const SpreadsheetPanel = forwardRef<SpreadsheetPanelHandle, SpreadsheetPanelProps>(function SpreadsheetPanel(
-  { sectionId, locale, onDirtyChange },
+  { sectionId, locale, onDirtyChange, previewing = false },
   ref,
 ) {
   const [columnNames, setColumnNames] = useState<string[]>([]);
@@ -403,6 +409,7 @@ export const SpreadsheetPanel = forwardRef<SpreadsheetPanelHandle, SpreadsheetPa
   }, [dirty]);
 
   useImperativeHandle(ref, () => ({
+    hasContent: () => cells.some((row) => row.some((cell) => String(cell?.value ?? "").trim().length > 0)),
     async flushPendingChanges(resolvedSectionId: string) {
       if (!dirty) return;
 
@@ -543,6 +550,10 @@ export const SpreadsheetPanel = forwardRef<SpreadsheetPanelHandle, SpreadsheetPa
 
   if (loading) {
     return <p className="text-sm text-textColorThird">{locale === "nb" ? "Laster..." : "Loading..."}</p>;
+  }
+
+  if (previewing) {
+    return <SpreadsheetView data={{ columnNames, cells, columnWidths, rowHeights }} locale={locale} />;
   }
 
   return (

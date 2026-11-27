@@ -2,12 +2,15 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { RichTextEditorField } from "@/app/_components/Dahsboard/RichTextEditorField";
+import { TitleView } from "@/app/_components/Dahsboard/archive/TitleReadOnly";
 
 export type TitlePanelHandle = {
   // Takes the section's real id as a call-time argument — same reasoning as
   // SpreadsheetPanelHandle.flushPendingChanges (a pending section has no
   // real id until Save's first phase creates it).
   flushPendingChanges: (sectionId: string) => Promise<void>;
+  // Anything typed? (Empty new sections are dropped — see emptySections.ts.)
+  hasContent: () => boolean;
 };
 
 type TitlePanelProps = {
@@ -18,6 +21,9 @@ type TitlePanelProps = {
   onDirtyChange?: (dirty: boolean) => void;
   // Header slot for the formatting toolbar (see ContentSectionCard).
   toolbarTarget?: HTMLElement | null;
+  // Section closed in edit mode: stay mounted (keeps the staged text) but
+  // draw the item-page look instead of the editor.
+  previewing?: boolean;
 };
 
 // A single rich-text heading content section — the simplest of the four
@@ -28,7 +34,7 @@ type TitlePanelProps = {
 // SpreadsheetPanel: nothing hits the network until the page-level Save
 // button flushes it via flushPendingChanges.
 export const TitlePanel = forwardRef<TitlePanelHandle, TitlePanelProps>(function TitlePanel(
-  { sectionId, locale, onDirtyChange, toolbarTarget },
+  { sectionId, locale, onDirtyChange, toolbarTarget, previewing = false },
   ref,
 ) {
   const [text, setText] = useState("");
@@ -110,6 +116,7 @@ export const TitlePanel = forwardRef<TitlePanelHandle, TitlePanelProps>(function
   }, [dirty]);
 
   useImperativeHandle(ref, () => ({
+    hasContent: () => text.replace(/<[^>]*>/g, "").trim().length > 0,
     async flushPendingChanges(resolvedSectionId: string) {
       if (!dirty) return;
 
@@ -136,6 +143,8 @@ export const TitlePanel = forwardRef<TitlePanelHandle, TitlePanelProps>(function
   if (loading) {
     return <p className="text-sm text-textColorThird">{locale === "nb" ? "Laster..." : "Loading..."}</p>;
   }
+
+  if (previewing) return <TitleView text={text} />;
 
   return (
     <div>

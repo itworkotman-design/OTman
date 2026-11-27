@@ -3,6 +3,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { RichTextEditorField } from "@/app/_components/Dahsboard/RichTextEditorField";
 import { sanitizeBlogHtml } from "@/lib/blog/sanitizeRichText";
+import { TextFieldsView } from "@/app/_components/Dahsboard/archive/TextFieldsReadOnly";
 
 function isEmptyHtml(html: string): boolean {
   return html.replace(/<[^>]*>/g, "").trim().length === 0;
@@ -25,6 +26,8 @@ export type TextFieldsPanelHandle = {
   // without ever changing this component's `key`, which would remount it
   // and lose any other staged state.
   flushPendingChanges: (sectionId: string) => Promise<void>;
+  // Any non-empty field? (Empty new sections are dropped — emptySections.ts.)
+  hasContent: () => boolean;
 };
 
 type TextFieldsPanelProps = {
@@ -37,6 +40,9 @@ type TextFieldsPanelProps = {
   // (ContentSectionList) knows to show up — mirrors website/BlogSectionList
   // .tsx's onDraftChange reporting pattern.
   onDirtyChange?: (dirty: boolean) => void;
+  // Section closed in edit mode: stay mounted (keeps everything staged) but
+  // draw the item-page look of the staged fields instead of the editor.
+  previewing?: boolean;
 };
 
 // Multiple named text fields inside one Text-fields content section — the
@@ -51,7 +57,7 @@ type TextFieldsPanelProps = {
 // (exposed via ref) is what ContentSectionList's page-level Save button
 // calls to actually persist everything staged here at once.
 export const TextFieldsPanel = forwardRef<TextFieldsPanelHandle, TextFieldsPanelProps>(function TextFieldsPanel(
-  { sectionId, locale, onDirtyChange },
+  { sectionId, locale, onDirtyChange, previewing = false },
   ref,
 ) {
   const [fields, setFields] = useState<ArchiveTextFieldRow[]>([]);
@@ -110,6 +116,9 @@ export const TextFieldsPanel = forwardRef<TextFieldsPanelHandle, TextFieldsPanel
   }, [pendingFields, pendingEdits, pendingDeleteIds]);
 
   useImperativeHandle(ref, () => ({
+    hasContent: () =>
+      fields.some((field) => !pendingDeleteIds.has(field.id)) ||
+      pendingFields.some((field) => !isEmptyHtml(field.label) || !isEmptyHtml(field.value)),
     async flushPendingChanges(resolvedSectionId: string) {
       if (pendingFields.length === 0 && Object.keys(pendingEdits).length === 0 && pendingDeleteIds.size === 0) return;
 
@@ -222,6 +231,22 @@ export const TextFieldsPanel = forwardRef<TextFieldsPanelHandle, TextFieldsPanel
   }
 
   const visibleFields = fields.filter((field) => !pendingDeleteIds.has(field.id));
+
+  if (previewing) {
+    // What Save would produce: staged edits applied (including one still
+    // open in its editor), plus new fields that aren't completely empty.
+    const previewFields = [
+      ...visibleFields.map((field) =>
+        editingId === field.id
+          ? { id: field.id, label: editLabel, value: editValue }
+          : { id: field.id, label: pendingEdits[field.id]?.label ?? field.label, value: pendingEdits[field.id]?.value ?? field.value },
+      ),
+      ...pendingFields
+        .filter((field) => !isEmptyHtml(field.label) || !isEmptyHtml(field.value))
+        .map((field) => ({ id: field.tempId, label: field.label, value: field.value })),
+    ];
+    return <TextFieldsView fields={previewFields} locale={locale} />;
+  }
 
   return (
     <div className="flex flex-col gap-3">

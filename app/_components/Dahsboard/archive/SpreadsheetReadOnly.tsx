@@ -70,6 +70,12 @@ export function SpreadsheetReadOnly({ sectionId, locale }: Props) {
     };
   }, [sectionId]);
 
+  return <SpreadsheetView data={data} loading={loading} locale={locale} />;
+}
+
+// The display alone — also drawn by SpreadsheetPanel from its staged sheet
+// when its section is closed in edit mode.
+export function SpreadsheetView({ data, loading = false, locale }: { data: SpreadsheetData | null; loading?: boolean; locale: string }) {
   const readOnlyCells = useMemo<ReadOnlyCell[][]>(
     () => (data ? data.cells.map((row) => row.map((cell): ReadOnlyCell => ({ ...cell, readOnly: true }))) : []),
     [data],

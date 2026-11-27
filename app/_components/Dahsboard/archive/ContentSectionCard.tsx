@@ -13,6 +13,8 @@ import { YoutubeEmbedPanel, type YoutubeEmbedPanelHandle } from "@/app/_componen
 import { getContentSectionLabel } from "@/lib/docArchive/contentSectionLabels";
 import { takePickedFiles } from "@/app/_components/Dahsboard/archive/takePickedFiles";
 import { AddFilesDropzone, FILE_ICON_BUTTON_CLASS, FileList, FileListRow } from "@/app/_components/Dahsboard/archive/FileListRow";
+import { ContentSectionReadOnly } from "@/app/_components/Dahsboard/archive/ItemContentSections";
+import type { SectionDisplayMode } from "@/app/_components/Dahsboard/archive/sectionEditMode";
 
 // `key` is what dnd-kit/React reconciliation use — stable for a section's
 // whole lifetime. `id` is the real, server-side id and is `null` for a
@@ -53,6 +55,14 @@ export type PendingUploadRow = {
 
 type Props = {
   section: ArchiveContentSectionRow;
+  // "readonly"/"preview" → the section shows as on the item page, under a
+  // small bar with a drag handle and a pencil (onEdit); "editor" → the full
+  // editor card with a Close button (onClose). See sectionEditMode.ts.
+  mode: SectionDisplayMode;
+  // Has staged changes (or is new) — keeps the "Unsaved" chip in preview.
+  unsaved: boolean;
+  onEdit: (key: string) => void;
+  onClose: (key: string) => void;
   index: number;
   total: number;
   locale: string;
@@ -77,6 +87,10 @@ type Props = {
 
 export function ContentSectionCard({
   section,
+  mode,
+  unsaved,
+  onEdit,
+  onClose,
   index,
   total,
   locale,
@@ -115,12 +129,57 @@ export function ContentSectionCard({
     onDelete(section.key);
   }
 
+  const editing = mode === "editor";
+  const previewing = mode === "preview";
+  const editLabel = locale === "nb" ? `Rediger ${label.name.toLowerCase()}` : `Edit ${label.name.toLowerCase()}`;
+  const unsavedChip = (
+    <span className="rounded-full bg-logoblue/10 px-2 py-0.5 text-xs font-normal text-logoblue">
+      {locale === "nb" ? "Ikke lagret" : "Unsaved"}
+    </span>
+  );
+
+  // One element tree for all three modes — the header slot swaps, but the
+  // body (and the panel inside it) stays at the same position, so closing a
+  // section never remounts its panel and never loses what it has staged.
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={`customContainer p-0! ${isDragging ? "opacity-50" : ""}`}
+      className={`${
+        editing
+          ? "customContainer p-0!"
+          : "rounded-xl outline-1 outline-offset-4 outline-transparent transition-[outline-color] hover:outline-dashed hover:outline-lineSecondary"
+      } ${isDragging ? "opacity-50" : ""}`}
     >
+      {!editing ? (
+        // Preview bar: above the content (not over it) so it never covers
+        // anything, e.g. the spreadsheet's Export button.
+        <div className="mb-1.5 flex items-center justify-end gap-1.5">
+          {unsaved && unsavedChip}
+          <button
+            type="button"
+            aria-label={locale === "nb" ? "Dra for å endre rekkefølge" : "Drag to reorder"}
+            title={locale === "nb" ? "Dra for å endre rekkefølge" : "Drag to reorder"}
+            className="grid h-8 w-8 cursor-grab touch-none place-items-center rounded-full text-textColorSecond hover:bg-black/5"
+            {...attributes}
+            {...listeners}
+          >
+            ⠿
+          </button>
+          <button
+            type="button"
+            onClick={() => onEdit(section.key)}
+            aria-label={editLabel}
+            title={editLabel}
+            className="grid h-8 w-8 place-items-center rounded-full border border-lineSecondary bg-white text-logoblue shadow-sm transition-colors hover:bg-logoblue hover:text-white"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 20h4l10.5-10.5a2.12 2.12 0 0 0-3-3L5 17v3z" />
+              <path d="m13.5 7.5 3 3" />
+            </svg>
+          </button>
+        </div>
+      ) : (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-lineSecondary px-2 py-1.5">
         <button
           type="button"
@@ -135,11 +194,7 @@ export function ContentSectionCard({
         <div className="flex shrink-0 items-center gap-2">
           <ContentSectionTypeIcon type={section.type} className="h-5 w-5 shrink-0 text-logoblue" />
           <span className="font-semibold text-logoblue">{label.name}</span>
-          {section.id === null && (
-            <span className="rounded-full bg-logoblue/10 px-2 py-0.5 text-xs font-normal text-logoblue">
-              {locale === "nb" ? "Ikke lagret" : "Unsaved"}
-            </span>
-          )}
+          {unsaved && unsavedChip}
         </div>
 
         {/* Formatting toolbar slot, right of the section name — the Title
@@ -182,16 +237,35 @@ export function ContentSectionCard({
               {locale === "nb" ? "Avbryt" : "Cancel"}
             </button>
           ) : null}
+          {/* Back to the item-page look; staged edits are kept (and Save
+              still saves them). */}
+          <button
+            type="button"
+            className="customButtonEnabled px-3! py-1! text-xs"
+            onClick={() => {
+              setConfirmingDelete(false);
+              onClose(section.key);
+            }}
+            title={locale === "nb" ? "Se hvordan den ser ut (endringer beholdes til du lagrer)" : "See how it looks (changes are kept until you save)"}
+          >
+            {locale === "nb" ? "Lukk" : "Close"}
+          </button>
         </div>
       </div>
+      )}
 
-      <div className="px-3 py-2.5">
-        {section.type === "TITLE" ? (
+      <div className={editing ? "px-3 py-2.5" : ""}>
+        {mode === "readonly" ? (
+          <ContentSectionReadOnly section={section} files={files} locale={locale} />
+        ) : previewing && (section.type === "FILES" || section.type === "IMAGES") ? (
+          <ContentSectionReadOnly section={section} files={files} pendingUploads={pendingUploads} locale={locale} />
+        ) : section.type === "TITLE" ? (
           <TitlePanel
             ref={(handle) => titleHandleRef?.(section.key, handle)}
             sectionId={section.id}
             locale={locale}
             toolbarTarget={toolbarSlot}
+            previewing={previewing}
             onDirtyChange={(dirty) => onTitleDirtyChange?.(section.key, dirty)}
           />
         ) : section.type === "TEXT_FIELDS" ? (
@@ -199,6 +273,7 @@ export function ContentSectionCard({
             ref={(handle) => textFieldsHandleRef?.(section.key, handle)}
             sectionId={section.id}
             locale={locale}
+            previewing={previewing}
             onDirtyChange={(dirty) => onTextFieldsDirtyChange?.(section.key, dirty)}
           />
         ) : section.type === "SPREADSHEET" ? (
@@ -206,6 +281,7 @@ export function ContentSectionCard({
             ref={(handle) => spreadsheetHandleRef?.(section.key, handle)}
             sectionId={section.id}
             locale={locale}
+            previewing={previewing}
             onDirtyChange={(dirty) => onSpreadsheetDirtyChange?.(section.key, dirty)}
           />
         ) : section.type === "YOUTUBE" ? (
@@ -213,6 +289,7 @@ export function ContentSectionCard({
             ref={(handle) => youtubeEmbedHandleRef?.(section.key, handle)}
             sectionId={section.id}
             locale={locale}
+            previewing={previewing}
             onDirtyChange={(dirty) => onYoutubeEmbedDirtyChange?.(section.key, dirty)}
           />
         ) : section.type === "IMAGES" ? (
