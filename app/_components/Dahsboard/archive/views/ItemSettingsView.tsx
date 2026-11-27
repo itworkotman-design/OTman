@@ -358,21 +358,26 @@ export function ItemSettingsView({ itemId, codePath }: { itemId: string; codePat
                 : itemControlTabs[0]?.id;
               return (
                 <>
-                  <div className="mb-6 flex gap-2 border-b border-lineSecondary">
+                  {/* Phone: tabs share the width equally, icon above a small
+                      label, so they never run off screen. sm+: a normal row. */}
+                  <div className="mb-6 flex border-b border-lineSecondary sm:gap-2">
                     {itemControlTabs.map((tab) => (
                       <button
                         key={tab.id}
                         type="button"
                         onClick={() => setActiveControlTab(tab.id)}
-                        className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+                        className={`-mb-px flex min-w-0 flex-1 flex-col items-center gap-1 border-b-2 px-1 py-2 text-xs font-medium transition-colors sm:flex-none sm:flex-row sm:gap-2 sm:px-4 sm:text-sm ${
                           effectiveTab === tab.id
                             ? "border-logoblue text-logoblue"
                             : "border-transparent text-textColorThird hover:text-textColorSecond"
                         }`}
                       >
-                        <SettingsTabIcon id={tab.id} />
-                        {tab.title}
-                        {"dotColor" in tab && <span className={`h-2 w-2 rounded-full ${tab.dotColor}`} />}
+                        <span className="flex items-center gap-1">
+                          <SettingsTabIcon id={tab.id} />
+                          {"dotColor" in tab && <span className={`h-2 w-2 rounded-full sm:hidden ${tab.dotColor}`} />}
+                        </span>
+                        <span className="max-w-full truncate">{tab.title}</span>
+                        {"dotColor" in tab && <span className={`hidden h-2 w-2 rounded-full sm:inline-block ${tab.dotColor}`} />}
                       </button>
                     ))}
                   </div>

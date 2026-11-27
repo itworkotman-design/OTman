@@ -103,27 +103,6 @@ function DeleteIcon() {
   );
 }
 
-function ExpandIcon() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M8 3H5a2 2 0 0 0-2 2v3" />
-      <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
-      <path d="M3 16v3a2 2 0 0 0 2 2h3" />
-      <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
-    </svg>
-  );
-}
-
 // Text under a thumbnail. Editing (settings / item edit mode) shows the file
 // name — the description has its own input there. The read view shows only
 // the description (nothing at all when there isn't one), never the file name.
@@ -161,20 +140,13 @@ export function ImagePreviewGrid({
       <div
         className={
           uniformHeight
-            ? `relative flex flex-wrap items-start ${gap ? "gap-3" : "gap-0"}`
+            ? // Phone: always a 2-column grid — each image half the width,
+              // even a lone one.
+              // sm and up: a row of fixed-height, natural-width tiles.
+              `grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-start ${gap ? "sm:gap-3" : "sm:gap-0"}`
             : `grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] ${gap ? "gap-3" : "gap-0"}`
         }
       >
-        {/* One "opens a viewer" hint for the whole section rather than one
-            per thumbnail — tapping any individual image still opens the
-            lightbox at that image, this is purely a mobile-only visual cue. */}
-        {uniformHeight && images.length > 0 && (
-          <div className="pointer-events-none absolute inset-0 z-1 flex items-center justify-center bg-black/30 sm:hidden">
-            <span className="rounded-full bg-black/50 p-2 text-white">
-              <ExpandIcon />
-            </span>
-          </div>
-        )}
         {leading}
         {images.map((image, index) => (
           <div key={image.id} className="group relative">
@@ -183,20 +155,24 @@ export function ImagePreviewGrid({
               onClick={() => setActiveIndex(index)}
               className={`rounded-xl text-left transition-colors ${
                 uniformHeight
-                  ? "p-0 sm:border sm:border-lineSecondary sm:p-3 sm:pb-14 sm:hover:border-logoblue"
+                  ? "block w-full p-0 sm:w-auto sm:border sm:border-lineSecondary sm:p-3 sm:pb-14 sm:hover:border-logoblue"
                   : "w-full border border-lineSecondary p-3 hover:border-logoblue"
               }`}
             >
               {uniformHeight ? (
-                // Small on phone, flush against its neighbors (no padding/
-                // border) — this is just a tap target to open the full
-                // ImagePreviewGrid lightbox below, not a place to actually
-                // look at the image, so the caption stays hidden and a dim
-                // overlay + expand icon signals "opens a viewer" until sm:,
-                // where it reverts to a normal bordered/captioned tile.
-                <div className="relative mx-auto inline-block">
+                // Phone: a half-width square crop (keeps rows even), caption
+                // underneath; tapping opens the full image. sm and up:
+                // a bordered, captioned tile at a fixed height.
+                <div className="relative sm:mx-auto sm:inline-block">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={image.src} alt={image.alt} className="h-16 w-auto object-contain sm:h-64" />
+                  <img
+                    src={image.src}
+                    alt={image.alt}
+                    className="aspect-square w-full rounded-lg bg-black/5 object-cover sm:aspect-auto sm:h-64 sm:w-auto sm:rounded-none sm:bg-transparent sm:object-contain"
+                  />
+                  <div className="mt-1 sm:hidden">
+                    <ImageCaption image={image} editing={Boolean(onDescriptionChange)} />
+                  </div>
                   {/* Pinned to this wrapper's own (image-derived) width via
                       absolute positioning, so long captions truncate instead
                       of stretching the tile wider than the image. */}

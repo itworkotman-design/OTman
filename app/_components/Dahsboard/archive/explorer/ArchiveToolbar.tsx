@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CopyUrlButton } from "@/app/_components/Dahsboard/archive/CopyUrlButton";
 import { codeToUrlPath } from "@/app/_components/Dahsboard/archive/types";
 import { ROOT_FOLDER_KEY, useArchiveExplorer } from "./ArchiveExplorerContext";
 import { ARCHIVE_BASE, parseAddressInput, type AddressCrumb, type ArchiveLocation } from "./location";
+import { fitCrumbs } from "./fitCrumbs";
+
+// The "…" crumb that stands in for path folders that don't fit.
+const ELLIPSIS_KEY = "__hidden-crumbs";
+const ELLIPSIS_WIDTH = 28;
 
 // Explorer-style command bar above archive content: nav-pane toggle,
 // Back/Forward/Up/Refresh, and an address bar whose crumbs each have a ▸
@@ -103,11 +108,32 @@ function AddressBar({ locale, location }: { locale: string; location: ArchiveLoc
     };
   }, [openMenu]);
 
-  // Long paths: keep the deepest crumbs in view, like Explorer does.
-  const crumbsKey = location.crumbs.map((crumb) => crumb.key).join("|");
-  useLayoutEffect(() => {
-    const el = crumbsRef.current;
-    if (el) el.scrollLeft = el.scrollWidth;
+  // Long paths, Explorer-style (fitCrumbs.ts): first the "Archive" label
+  // goes (its icon stays), then the crumbs after it collapse into a "…"
+  // menu, keeping the deepest ones. Every crumb — plus an icon-only root,
+  // measured last — is measured in an invisible copy of the row
+  // (measureRef); a ResizeObserver re-fits whenever the bar or the crumbs
+  // change size.
+  const measureRef = useRef<HTMLDivElement>(null);
+  const hintRef = useRef<HTMLSpanElement>(null);
+  const [fitState, setFitState] = useState({ compactRoot: false, hidden: 0 });
+  const crumbsKey = location.crumbs.map((crumb) => `${crumb.key}:${crumb.label}`).join("|");
+  useEffect(() => {
+    const container = crumbsRef.current;
+    const measure = measureRef.current;
+    if (!container || !measure) return;
+    function fit() {
+      if (!container || !measure) return;
+      const measured = Array.from(measure.children, (child) => (child as HTMLElement).getBoundingClientRect().width);
+      const rootCompactWidth = measured.pop() ?? 0;
+      const available = container.clientWidth - (hintRef.current?.getBoundingClientRect().width ?? 0) - 4;
+      const next = fitCrumbs(measured, rootCompactWidth, available, ELLIPSIS_WIDTH);
+      setFitState((prev) => (prev.compactRoot === next.compactRoot && prev.hidden === next.hidden ? prev : next));
+    }
+    const observer = new ResizeObserver(fit);
+    observer.observe(container);
+    observer.observe(measure);
+    return () => observer.disconnect();
   }, [crumbsKey, editing]);
 
   function startEditing() {
@@ -129,6 +155,12 @@ function AddressBar({ locale, location }: { locale: string; location: ArchiveLoc
 
   const rootCrumb: AddressCrumb = { key: "root", label: t("Arkiv", "Archive"), href: ARCHIVE_BASE, folderId: ROOT_FOLDER_KEY };
   const crumbs = [rootCrumb, ...location.crumbs];
+  // The root always shows (icon-only once compact); the crumbs right after
+  // it are the ones that hide. Clamped in case the path got shorter before
+  // the observer re-fitted.
+  const hidden = Math.min(fitState.hidden, Math.max(0, crumbs.length - 2));
+  const hiddenCrumbs = crumbs.slice(1, 1 + hidden);
+  const visibleCrumbs = [crumbs[0], ...crumbs.slice(1 + hidden)];
 
   return (
     <div
@@ -158,19 +190,50 @@ function AddressBar({ locale, location }: { locale: string; location: ArchiveLoc
         />
       ) : (
         <>
-          <div ref={crumbsRef} className="flex min-w-0 flex-1 items-center overflow-x-auto pl-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {crumbs.map((crumb, index) => (
-              <Crumb
-                key={crumb.key}
-                crumb={crumb}
-                isLast={index === crumbs.length - 1}
-                isFirst={index === 0}
-                menuOpen={openMenu === crumb.key}
-                onToggleMenu={() => setOpenMenu((current) => (current === crumb.key ? null : crumb.key))}
-                locale={locale}
-              />
+          <div ref={crumbsRef} className="relative flex min-w-0 flex-1 items-center overflow-hidden pl-1">
+            {/* Invisible copy of the full row, only for measuring widths. */}
+            <div ref={measureRef} data-crumb-measure inert aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 flex whitespace-nowrap">
+              {crumbs.map((crumb, index) => (
+                <Crumb key={crumb.key} crumb={crumb} isFirst={index === 0} isLast={index === crumbs.length - 1} menuOpen={false} onToggleMenu={() => {}} locale={locale} />
+              ))}
+              {/* Must stay last: the icon-only root (see fit()). */}
+              <Crumb crumb={rootCrumb} isFirst compact isLast={crumbs.length === 1} menuOpen={false} onToggleMenu={() => {}} locale={locale} />
+            </div>
+            {visibleCrumbs.map((crumb, index) => (
+              <Fragment key={crumb.key}>
+                <Crumb
+                  crumb={crumb}
+                  isLast={index === visibleCrumbs.length - 1}
+                  isFirst={index === 0}
+                  compact={index === 0 && fitState.compactRoot}
+                  menuOpen={openMenu === crumb.key}
+                  onToggleMenu={() => setOpenMenu((current) => (current === crumb.key ? null : crumb.key))}
+                  locale={locale}
+                />
+                {index === 0 && hiddenCrumbs.length > 0 && (
+                  <button
+                    type="button"
+                    data-crumb-key={ELLIPSIS_KEY}
+                    onClick={() => setOpenMenu((current) => (current === ELLIPSIS_KEY ? null : ELLIPSIS_KEY))}
+                    aria-haspopup="menu"
+                    aria-expanded={openMenu === ELLIPSIS_KEY}
+                    aria-label={t("Vis skjulte mapper i stien", "Show hidden folders in the path")}
+                    title={hiddenCrumbs.map((crumb) => crumb.label).join(" › ")}
+                    className={`grid h-7 shrink-0 place-items-center rounded px-1 text-[13px] text-textColorThird hover:bg-linePrimary hover:text-textcolor ${
+                      openMenu === ELLIPSIS_KEY ? "bg-linePrimary text-textcolor" : ""
+                    }`}
+                    style={{ width: ELLIPSIS_WIDTH }}
+                  >
+                    …
+                  </button>
+                )}
+              </Fragment>
             ))}
-            {location.hint && <span className="ml-1 shrink-0 whitespace-nowrap text-xs text-textColorThird">{location.hint}</span>}
+            {location.hint && (
+              <span ref={hintRef} className="ml-1 shrink-0 whitespace-nowrap text-xs text-textColorThird">
+                {location.hint}
+              </span>
+            )}
           </div>
           {/* The empty stretch of the bar switches to typed-address mode. */}
           <button
@@ -185,7 +248,12 @@ function AddressBar({ locale, location }: { locale: string; location: ArchiveLoc
           </span>
         </>
       )}
-      {openMenu && !editing && <CrumbMenu folderKey={crumbs.find((crumb) => crumb.key === openMenu)?.folderId ?? null} locale={locale} anchorKey={openMenu} barRef={barRef} />}
+      {openMenu === ELLIPSIS_KEY && !editing ? (
+        <HiddenCrumbsMenu crumbs={hiddenCrumbs} anchorKey={ELLIPSIS_KEY} barRef={barRef} />
+      ) : (
+        openMenu &&
+        !editing && <CrumbMenu folderKey={crumbs.find((crumb) => crumb.key === openMenu)?.folderId ?? null} locale={locale} anchorKey={openMenu} barRef={barRef} />
+      )}
     </div>
   );
 }
@@ -194,6 +262,7 @@ function Crumb({
   crumb,
   isFirst,
   isLast,
+  compact = false,
   menuOpen,
   onToggleMenu,
   locale,
@@ -201,6 +270,8 @@ function Crumb({
   crumb: AddressCrumb;
   isFirst: boolean;
   isLast: boolean;
+  // Root only: icon without the "Archive" label (it doesn't fit).
+  compact?: boolean;
   menuOpen: boolean;
   onToggleMenu: () => void;
   locale: string;
@@ -210,7 +281,7 @@ function Crumb({
       {isFirst ? (
         <span className="flex items-center gap-1.5">
           <ArchiveGlyph />
-          <span className="hidden sm:inline">{crumb.label}</span>
+          <span className={compact ? "hidden" : "hidden sm:inline"}>{crumb.label}</span>
         </span>
       ) : (
         crumb.label
@@ -219,13 +290,15 @@ function Crumb({
   );
 
   return (
-    <span className="flex shrink-0 items-center text-[13px] text-textColorThird" data-crumb-key={crumb.key}>
+    // The last crumb may shrink (its label truncates) when even it alone
+    // doesn't fit; every other visible crumb keeps its full width.
+    <span className={`flex items-center text-[13px] text-textColorThird ${isLast ? "min-w-0 shrink" : "shrink-0"}`} data-crumb-key={crumb.key}>
       {crumb.href ? (
-        <Link href={crumb.href} className="flex h-7 items-center rounded px-1.5 hover:bg-linePrimary hover:text-textcolor" title={crumb.label}>
+        <Link href={crumb.href} className="flex h-7 min-w-0 items-center rounded px-1.5 hover:bg-linePrimary hover:text-textcolor" title={crumb.label}>
           {label}
         </Link>
       ) : (
-        <span className="flex h-7 items-center px-1.5">{label}</span>
+        <span className="flex h-7 min-w-0 items-center px-1.5">{label}</span>
       )}
       {crumb.folderId ? (
         <button
@@ -270,7 +343,8 @@ function CrumbMenu({
 
   useLayoutEffect(() => {
     const bar = barRef.current;
-    const anchor = bar?.querySelector<HTMLElement>(`[data-crumb-key="${CSS.escape(anchorKey)}"]`);
+    // Skip the invisible measuring copy of the row (it has the same keys).
+    const anchor = bar?.querySelector<HTMLElement>(`[data-crumb-key="${CSS.escape(anchorKey)}"]:not([data-crumb-measure] *)`);
     if (!bar || !anchor) return;
     const barRect = bar.getBoundingClientRect();
     const anchorRect = anchor.getBoundingClientRect();
@@ -302,6 +376,52 @@ function CrumbMenu({
         ))
       )}
     </div>
+  );
+}
+
+// The "…" crumb's dropdown: the folders hidden from the path, in order,
+// each a link (like Explorer's overflow chevron).
+function HiddenCrumbsMenu({ crumbs, anchorKey, barRef }: { crumbs: AddressCrumb[]; anchorKey: string; barRef: RefObject<HTMLDivElement | null> }) {
+  const [left, setLeft] = useState(0);
+
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const anchor = bar?.querySelector<HTMLElement>(`[data-crumb-key="${CSS.escape(anchorKey)}"]:not([data-crumb-measure] *)`);
+    if (!bar || !anchor) return;
+    const barRect = bar.getBoundingClientRect();
+    setLeft(Math.max(0, Math.min(anchor.getBoundingClientRect().left - barRect.left, barRect.width - 256)));
+  }, [anchorKey, barRef]);
+
+  return (
+    <div role="menu" className="absolute top-[calc(100%+4px)] z-30 max-h-80 w-64 overflow-y-auto rounded-lg border border-lineSecondary bg-white py-1 shadow-lg" style={{ left }}>
+      {crumbs.map((crumb) =>
+        crumb.href ? (
+          <Link
+            key={crumb.key}
+            role="menuitem"
+            href={crumb.href}
+            className="flex items-center gap-2 px-3 py-1.5 text-[13px] text-textcolor hover:bg-linePrimary"
+            title={crumb.label}
+          >
+            <FolderGlyph />
+            <span className="truncate">{crumb.label}</span>
+          </Link>
+        ) : (
+          <div key={crumb.key} className="flex items-center gap-2 px-3 py-1.5 text-[13px] text-textColorThird">
+            <FolderGlyph />
+            <span className="truncate">{crumb.label}</span>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
+function FolderGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4 shrink-0 text-logoblue" fill="currentColor">
+      <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.88a2 2 0 0 1 1.42.59L12.2 6H18.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z" />
+    </svg>
   );
 }
 
