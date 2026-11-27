@@ -420,12 +420,17 @@ button {
    focused (our inputs are mostly text-sm = 14px). On iOS only, every text
    field is 16px. Unlayered on purpose: it beats Tailwind's @layer utilities
    (text-sm etc.) without touching each input. Pinch-zoom stays enabled — no
-   maximum-scale in the viewport, which would hurt accessibility. */
+   maximum-scale in the viewport, which would hurt accessibility.
+   !important so inline font sizes and important utilities (text-sm!) can't
+   undercut it either. Editable areas zoom too, so the rich-text editor
+   (Tiptap's ProseMirror surface, any contenteditable) is included. */
 @supports (-webkit-touch-callout: none) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
   select,
-  textarea {
-    font-size: 16px;
+  textarea,
+  [contenteditable]:not([contenteditable="false"]),
+  .ProseMirror {
+    font-size: 16px !important;
   }
 }
 
