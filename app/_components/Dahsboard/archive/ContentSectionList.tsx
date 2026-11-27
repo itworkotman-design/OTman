@@ -419,20 +419,24 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
   function handleAddSection(type: ArchiveContentSectionType) {
     const key = `pending-${crypto.randomUUID()}`;
     // New sections that were added and left empty go away first.
-    const handleFor = (k: string) =>
-      titleHandles.current.get(k) ?? textFieldsHandles.current.get(k) ?? spreadsheetHandles.current.get(k) ?? youtubeEmbedHandles.current.get(k);
     // handleDeleteSection also clears their dirty flags/handles, so Save
     // doesn't stay enabled for a section that's gone.
-    for (const dropKey of emptyNewSectionKeys(
-      sections,
-      (k) => handleFor(k)?.hasContent() ?? false,
-      new Set(pendingUploads.map((u) => u.sectionKey)),
-    )) {
-      handleDeleteSection(dropKey);
-    }
+    for (const dropKey of findEmptyNewSectionKeys()) handleDeleteSection(dropKey);
     setSections((prev) => [...prev, { key, id: null, type, position: prev.length }]);
     // Opens only the new one; other open sections close into their preview.
     setEditState((prev) => openNewSection(prev, key));
+  }
+
+  // New, never-saved sections that are still empty (see emptySections.ts) —
+  // dropped when another section is added and when saving.
+  function findEmptyNewSectionKeys(): string[] {
+    const handleFor = (k: string) =>
+      titleHandles.current.get(k) ?? textFieldsHandles.current.get(k) ?? spreadsheetHandles.current.get(k) ?? youtubeEmbedHandles.current.get(k);
+    return emptyNewSectionKeys(
+      sections,
+      (k) => handleFor(k)?.hasContent() ?? false,
+      new Set(pendingUploads.map((u) => u.sectionKey)),
+    );
   }
 
   // Drives the "Unsaved" chip: new, or anything staged for this section.
@@ -632,26 +636,16 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
       setSaving(true);
       setError("");
 
-      // Drop any pending (never-created) Images/Files section that has
-      // nothing staged in it — e.g. a leftover from a cancelled upload whose
-      // individual staged files were all discarded one by one, or one added
-      // via the picker and never filled in. An empty section is never
-      // useful once saved, and silently creating it is exactly how "orphan
-      // empty section" confusion happens. TEXT_FIELDS/SPREADSHEET/TITLE
-      // pending sections are exempt — an intentionally-empty one of those is
-      // still a meaningful container (a fresh grid, a place to add fields
-      // later, a title to fill in after).
-      const pendingUploadSectionKeys = new Set(pendingUploads.map((u) => u.sectionKey));
-      const emptyPendingKeys = sections
-        .filter((s) => s.id === null && (s.type === "IMAGES" || s.type === "FILES") && !pendingUploadSectionKeys.has(s.key))
-        .map((s) => s.key);
+      // Drop every new (never-created) section that's still empty — same
+      // rule as when adding a section (emptySections.ts): no text, no filled
+      // cell, no link, no staged files. Creating it would just leave an
+      // empty section on the item. handleDeleteSection also clears its
+      // dirty flags/handles. Saved sections are never dropped here.
+      const emptyPendingKeys = findEmptyNewSectionKeys();
+      for (const key of emptyPendingKeys) handleDeleteSection(key);
 
       const workingSections =
         emptyPendingKeys.length > 0 ? sections.filter((s) => !emptyPendingKeys.includes(s.key)) : sections;
-
-      if (emptyPendingKeys.length > 0) {
-        setSections((prev) => prev.filter((s) => !emptyPendingKeys.includes(s.key)));
-      }
 
       const keyToRealId = new Map<string, string>();
       for (const s of workingSections) if (s.id) keyToRealId.set(s.key, s.id);

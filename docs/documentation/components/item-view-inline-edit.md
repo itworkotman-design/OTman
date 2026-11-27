@@ -13,7 +13,8 @@
     - **preview**: opened and then closed, or a new section that isn't open. The panel stays mounted, so staged edits survive, but it draws the item-page look from its staged state.
   - Above every non-editor section there is a small bar: an "Unsaved" chip (when staged), a drag handle (`touch-none` for phones) and the pencil. The bar sits above the content, not over it. A dashed outline shows the section's edges on hover.
   - Adding a section opens only the new one; every other open section closes into its preview (`openNewSection`).
-  - Adding a section also removes new, never-saved sections that are still empty (`emptySections.ts`, tested), via `handleDeleteSection` so their dirty flags and handles go too.
+  - Adding a section, and Save, both remove new, never-saved sections that are still empty (`emptySections.ts`, tested; `findEmptyNewSectionKeys` in `ContentSectionList`). They go through `handleDeleteSection`, so their dirty flags and handles go too.
+    - Save used to drop only empty Files/Images sections and kept empty Title/Text fields/Spreadsheet ones as "containers". Now every type is dropped.
     - "Empty" is asked through each panel handle's `hasContent()`: Title text, a non-empty text field, any filled spreadsheet cell, or a YouTube link/title.
     - A Files/Images section counts as non-empty when it has staged uploads.
     - Saved sections are never removed this way.
