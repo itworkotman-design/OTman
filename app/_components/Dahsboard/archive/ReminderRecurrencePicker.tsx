@@ -186,6 +186,8 @@ export function ReminderRecurrencePicker({
             min={getOsloDateKey()}
             locale={locale === "nb" ? "nb" : "en"}
             placeholder={locale === "nb" ? "Velg dato" : "Pick a date"}
+            // Same look as the editor's other fields (REMINDER_FIELD_CLASS).
+            className="h-10! bg-white px-3! py-0! text-sm outline-none transition-colors hover:border-textColorThird/50 focus-visible:border-logoblue focus-visible:ring-2 focus-visible:ring-logoblue/15"
           />
         </div>
       )}

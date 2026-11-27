@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RecurrenceType } from "@prisma/client";
 import { ReminderRecurrencePicker, type ReminderRecurrenceConfigDraft } from "./ReminderRecurrencePicker";
 import { describeReminderSchedule, formatReminderDate } from "./reminderSummary";
@@ -9,7 +9,8 @@ import { PencilIcon, TrashIcon } from "./useEntityActions";
 import { findNextRecurrenceDate, isRecurrenceConfigValid } from "@/lib/orders/recurringOrders/occurrenceDates";
 import { getOsloDateKey } from "@/lib/dates/isoDate";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
-import type { ArchiveCoworker, ArchiveRoleOption } from "./FolderSharingPanel";
+import { Avatar, type ArchiveCoworker, type ArchiveRoleOption } from "./FolderSharingPanel";
+import { getUserLogoDisplayPath } from "@/lib/users/profileAppearance";
 
 type ReminderSettingsPanelProps = {
   kind: "item" | "folder";
@@ -34,10 +35,11 @@ type Reminder = {
 };
 
 // Who a reminder can be shown to: archive admins (viewers can't be put on a
-// reminder) and archive groups, by id → display name.
-type RecipientDirectory = { users: Map<string, string>; groups: Map<string, string> };
+// reminder) and archive groups, by id → display name, plus each person's
+// profile picture for the picker.
+type RecipientDirectory = { users: Map<string, string>; groups: Map<string, string>; avatars: Map<string, string | null> };
 
-const EMPTY_DIRECTORY: RecipientDirectory = { users: new Map(), groups: new Map() };
+const EMPTY_DIRECTORY: RecipientDirectory = { users: new Map(), groups: new Map(), avatars: new Map() };
 
 function recipientNames(reminder: Pick<Reminder, "recipientUserIds" | "recipientRoleIds">, directory: RecipientDirectory, locale: string): string[] {
   const unknown = locale === "nb" ? "Ukjent" : "Unknown";
@@ -62,13 +64,17 @@ function useRecipientDirectory(locale: string): RecipientDirectory {
       ]);
       if (cancelled) return;
       const users = new Map<string, string>();
+      const avatars = new Map<string, string | null>();
       users.set(currentUser.id, `${currentUser.username || currentUser.email} (${locale === "nb" ? "deg" : "you"})`);
+      avatars.set(currentUser.id, getUserLogoDisplayPath(currentUser.logoPath));
       for (const coworker of (coworkersRes?.coworkers ?? []) as ArchiveCoworker[]) {
-        if (coworker.archiveLevel === "ADMIN") users.set(coworker.userId, coworker.username || coworker.email);
+        if (coworker.archiveLevel !== "ADMIN") continue;
+        users.set(coworker.userId, coworker.username || coworker.email);
+        avatars.set(coworker.userId, coworker.avatarUrl ?? null);
       }
       const groups = new Map<string, string>();
       for (const role of (rolesRes?.roles ?? []) as ArchiveRoleOption[]) groups.set(role.id, role.name);
-      setDirectory({ users, groups });
+      setDirectory({ users, groups, avatars });
     })();
     return () => {
       cancelled = true;
@@ -77,6 +83,12 @@ function useRecipientDirectory(locale: string): RecipientDirectory {
 
   return directory;
 }
+
+// Inputs in the reminder editor: white box, logo-blue border + soft ring on
+// focus (no browser outline). Not `customInput` — that unlayered class wins
+// over Tailwind padding/height, which clipped the dropdown text.
+export const REMINDER_FIELD_CLASS =
+  "rounded-lg border border-lineSecondary bg-white px-3 text-sm text-textcolor outline-none transition-colors placeholder:text-textColorThird hover:border-textColorThird/50 focus:border-logoblue focus:ring-2 focus:ring-logoblue/15 disabled:opacity-60";
 
 const EMPTY_DRAFT_CONFIG: ReminderRecurrenceConfigDraft = { weekdays: [], dayOfMonth: [1], dates: [] };
 
@@ -351,6 +363,9 @@ function ReminderEditor({
   const [onceDate, setOnceDate] = useState(initial?.onceDate ?? "");
   const [recipientUserIds, setRecipientUserIds] = useState<string[]>(initial?.recipientUserIds ?? []);
   const [recipientRoleIds, setRecipientRoleIds] = useState<string[]>(initial?.recipientRoleIds ?? []);
+  const [audience, setAudience] = useState<RecipientAudience>(
+    (initial?.recipientUserIds.length ?? 0) + (initial?.recipientRoleIds.length ?? 0) > 0 ? "selected" : "all",
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -370,6 +385,10 @@ function ReminderEditor({
       setError(t("Velg minst én ukedag eller dato.", "Select at least one weekday or date."));
       return;
     }
+    if (audience === "selected" && recipientUserIds.length + recipientRoleIds.length === 0) {
+      setError(t("Velg minst én person eller gruppe, eller vis den til alle arkivadministratorer.", "Choose at least one person or group, or show it to all archive admins."));
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch(endpoint, {
@@ -381,8 +400,9 @@ function ReminderEditor({
           recurrenceType,
           recurrenceConfig: storedConfig,
           onceDate: recurrenceType ? null : onceDate,
-          recipientUserIds,
-          recipientRoleIds,
+          // "All archive admins" sends no recipients (the server's default).
+          recipientUserIds: audience === "all" ? [] : recipientUserIds,
+          recipientRoleIds: audience === "all" ? [] : recipientRoleIds,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -400,7 +420,7 @@ function ReminderEditor({
     <div className="grid gap-3 bg-logoblue/3 px-3 py-3">
       <input
         type="text"
-        className="customInput w-full"
+        className={`${REMINDER_FIELD_CLASS} h-10 w-full`}
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         maxLength={500}
@@ -432,6 +452,8 @@ function ReminderEditor({
       <RecipientPicker
         directory={directory}
         locale={locale}
+        audience={audience}
+        onAudienceChange={setAudience}
         userIds={recipientUserIds}
         roleIds={recipientRoleIds}
         onUserIdsChange={setRecipientUserIds}
@@ -473,9 +495,128 @@ function RepeatGlyph() {
   );
 }
 
-// "Show to": chips for the chosen admins/groups plus a dropdown to add more.
-// Nobody chosen = every archive admin.
+type RecipientAudience = "all" | "selected";
+
+// "Show to": an explicit choice between every archive admin and a chosen
+// few. "Selected people" shows the chosen admins/groups as chips plus an
+// "Add person or group" button that opens a searchable multi-select popover
+// (same look as the Sharing panel's picker).
 function RecipientPicker({
+  directory,
+  locale,
+  audience,
+  onAudienceChange,
+  userIds,
+  roleIds,
+  onUserIdsChange,
+  onRoleIdsChange,
+  disabled,
+}: {
+  directory: RecipientDirectory;
+  locale: string;
+  audience: RecipientAudience;
+  onAudienceChange: (audience: RecipientAudience) => void;
+  userIds: string[];
+  roleIds: string[];
+  onUserIdsChange: (ids: string[]) => void;
+  onRoleIdsChange: (ids: string[]) => void;
+  disabled: boolean;
+}) {
+  const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
+  const unknown = t("Ukjent", "Unknown");
+  const chips = [
+    ...userIds.map((id) => ({
+      key: `user:${id}`,
+      label: directory.users.get(id) ?? unknown,
+      isGroup: false,
+      imageUrl: directory.avatars.get(id) ?? null,
+      remove: () => onUserIdsChange(userIds.filter((x) => x !== id)),
+    })),
+    ...roleIds.map((id) => ({
+      key: `role:${id}`,
+      label: directory.groups.get(id) ?? unknown,
+      isGroup: true,
+      imageUrl: null,
+      remove: () => onRoleIdsChange(roleIds.filter((x) => x !== id)),
+    })),
+  ];
+
+  const options: { type: RecipientAudience; label: string }[] = [
+    { type: "all", label: t("Alle arkivadministratorer", "All archive admins") },
+    { type: "selected", label: t("Valgte personer", "Selected people") },
+  ];
+
+  return (
+    <div className="grid gap-2">
+      <span className="text-sm text-textColorThird">{t("Vis til", "Show to")}</span>
+      <div className="inline-flex w-fit flex-wrap rounded-lg bg-black/5 p-0.5" role="radiogroup" aria-label={t("Vis til", "Show to")}>
+        {options.map((option) => {
+          const selected = audience === option.type;
+          return (
+            <button
+              key={option.type}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onAudienceChange(option.type)}
+              className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${
+                selected ? "bg-white text-logoblue shadow-sm" : "text-textColorSecond hover:text-textcolor"
+              }`}
+              disabled={disabled}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {audience === "selected" && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* The add button comes first so it (and its popover) stays put while
+              chips are added to its right. */}
+          <RecipientMenu
+            directory={directory}
+            locale={locale}
+            userIds={userIds}
+            roleIds={roleIds}
+            onUserIdsChange={onUserIdsChange}
+            onRoleIdsChange={onRoleIdsChange}
+            disabled={disabled}
+          />
+          {chips.map((chip) => (
+            <span key={chip.key} className="inline-flex h-9 items-center gap-2 rounded-full bg-logoblue/10 pl-1 pr-1.5 text-sm text-logoblue">
+              <Avatar label={chip.label} isGroup={chip.isGroup} imageUrl={chip.imageUrl} size="sm" />
+              {chip.label}
+              <button
+                type="button"
+                onClick={chip.remove}
+                disabled={disabled}
+                className="grid h-6 w-6 place-items-center rounded-full hover:bg-logoblue/15"
+                aria-label={t(`Fjern ${chip.label}`, `Remove ${chip.label}`)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <p className="text-xs text-textColorThird">
+        {audience === "all"
+          ? t("Alle arkivadministratorer ser den på dashbordet.", "Every archive admin sees it on their dashboard.")
+          : t(
+              "Bare de valgte ser den på dashbordet. Når én markerer den som ferdig, er den ferdig for alle. Arkivlesere kan ikke velges.",
+              "Only the chosen people see it on their dashboard. When one of them marks it done, it's done for everyone. Archive viewers can't be chosen.",
+            )}
+      </p>
+    </div>
+  );
+}
+
+// The "+ Add person or group" button and its popover: a search field and
+// Admins / Groups lists; clicking a row toggles it (the popover stays open
+// so several can be picked). Closes on Done, an outside click or Escape.
+function RecipientMenu({
   directory,
   locale,
   userIds,
@@ -493,78 +634,116 @@ function RecipientPicker({
   disabled: boolean;
 }) {
   const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
-  const unknown = t("Ukjent", "Unknown");
-  const availableUsers = [...directory.users].filter(([id]) => !userIds.includes(id));
-  const availableGroups = [...directory.groups].filter(([id]) => !roleIds.includes(id));
-  const chips = [
-    ...userIds.map((id) => ({ key: `user:${id}`, label: directory.users.get(id) ?? unknown, group: false, remove: () => onUserIdsChange(userIds.filter((x) => x !== id)) })),
-    ...roleIds.map((id) => ({ key: `role:${id}`, label: directory.groups.get(id) ?? unknown, group: true, remove: () => onRoleIdsChange(roleIds.filter((x) => x !== id)) })),
-  ];
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
 
-  function handleAdd(value: string) {
-    const [type, id] = value.split(":");
-    if (type === "user") onUserIdsChange([...userIds, id]);
-    if (type === "role") onRoleIdsChange([...roleIds, id]);
+  useEffect(() => {
+    if (!open) return;
+    function handlePointerDown(e: PointerEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  const needle = query.trim().toLowerCase();
+  const matches = (entries: [string, string][]) => (needle ? entries.filter(([, name]) => name.toLowerCase().includes(needle)) : entries);
+  const people = matches([...directory.users]);
+  const groups = matches([...directory.groups]);
+
+  function toggle(list: string[], id: string, onChange: (ids: string[]) => void) {
+    onChange(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  }
+
+  function row(id: string, name: string, isGroup: boolean, selected: boolean, onClick: () => void) {
+    return (
+      <button
+        key={id}
+        type="button"
+        role="option"
+        aria-selected={selected}
+        onClick={onClick}
+        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-linePrimary ${selected ? "bg-logoblue/5" : ""}`}
+      >
+        <Avatar label={name} isGroup={isGroup} imageUrl={isGroup ? null : (directory.avatars.get(id) ?? null)} size="sm" />
+        <span className={`min-w-0 flex-1 truncate text-sm ${selected ? "font-medium text-logoblue" : "text-textcolor"}`}>{name}</span>
+        <span
+          className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border transition-colors ${
+            selected ? "border-logoblue bg-logoblue text-white" : "border-lineSecondary"
+          }`}
+          aria-hidden="true"
+        >
+          {selected && (
+            <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 6 9 17l-5-5" />
+            </svg>
+          )}
+        </span>
+      </button>
+    );
   }
 
   return (
-    <div className="grid gap-1.5">
-      <span className="text-sm text-textColorThird">{t("Vis til", "Show to")}</span>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {chips.length === 0 && (
-          <span className="rounded-full bg-black/5 px-3 py-1 text-sm text-textColorSecond">{t("Alle arkivadministratorer", "All archive admins")}</span>
-        )}
-        {chips.map((chip) => (
-          <span key={chip.key} className="inline-flex items-center gap-1 rounded-full bg-logoblue/10 py-1 pl-3 pr-1 text-sm text-logoblue">
-            {chip.group && <PeopleGlyph />}
-            {chip.label}
-            <button
-              type="button"
-              onClick={chip.remove}
-              disabled={disabled}
-              className="grid h-5 w-5 place-items-center rounded-full hover:bg-logoblue/15"
-              aria-label={t(`Fjern ${chip.label}`, `Remove ${chip.label}`)}
-            >
-              ×
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          setOpen((current) => !current);
+          setQuery("");
+        }}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-dashed border-lineSecondary bg-white px-3 text-sm font-medium text-textColorSecond transition-colors hover:border-logoblue hover:text-logoblue disabled:opacity-60"
+      >
+        <span className="text-base leading-none">+</span>
+        {t("Legg til person eller gruppe", "Add person or group")}
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-[calc(100%+6px)] z-30 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-lineSecondary bg-white shadow-lg">
+          <div className="border-b border-lineSecondary p-2">
+            <input
+              type="search"
+              autoComplete="off"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("Søk etter navn", "Search by name")}
+              aria-label={t("Søk etter navn", "Search by name")}
+              className={`${REMINDER_FIELD_CLASS} h-9 w-full [&::-webkit-search-cancel-button]:hidden`}
+            />
+          </div>
+          <div role="listbox" aria-multiselectable="true" className="max-h-72 overflow-auto py-1">
+            {people.length > 0 && (
+              <>
+                <p className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-textColorThird">{t("Administratorer", "Admins")}</p>
+                {people.map(([id, name]) => row(id, name, false, userIds.includes(id), () => toggle(userIds, id, onUserIdsChange)))}
+              </>
+            )}
+            {groups.length > 0 && (
+              <>
+                <p className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-textColorThird">{t("Grupper", "Groups")}</p>
+                {groups.map(([id, name]) => row(id, name, true, roleIds.includes(id), () => toggle(roleIds, id, onRoleIdsChange)))}
+              </>
+            )}
+            {people.length === 0 && groups.length === 0 && <p className="px-3 py-3 text-sm text-textColorThird">{t("Ingen treff", "No matches")}</p>}
+          </div>
+          <div className="flex justify-end border-t border-lineSecondary p-2">
+            <button type="button" onClick={() => setOpen(false)} className="rounded-lg px-3 py-1.5 text-sm font-medium text-logoblue hover:bg-logoblue/10">
+              {t("Ferdig", "Done")}
             </button>
-          </span>
-        ))}
-        {(availableUsers.length > 0 || availableGroups.length > 0) && (
-          <select
-            className="customInput h-8 w-auto py-0 text-sm"
-            value=""
-            onChange={(e) => handleAdd(e.target.value)}
-            disabled={disabled}
-            aria-label={t("Legg til person eller gruppe", "Add person or group")}
-          >
-            <option value="">{t("+ Legg til person eller gruppe", "+ Add person or group")}</option>
-            {availableUsers.length > 0 && (
-              <optgroup label={t("Administratorer", "Admins")}>
-                {availableUsers.map(([id, name]) => (
-                  <option key={id} value={`user:${id}`}>
-                    {name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {availableGroups.length > 0 && (
-              <optgroup label={t("Grupper", "Groups")}>
-                {availableGroups.map(([id, name]) => (
-                  <option key={id} value={`role:${id}`}>
-                    {name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-        )}
-      </div>
-      <p className="text-xs text-textColorThird">
-        {t(
-          "Bare de valgte ser påminnelsen på dashbordet. Når én markerer den som ferdig, er den ferdig for alle. Arkivlesere kan ikke velges.",
-          "Only the chosen people see it on their dashboard. When one of them marks it done, it's done for everyone. Archive viewers can't be chosen.",
-        )}
-      </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
