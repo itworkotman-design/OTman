@@ -567,7 +567,8 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
   // uploading via the discard route — see handleModalCloseRequest.
   async function runUploadPhase(
     uploads: { upload: StagedUpload; realSectionId: string }[],
-  ): Promise<{ cancelled: boolean }> {
+  ): Promise<{ cancelled: boolean; failed: number }> {
+    let failed = 0;
     const items: ContentSaveUploadItem[] = uploads.map(({ upload }) => {
       const section = sections.find((s) => s.key === upload.sectionKey);
       return {
@@ -597,6 +598,7 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
         uploadedFileIds.push(fileId);
         updateUploadItem(upload.tempId, { status: "done", progress: 100 });
       } catch (err) {
+        failed += 1;
         updateUploadItem(upload.tempId, { status: "failed", error: err instanceof Error ? err.message : "Upload failed" });
       }
     }
@@ -612,7 +614,7 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
       // the popup early, not the item settings page, so the picked files
       // stay staged and Save can just be pressed again.
       setUploadModalOpen(false);
-      return { cancelled: true };
+      return { cancelled: true, failed };
     }
 
     for (const upload of pendingUploads) {
@@ -620,7 +622,7 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
     }
     setPendingUploads([]);
     setUploadModalFinished(true);
-    return { cancelled: false };
+    return { cancelled: false, failed };
   }
 
   async function handleSave() {
@@ -685,8 +687,10 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
         .map((upload) => ({ upload, realSectionId: keyToRealId.get(upload.sectionKey) }))
         .filter((entry): entry is { upload: StagedUpload; realSectionId: string } => Boolean(entry.realSectionId));
 
+      let failedUploads = 0;
       if (uploads.length > 0) {
-        const { cancelled } = await runUploadPhase(uploads);
+        const { cancelled, failed } = await runUploadPhase(uploads);
+        failedUploads = failed;
 
         if (cancelled) {
           // Nothing else was ever committed — undo just the sections that
@@ -852,7 +856,12 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
 
       await load();
       setSaving(false);
-      if (uploads.length === 0) {
+      // Saved → straight back to the item's normal view (onDone). The upload
+      // dialog closes by itself when every upload went through; it only
+      // stays open (and onDone waits for it) when one failed, so the user
+      // can see which.
+      if (failedUploads === 0) {
+        setUploadModalOpen(false);
         onSaved?.();
         onDone?.();
       } else {

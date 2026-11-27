@@ -33,7 +33,10 @@
 
 - `initialAddSection`: a section type to add as pending once the editor has loaded. It is created on Save, like the editor's own Add section button.
 - `onCancel`: shows a Cancel button next to Save, and keeps the bar visible even when there are no changes. Save is disabled until there are changes.
-- `onDone`: fires once a save has fully finished. That's immediately for a plain save, or when the upload dialog is closed after uploads. A cancelled upload leaves the editor open.
+- `onDone`: fires once a save has fully finished, which returns the item page to its normal view.
+  - It fires immediately for a plain save, and also when uploads ran and all succeeded. The upload dialog closes by itself then (`runUploadPhase` returns a `failed` count).
+  - If any upload failed, the dialog stays open so you can see which, and `onDone` waits until it's closed.
+  - A cancelled upload, or a save error, leaves the editor open.
 - The item settings page no longer shows the content editor (2026-11-26). It has only the Permissions, Details and Reminders tabs, like folder settings, so content is edited only on the item page.
 
 ## Edit button and footer bar
