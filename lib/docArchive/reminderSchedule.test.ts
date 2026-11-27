@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   entityDueDate,
   isOccurrenceStillValid,
+  isReminderVisibleTo,
   legacyRemindersFor,
   reminderNextDate,
   reminderOccurrenceDates,
@@ -28,7 +29,7 @@ describe("validateReminderInput", () => {
   it("accepts a once reminder with a date and trims the description", () => {
     expect(validateReminderInput({ description: "  Renew  ", recurrenceType: null, onceDate: "2027-01-15" })).toEqual({
       ok: true,
-      value: { description: "Renew", recurrenceType: null, recurrenceConfig: null, onceDate: "2027-01-15" },
+      value: { description: "Renew", recurrenceType: null, recurrenceConfig: null, onceDate: "2027-01-15", recipientUserIds: [], recipientRoleIds: [] },
     });
   });
 
@@ -40,7 +41,7 @@ describe("validateReminderInput", () => {
   it("accepts a valid recurrence and drops onceDate", () => {
     expect(validateReminderInput({ description: "Check", recurrenceType: "WEEKLY", recurrenceConfig: { weekdays: [1] }, onceDate: "2027-01-01" })).toEqual({
       ok: true,
-      value: { description: "Check", recurrenceType: "WEEKLY", recurrenceConfig: { weekdays: [1] }, onceDate: null },
+      value: { description: "Check", recurrenceType: "WEEKLY", recurrenceConfig: { weekdays: [1] }, onceDate: null, recipientUserIds: [], recipientRoleIds: [] },
     });
   });
 
@@ -118,7 +119,7 @@ describe("entityDueDate", () => {
 describe("legacyRemindersFor", () => {
   it("turns a one-time due date (with its note description) into a once reminder", () => {
     expect(legacyRemindersFor({ dueDate: "2027-01-15", expiresDate: null, hasRecurringNote: false, noteDescription: "Renew" })).toEqual([
-      { description: "Renew", recurrenceType: null, recurrenceConfig: null, onceDate: "2027-01-15" },
+      { description: "Renew", recurrenceType: null, recurrenceConfig: null, onceDate: "2027-01-15", recipientUserIds: [], recipientRoleIds: [] },
     ]);
   });
 
@@ -128,7 +129,37 @@ describe("legacyRemindersFor", () => {
 
   it("turns an expiry date into a once reminder", () => {
     expect(legacyRemindersFor({ dueDate: null, expiresDate: "2027-03-01", hasRecurringNote: false, noteDescription: null })).toEqual([
-      { description: "Utløper", recurrenceType: null, recurrenceConfig: null, onceDate: "2027-03-01" },
+      { description: "Utløper", recurrenceType: null, recurrenceConfig: null, onceDate: "2027-03-01", recipientUserIds: [], recipientRoleIds: [] },
     ]);
+  });
+});
+
+describe("isReminderVisibleTo", () => {
+  it("no recipients: every archive admin sees it", () => {
+    expect(isReminderVisibleTo({ recipientUserIds: [], recipientRoleIds: [] }, "u1", [])).toBe(true);
+  });
+
+  it("addressed: only the chosen people, directly or through a group", () => {
+    const reminder = { recipientUserIds: ["u1"], recipientRoleIds: ["g1"] };
+    expect(isReminderVisibleTo(reminder, "u1", [])).toBe(true);
+    expect(isReminderVisibleTo(reminder, "u2", ["g1"])).toBe(true);
+    expect(isReminderVisibleTo(reminder, "u3", ["g2"])).toBe(false);
+  });
+});
+
+describe("validateReminderInput recipients", () => {
+  it("defaults to none and dedupes", () => {
+    const result = validateReminderInput({ description: "", recurrenceType: null, onceDate: "2027-01-15", recipientUserIds: ["a", "a", "b"], recipientRoleIds: ["g"] });
+    expect(result.ok && result.value.recipientUserIds).toEqual(["a", "b"]);
+    expect(result.ok && result.value.recipientRoleIds).toEqual(["g"]);
+    const bare = validateReminderInput({ description: "", recurrenceType: null, onceDate: "2027-01-15" });
+    expect(bare.ok && [bare.value.recipientUserIds, bare.value.recipientRoleIds]).toEqual([[], []]);
+  });
+
+  it("rejects non-string ids", () => {
+    expect(validateReminderInput({ description: "", recurrenceType: null, onceDate: "2027-01-15", recipientUserIds: [1] })).toEqual({
+      ok: false,
+      reason: "INVALID_INPUT",
+    });
   });
 });

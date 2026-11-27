@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { archive } from "@/lib/docArchive/client";
 import { buildArchiveContext } from "@/lib/docArchive/context";
 import { archiveErrorStatus, requireArchiveMembership } from "@/lib/docArchive/route";
+import { resetRestoredEntity } from "@/lib/docArchive/resetArchiveEntity";
 
 export async function POST(
   req: Request,
@@ -21,5 +22,9 @@ export async function POST(
     );
   }
 
-  return NextResponse.json({ ok: true, folder: restoreResult.value });
+  // Comes back like a brand-new one: sharing, owner, status, dates, tags,
+  // reminders, pins and shortcuts reset (see resetArchiveEntity.ts).
+  const resetFailures = await resetRestoredEntity(ctx, result.membership.role, "folder", folderId);
+
+  return NextResponse.json({ ok: true, folder: restoreResult.value, resetFailures });
 }

@@ -19,6 +19,7 @@ const RECURRENCE_TYPES: RecurrenceType[] = ["WEEKLY", "MONTHLY", "CUSTOM_DATES"]
 
 // Description used for reminders converted from an old expiry date.
 export const LEGACY_EXPIRY_DESCRIPTION = "Utløper";
+const NO_RECIPIENTS = { recipientUserIds: [] as string[], recipientRoleIds: [] as string[] };
 
 export type ReminderRule = {
   recurrenceType: RecurrenceType | null;
@@ -32,7 +33,28 @@ export type ReminderInput = {
   recurrenceType: RecurrenceType | null;
   recurrenceConfig: unknown;
   onceDate: string | null;
+  // Who sees it on the dashboard: these archive admins plus the members of
+  // these archive groups. Both empty = every archive admin.
+  recipientUserIds: string[];
+  recipientRoleIds: string[];
 };
+
+export const MAX_RECIPIENTS = 100;
+
+export type ReminderRecipients = { recipientUserIds: string[]; recipientRoleIds: string[] };
+
+// Whether a reminder belongs on this admin's dashboard list. Done/snooze is
+// shared, so whoever acts on it clears it for every recipient.
+export function isReminderVisibleTo(reminder: ReminderRecipients, userId: string, userRoleIds: string[]): boolean {
+  if (reminder.recipientUserIds.length === 0 && reminder.recipientRoleIds.length === 0) return true;
+  return reminder.recipientUserIds.includes(userId) || reminder.recipientRoleIds.some((roleId) => userRoleIds.includes(roleId));
+}
+
+function parseIdList(value: unknown): string[] | null {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_RECIPIENTS || !value.every((id) => typeof id === "string" && id.length > 0)) return null;
+  return [...new Set(value as string[])];
+}
 
 export type ReminderInputResult =
   | { ok: true; value: ReminderInput }
@@ -46,10 +68,15 @@ export function validateReminderInput(body: unknown): ReminderInputResult {
     return { ok: false, reason: "INVALID_INPUT" };
   }
   const trimmed = description.trim();
+  const record = body as Record<string, unknown>;
+  const recipientUserIds = parseIdList(record.recipientUserIds);
+  const recipientRoleIds = parseIdList(record.recipientRoleIds);
+  if (!recipientUserIds || !recipientRoleIds) return { ok: false, reason: "INVALID_INPUT" };
+  const recipients = { recipientUserIds, recipientRoleIds };
 
   if (recurrenceType === null) {
     if (typeof onceDate !== "string" || !parseIsoDate(onceDate)) return { ok: false, reason: "MISSING_DATE" };
-    return { ok: true, value: { description: trimmed, recurrenceType: null, recurrenceConfig: null, onceDate } };
+    return { ok: true, value: { description: trimmed, recurrenceType: null, recurrenceConfig: null, onceDate, ...recipients } };
   }
 
   if (typeof recurrenceType !== "string" || !RECURRENCE_TYPES.includes(recurrenceType as RecurrenceType)) {
@@ -57,7 +84,7 @@ export function validateReminderInput(body: unknown): ReminderInputResult {
   }
   const type = recurrenceType as RecurrenceType;
   if (!isRecurrenceConfigValid(type, recurrenceConfig)) return { ok: false, reason: "INVALID_RECURRENCE_CONFIG" };
-  return { ok: true, value: { description: trimmed, recurrenceType: type, recurrenceConfig, onceDate: null } };
+  return { ok: true, value: { description: trimmed, recurrenceType: type, recurrenceConfig, onceDate: null, ...recipients } };
 }
 
 // The occurrence dates that should exist for a reminder as of `today`.
@@ -119,10 +146,10 @@ export function legacyRemindersFor(input: {
 }): ReminderInput[] {
   const reminders: ReminderInput[] = [];
   if (input.dueDate && !input.hasRecurringNote) {
-    reminders.push({ description: input.noteDescription ?? "", recurrenceType: null, recurrenceConfig: null, onceDate: input.dueDate });
+    reminders.push({ description: input.noteDescription ?? "", recurrenceType: null, recurrenceConfig: null, onceDate: input.dueDate, ...NO_RECIPIENTS });
   }
   if (input.expiresDate) {
-    reminders.push({ description: LEGACY_EXPIRY_DESCRIPTION, recurrenceType: null, recurrenceConfig: null, onceDate: input.expiresDate });
+    reminders.push({ description: LEGACY_EXPIRY_DESCRIPTION, recurrenceType: null, recurrenceConfig: null, onceDate: input.expiresDate, ...NO_RECIPIENTS });
   }
   return reminders;
 }

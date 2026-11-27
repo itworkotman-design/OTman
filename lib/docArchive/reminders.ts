@@ -2,6 +2,7 @@ import type { ArchiveContextInput } from "@customprojects/custom-archive";
 import { Prisma, type ArchiveReminderEntityKind, type RecurrenceType } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { archive, archivePrisma } from "@/lib/docArchive/client";
+import { getActiveArchiveAdminUserIds } from "@/lib/docArchive/tenantRoles";
 import { addDaysIso, getOsloDateKey } from "@/lib/dates/isoDate";
 import {
   entityDueDate,
@@ -11,6 +12,7 @@ import {
   reminderOccurrenceDates,
   SNOOZE_DAYS,
   type ReminderInput,
+  type ReminderRecipients,
   type ReminderRule,
 } from "@/lib/docArchive/reminderSchedule";
 
@@ -33,6 +35,9 @@ export type ArchiveReminderView = {
   completedAt: string | null;
   // Next date it needs attention (null: done / never matches again).
   nextDate: string | null;
+  // Empty both = every archive admin.
+  recipientUserIds: string[];
+  recipientRoleIds: string[];
 };
 
 // ---- archive DB access -----------------------------------------------------
@@ -65,6 +70,30 @@ async function findEntities(kind: EntityKind, where: EntityWhere): Promise<Archi
     : db.archiveFolder.findMany({ where, select: ENTITY_SELECT });
 }
 
+// Entities sitting inside a deleted folder (anywhere up the chain). They're
+// in the recycle bin as far as the archive is concerned (it refuses writes
+// to them), so their reminders stay dormant until the folder is restored.
+async function idsInDeletedFolders(kind: EntityKind, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const start =
+    kind === "item"
+      ? `SELECT e."id"::text AS "entityId", f."id", f."parentFolderId", f."deletedAt"
+         FROM archive."archive_items" e JOIN archive."archive_folders" f ON f."id" = e."folderId" WHERE e."id" = ANY($1::uuid[])`
+      : `SELECT e."id"::text AS "entityId", f."id", f."parentFolderId", f."deletedAt"
+         FROM archive."archive_folders" e JOIN archive."archive_folders" f ON f."id" = e."parentFolderId" WHERE e."id" = ANY($1::uuid[])`;
+  const rows = await db.$queryRawUnsafe<{ entityId: string }[]>(
+    `WITH RECURSIVE chain AS (
+       ${start}
+       UNION ALL
+       SELECT c."entityId", p."id", p."parentFolderId", p."deletedAt"
+       FROM archive."archive_folders" p JOIN chain c ON p."id" = c."parentFolderId"
+     )
+     SELECT DISTINCT "entityId" FROM chain WHERE "deletedAt" IS NOT NULL`,
+    ids,
+  );
+  return new Set(rows.map((row) => row.entityId));
+}
+
 export async function getFolderOccurrenceDisplayInfo(companyId: string, tenantId: string, folderIds: string[]) {
   const map = new Map<string, { name: string }>();
   if (folderIds.length === 0) return map;
@@ -75,7 +104,8 @@ export async function getFolderOccurrenceDisplayInfo(companyId: string, tenantId
     tenantId,
     folderIds,
   );
-  for (const row of rows) map.set(row.id, { name: row.name });
+  const inDeleted = await idsInDeletedFolders("folder", rows.map((row) => row.id));
+  for (const row of rows) if (!inDeleted.has(row.id)) map.set(row.id, { name: row.name });
   return map;
 }
 
@@ -89,7 +119,8 @@ export async function getItemOccurrenceDisplayInfo(companyId: string, tenantId: 
     tenantId,
     itemIds,
   );
-  for (const row of rows) map.set(row.id, { name: row.name, folderId: row.folderId });
+  const inDeleted = await idsInDeletedFolders("item", rows.map((row) => row.id));
+  for (const row of rows) if (!inDeleted.has(row.id)) map.set(row.id, { name: row.name, folderId: row.folderId });
   return map;
 }
 
@@ -168,20 +199,36 @@ async function openOccurrenceDatesByReminder(reminderIds: string[]): Promise<Map
   return map;
 }
 
-function ctxFor(row: ArchiveEntityRow, ctx?: ArchiveContextInput): ArchiveContextInput {
-  // A request's own admin context when there is one; otherwise (cron) the
-  // creator, who createFolder/createItem auto-granted manage_metadata.
-  return ctx ?? { userId: row.createdByUserId, companyId: row.companyId, tenantId: row.tenantId, archiveModuleAccess: true };
+type DatesResult = Awaited<ReturnType<typeof archive.setItemDates>> | Awaited<ReturnType<typeof archive.setFolderDates>>;
+
+// The archive package has no system mode: every dates write needs a real
+// user with manage_metadata on the entity. Background writes (dueAt sync,
+// the backfill) try, in order, the request's own user, the entity's creator
+// and then every other active archive admin of the company, and keep the
+// first one the archive accepts — the creator alone isn't enough, since
+// their grant can be gone (e.g. a folder whose admin access was frozen).
+async function setEntityDates(
+  kind: EntityKind,
+  row: ArchiveEntityRow,
+  dates: { dueAt?: string | null; expiresAt?: string | null },
+  ctx?: ArchiveContextInput,
+): Promise<DatesResult> {
+  const admins = await getActiveArchiveAdminUserIds(row.companyId);
+  const actorIds = [...new Set([...(ctx ? [ctx.userId] : []), row.createdByUserId, ...admins])];
+  let last: DatesResult | undefined;
+  for (const userId of actorIds) {
+    const actor: ArchiveContextInput = { userId, companyId: row.companyId, tenantId: row.tenantId, archiveModuleAccess: true };
+    last = kind === "item" ? await archive.setItemDates(actor, row.id, dates) : await archive.setFolderDates(actor, row.id, dates);
+    if (last.ok) return last;
+  }
+  // actorIds always holds at least the creator, so `last` is set.
+  return last as DatesResult;
 }
 
 async function setEntityDueAt(kind: EntityKind, row: ArchiveEntityRow, date: string | null, ctx?: ArchiveContextInput) {
   const current = row.dueAt ? getOsloDateKey(row.dueAt) : null;
   if (current === date) return;
-  const dueAt = date ? `${date}T00:00:00.000Z` : null;
-  const result =
-    kind === "item"
-      ? await archive.setItemDates(ctxFor(row, ctx), row.id, { dueAt })
-      : await archive.setFolderDates(ctxFor(row, ctx), row.id, { dueAt });
+  const result = await setEntityDates(kind, row, { dueAt: date ? `${date}T00:00:00.000Z` : null }, ctx);
   if (!result.ok) console.error(`[archive-reminders] couldn't sync ${kind} ${row.id} due date:`, result.error.message);
 }
 
@@ -189,7 +236,7 @@ async function setEntityDueAt(kind: EntityKind, row: ArchiveEntityRow, date: str
 // earliest open one (or clears it when none is left).
 export async function refreshEntityReminders(kind: EntityKind, entityId: string, ctx?: ArchiveContextInput): Promise<void> {
   const [row] = await findEntities(kind, { id: { in: [entityId] } });
-  if (!row || row.deletedAt) return;
+  if (!row || row.deletedAt || (await idsInDeletedFolders(kind, [row.id])).has(row.id)) return;
   const today = getOsloDateKey();
   const reminders = await prisma.archiveReminder.findMany({ where: { entityKind: toDbKind(kind), entityId } });
   for (const reminder of reminders) await reconcileReminder(reminder, toDbKind(kind), entityId, today);
@@ -208,9 +255,10 @@ export async function generateAndReconcileArchiveReminderOccurrences(options: { 
     const ids = [...byEntity.values()].filter((e) => e.kind === kind).map((e) => e.entityId);
     if (ids.length === 0) continue;
     const rows = await findEntities(kind, { id: { in: ids } });
+    const inDeleted = await idsInDeletedFolders(kind, ids);
     const today = getOsloDateKey();
     for (const row of rows) {
-      if (row.deletedAt) continue; // kept for a restore, just not active
+      if (row.deletedAt || inDeleted.has(row.id)) continue; // kept for a restore, just not active
       const own = reminders.filter((r) => r.entityKind === toDbKind(kind) && r.entityId === row.id);
       for (const reminder of own) await reconcileReminder(reminder, toDbKind(kind), row.id, today);
       const open = await openOccurrenceDatesByReminder(own.map((r) => r.id));
@@ -221,7 +269,7 @@ export async function generateAndReconcileArchiveReminderOccurrences(options: { 
 
 // ---- CRUD ------------------------------------------------------------------
 
-function toView(row: ReminderRow & { description: string }, open: string[], today: string): ArchiveReminderView {
+function toView(row: ReminderRow & ReminderRecipients & { description: string }, open: string[], today: string): ArchiveReminderView {
   return {
     id: row.id,
     description: row.description,
@@ -230,6 +278,8 @@ function toView(row: ReminderRow & { description: string }, open: string[], toda
     onceDate: row.onceDate,
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
     nextDate: reminderNextDate(row, open, today),
+    recipientUserIds: row.recipientUserIds,
+    recipientRoleIds: row.recipientRoleIds,
   };
 }
 
@@ -253,6 +303,8 @@ function toData(input: ReminderInput) {
     recurrenceType: input.recurrenceType,
     recurrenceConfig: input.recurrenceType ? (input.recurrenceConfig as Prisma.InputJsonValue) : Prisma.JsonNull,
     onceDate: input.onceDate,
+    recipientUserIds: input.recipientUserIds,
+    recipientRoleIds: input.recipientRoleIds,
   };
 }
 
@@ -329,6 +381,8 @@ export type LegacyReminderBackfillSummary = {
   remindersCreated: number;
   expiryDatesCleared: number;
   entities: Array<{ kind: EntityKind; id: string; reminders: ReminderInput[] }>;
+  // Archive writes that were refused (so a run can be checked without logs).
+  failures: Array<{ kind: EntityKind; id: string; step: "clear-expiry"; category: string; message: string }>;
 };
 
 // Converts what the SQL migration couldn't: one-time due dates (+ their old
@@ -337,10 +391,13 @@ export type LegacyReminderBackfillSummary = {
 // Idempotent: a once reminder with the same entity + date + description is
 // never created twice, and cleared expiry dates aren't seen again.
 export async function backfillLegacyReminders(options: { apply: boolean }): Promise<LegacyReminderBackfillSummary> {
-  const summary: LegacyReminderBackfillSummary = { apply: options.apply, remindersCreated: 0, expiryDatesCleared: 0, entities: [] };
+  const summary: LegacyReminderBackfillSummary = { apply: options.apply, remindersCreated: 0, expiryDatesCleared: 0, entities: [], failures: [] };
 
   for (const kind of ["item", "folder"] as const) {
-    const rows = await findEntities(kind, { deletedAt: null, OR: [{ dueAt: { not: null } }, { expiresAt: { not: null } }] });
+    const found = await findEntities(kind, { deletedAt: null, OR: [{ dueAt: { not: null } }, { expiresAt: { not: null } }] });
+    // Skipped while inside a deleted folder; re-run after a restore.
+    const inDeleted = await idsInDeletedFolders(kind, found.map((row) => row.id));
+    const rows = found.filter((row) => !inDeleted.has(row.id));
     if (rows.length === 0) continue;
     const ids = rows.map((row) => row.id);
     const notes =
@@ -374,15 +431,30 @@ export async function backfillLegacyReminders(options: { apply: boolean }): Prom
         summary.remindersCreated += 1;
       }
       if (row.expiresAt) {
-        const cleared =
-          kind === "item"
-            ? await archive.setItemDates(ctxFor(row), row.id, { expiresAt: null })
-            : await archive.setFolderDates(ctxFor(row), row.id, { expiresAt: null });
+        const cleared = await setEntityDates(kind, row, { expiresAt: null });
         if (cleared.ok) summary.expiryDatesCleared += 1;
-        else console.error(`[archive-reminders] couldn't clear ${kind} ${row.id} expiry:`, cleared.error.message);
+        else {
+          console.error(`[archive-reminders] couldn't clear ${kind} ${row.id} expiry:`, cleared.error.message);
+          summary.failures.push({ kind, id: row.id, step: "clear-expiry", category: cleared.error.category, message: cleared.error.message });
+        }
       }
       await refreshEntityReminders(kind, row.id);
     }
   }
   return summary;
+}
+
+// ---- recipients ------------------------------------------------------------
+
+// The archive groups (role ids) a user is currently assigned to — for the
+// dashboard's "addressed to me" filter (isReminderVisibleTo).
+export async function getUserArchiveRoleIds(companyId: string, tenantId: string, userId: string): Promise<string[]> {
+  const rows = await db.$queryRawUnsafe<{ roleId: string }[]>(
+    `SELECT "roleId" AS "roleId" FROM archive."archive_role_assignments"
+     WHERE "companyId" = $1 AND "tenantId" = $2 AND "platformUserId" = $3 AND "removedAt" IS NULL`,
+    companyId,
+    tenantId,
+    userId,
+  );
+  return rows.map((row) => row.roleId);
 }

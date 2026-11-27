@@ -20,7 +20,8 @@ The pass does the following for every reminder of every non-deleted folder or it
 
 - **Occurrences:** creates the missing occurrence rows (repeating: every match from 14 days back to 7 days ahead; once: its date as soon as it's within 7 days) and drops open ones that no longer fit after an edit. Of a repeating reminder's missed dates, only the latest 5 stay pending.
 - **Due date:** sets the entity's own `dueAt` (the archive package's Overdue/Due soon badges and search filters) to the earliest open reminder date, or clears it.
-  - It calls `archive.setFolderDates`/`setItemDates` as the entity's `createdByUserId`, who has `manage_metadata`.
+  - Entities inside a deleted folder are skipped (see [archive-reminders.md](../lib/archive-reminders.md)).
+  - It calls `archive.setFolderDates`/`setItemDates` as the creator, or failing that as another active archive admin (`setEntityDates`).
   - It only writes when the date actually changes.
 
 Running the pass twice is a no-op the second time.

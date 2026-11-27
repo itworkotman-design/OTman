@@ -5,8 +5,9 @@ import {
   generateAndReconcileArchiveReminderOccurrences,
   getFolderOccurrenceDisplayInfo,
   getItemOccurrenceDisplayInfo,
+  getUserArchiveRoleIds,
 } from "@/lib/docArchive/reminders";
-import { UPCOMING_WINDOW_DAYS } from "@/lib/docArchive/reminderSchedule";
+import { isReminderVisibleTo, UPCOMING_WINDOW_DAYS } from "@/lib/docArchive/reminderSchedule";
 import { getFolderCodes, getItemCodes } from "@/lib/docArchive/folderCodes";
 import { addDaysIso, getOsloDateKey } from "@/lib/dates/isoDate";
 
@@ -14,7 +15,8 @@ import { addDaysIso, getOsloDateKey } from "@/lib/dates/isoDate";
 // every reminder (once and repeating) that's due, overdue, resurfaced from a
 // snooze, or coming up within UPCOMING_WINDOW_DAYS. Generation runs lazily on
 // every read (self-healing) so this works without the cron wired up, e.g. in
-// dev.
+// dev. Each admin only sees reminders addressed to them (or unaddressed
+// ones); done/snooze is shared by all recipients.
 export async function GET(req: Request) {
   const result = await requireArchiveMembership(req, { requireAdmin: true });
   if ("error" in result) return result.error;
@@ -27,7 +29,7 @@ export async function GET(req: Request) {
   const today = getOsloDateKey();
   const upcomingCutoff = addDaysIso(today, UPCOMING_WINDOW_DAYS);
 
-  const rows = await prisma.archiveReminderOccurrence.findMany({
+  const allRows = await prisma.archiveReminderOccurrence.findMany({
     where: {
       companyId,
       OR: [
@@ -36,8 +38,13 @@ export async function GET(req: Request) {
         { status: "SNOOZED", snoozedUntil: { lte: today } },
       ],
     },
-    include: { reminder: { select: { description: true, recurrenceType: true } } },
+    include: { reminder: { select: { description: true, recurrenceType: true, recipientUserIds: true, recipientRoleIds: true } } },
   });
+
+  // Only reminders addressed to the caller (directly or via one of their
+  // archive groups); unaddressed ones go to every archive admin.
+  const userRoleIds = await getUserArchiveRoleIds(companyId, tenantId, result.session.userId);
+  const rows = allRows.filter((row) => isReminderVisibleTo(row.reminder, result.session.userId, userRoleIds));
 
   const folderIds = [...new Set(rows.filter((row) => row.entityKind === "FOLDER").map((row) => row.entityId))];
   const itemIds = [...new Set(rows.filter((row) => row.entityKind === "ITEM").map((row) => row.entityId))];

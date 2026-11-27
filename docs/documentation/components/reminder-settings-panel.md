@@ -10,7 +10,8 @@ This is the Reminders tab of the item and folder settings pages. It shows any nu
   - a schedule summary ("Every Monday and Thursday", "Once on 15 Jan 2027")
   - a status: Next / Today / "Overdue since …" in red / Done
   - edit and delete buttons
-- **Editing:** "+ Add reminder" and the edit button open `ReminderEditor` inline. It has a description field, the schedule picker, a "First reminder: …" preview for repeating schedules, and Cancel / Save.
+- **Editing:** "+ Add reminder" and the edit button open `ReminderEditor` inline. It has a description field, the schedule picker, a "First reminder: …" preview for repeating schedules, a "Show to" picker, and Cancel / Save.
+- **Show to (`RecipientPicker`):** chips for the chosen archive admins and groups, plus a "+ Add person or group" dropdown. Nobody chosen means all archive admins. The admins come from `/api/archive/coworkers` (only `archiveLevel` ADMIN, plus the current user as "you"); the groups come from `/api/archive/roles`. Each row shows a "For: …" line.
 - **Loading:** the panel loads its own data from `GET {items|folders}/[id]/reminders`. After each change it calls `onChanged(count)`, so the settings page can update the tab's dot without reloading.
 
 ## ReminderRecurrencePicker

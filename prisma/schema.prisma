@@ -1638,6 +1638,10 @@ model ArchiveReminder {
   recurrenceConfig Json?
   onceDate         String?
   completedAt      DateTime?
+  // Dashboard audience: these archive-admin users + members of these
+  // archive groups (archive role ids). Both empty = every archive admin.
+  recipientUserIds String[]                    @default([])
+  recipientRoleIds String[]                    @default([])
   createdAt        DateTime                    @default(now())
   updatedAt        DateTime                    @updatedAt
   occurrences      ArchiveReminderOccurrence[]

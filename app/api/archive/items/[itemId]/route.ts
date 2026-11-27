@@ -3,6 +3,7 @@ import { archive } from "@/lib/docArchive/client";
 import { buildArchiveContext } from "@/lib/docArchive/context";
 import { archiveErrorStatus, requireArchiveMembership } from "@/lib/docArchive/route";
 import { countEntityReminders } from "@/lib/docArchive/reminders";
+import { clearDeletedEntity } from "@/lib/docArchive/resetArchiveEntity";
 
 export async function GET(
   req: Request,
@@ -51,6 +52,9 @@ export async function DELETE(
       { status: archiveErrorStatus(deleteResult.error.category) },
     );
   }
+
+  // Reminders, pins and shortcuts to it go with it (see resetArchiveEntity.ts).
+  await clearDeletedEntity(ctx, "item", itemId);
 
   return NextResponse.json({ ok: true, item: deleteResult.value });
 }

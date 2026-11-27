@@ -93,7 +93,7 @@ export async function ensureNamespaceManager(
 // unusable the moment it's created: the creator can see it and manage its
 // permissions, but can't add items/files to it. manage_permissions is enough
 // to self-grant the rest, so seed it right after creation.
-const FOLDER_CREATOR_GRANTED_ACTIONS: ArchivePermissionAction[] = [
+export const FOLDER_CREATOR_GRANTED_ACTIONS: ArchivePermissionAction[] = [
   "create",
   "upload",
   "edit",
@@ -191,7 +191,7 @@ export async function grantDefaultRoleAccessOnRootFolder(
   }
 }
 
-type ArchivePermissionRow = {
+export type ArchivePermissionRow = {
   subjectType: ArchivePermissionSubjectType;
   subjectId: string;
   action: ArchivePermissionAction;
@@ -218,6 +218,27 @@ export async function copyParentFolderPermissions(
   parentFolderId: string,
   newFolderId: string,
 ): Promise<void> {
+  for (const row of await listCopyableParentRules(ctx, parentFolderId)) {
+    const result = await archive.setPermissionRule(ctx, {
+      targetType: "folder",
+      targetId: newFolderId,
+      subjectType: row.subjectType,
+      subjectId: row.subjectId,
+      action: row.action,
+      effect: row.effect,
+    });
+
+    if (!result.ok) {
+      throw new Error(
+        `Failed to copy parent folder permission "${row.action}" for subject "${row.subjectId}": ${result.error.message}`,
+      );
+    }
+  }
+}
+
+// The parent folder's active rules that a new subfolder copies (also used
+// by resetArchiveEntity.ts to rebuild a restored folder's sharing).
+export async function listCopyableParentRules(ctx: ArchiveContextInput, parentFolderId: string): Promise<ArchivePermissionRow[]> {
   const rows = await permissionDb.$queryRawUnsafe<ArchivePermissionRow[]>(
     `
     SELECT "subjectType" AS "subjectType", "subjectId" AS "subjectId", "action" AS "action", "effect" AS "effect"
@@ -244,22 +265,5 @@ export async function copyParentFolderPermissions(
     inheritedOnly.add(systemRoleIds.adminRoleId);
     inheritedOnly.add(systemRoleIds.viewerRoleId);
   }
-
-  for (const row of rows) {
-    if (row.subjectType === "role" && inheritedOnly.has(row.subjectId)) continue;
-    const result = await archive.setPermissionRule(ctx, {
-      targetType: "folder",
-      targetId: newFolderId,
-      subjectType: row.subjectType,
-      subjectId: row.subjectId,
-      action: row.action,
-      effect: row.effect,
-    });
-
-    if (!result.ok) {
-      throw new Error(
-        `Failed to copy parent folder permission "${row.action}" for subject "${row.subjectId}": ${result.error.message}`,
-      );
-    }
-  }
+  return rows.filter((row) => !(row.subjectType === "role" && inheritedOnly.has(row.subjectId)));
 }

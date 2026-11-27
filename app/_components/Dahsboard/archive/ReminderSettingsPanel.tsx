@@ -8,6 +8,8 @@ import { FILE_ICON_BUTTON_CLASS } from "./FileListRow";
 import { PencilIcon, TrashIcon } from "./useEntityActions";
 import { findNextRecurrenceDate, isRecurrenceConfigValid } from "@/lib/orders/recurringOrders/occurrenceDates";
 import { getOsloDateKey } from "@/lib/dates/isoDate";
+import { useCurrentUser } from "@/lib/users/useCurrentUser";
+import type { ArchiveCoworker, ArchiveRoleOption } from "./FolderSharingPanel";
 
 type ReminderSettingsPanelProps = {
   kind: "item" | "folder";
@@ -26,7 +28,55 @@ type Reminder = {
   onceDate: string | null;
   completedAt: string | null;
   nextDate: string | null;
+  // Both empty = every archive admin.
+  recipientUserIds: string[];
+  recipientRoleIds: string[];
 };
+
+// Who a reminder can be shown to: archive admins (viewers can't be put on a
+// reminder) and archive groups, by id → display name.
+type RecipientDirectory = { users: Map<string, string>; groups: Map<string, string> };
+
+const EMPTY_DIRECTORY: RecipientDirectory = { users: new Map(), groups: new Map() };
+
+function recipientNames(reminder: Pick<Reminder, "recipientUserIds" | "recipientRoleIds">, directory: RecipientDirectory, locale: string): string[] {
+  const unknown = locale === "nb" ? "Ukjent" : "Unknown";
+  return [
+    ...reminder.recipientUserIds.map((id) => directory.users.get(id) ?? unknown),
+    ...reminder.recipientRoleIds.map((id) => directory.groups.get(id) ?? unknown),
+  ];
+}
+
+// Archive admins (the caller included, as "you") + groups, for the picker.
+function useRecipientDirectory(locale: string): RecipientDirectory {
+  const currentUser = useCurrentUser();
+  const [directory, setDirectory] = useState<RecipientDirectory>(EMPTY_DIRECTORY);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    let cancelled = false;
+    void (async () => {
+      const [coworkersRes, rolesRes] = await Promise.all([
+        fetch("/api/archive/coworkers", { credentials: "include", cache: "no-store" }).then((r) => r.json()).catch(() => null),
+        fetch("/api/archive/roles", { credentials: "include", cache: "no-store" }).then((r) => r.json()).catch(() => null),
+      ]);
+      if (cancelled) return;
+      const users = new Map<string, string>();
+      users.set(currentUser.id, `${currentUser.username || currentUser.email} (${locale === "nb" ? "deg" : "you"})`);
+      for (const coworker of (coworkersRes?.coworkers ?? []) as ArchiveCoworker[]) {
+        if (coworker.archiveLevel === "ADMIN") users.set(coworker.userId, coworker.username || coworker.email);
+      }
+      const groups = new Map<string, string>();
+      for (const role of (rolesRes?.roles ?? []) as ArchiveRoleOption[]) groups.set(role.id, role.name);
+      setDirectory({ users, groups });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, locale]);
+
+  return directory;
+}
 
 const EMPTY_DRAFT_CONFIG: ReminderRecurrenceConfigDraft = { weekdays: [], dayOfMonth: [1], dates: [] };
 
@@ -62,9 +112,12 @@ function toStoredRecurrenceConfig(type: RecurrenceType, draft: ReminderRecurrenc
 // UPCOMING_WINDOW_DAYS before it's due, and the earliest open one drives the
 // folder/item's Overdue / Due soon badge (lib/docArchive/reminders.ts).
 // Expiry dates were folded into reminders — a once reminder covers them.
+// Each reminder can be addressed to archive admins and/or groups; only they
+// see it on their dashboard (nobody chosen = every archive admin).
 export function ReminderSettingsPanel({ kind, id, locale, onChanged }: ReminderSettingsPanelProps) {
   const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
   const basePath = kind === "item" ? `/api/archive/items/${id}` : `/api/archive/folders/${id}`;
+  const directory = useRecipientDirectory(locale);
 
   const [reminders, setReminders] = useState<Reminder[] | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -140,6 +193,7 @@ export function ReminderSettingsPanel({ kind, id, locale, onChanged }: ReminderS
               <ReminderEditor
                 key={reminder.id}
                 locale={locale}
+                directory={directory}
                 endpoint={`/api/archive/reminders/${reminder.id}`}
                 method="PATCH"
                 initial={reminder}
@@ -151,6 +205,7 @@ export function ReminderSettingsPanel({ kind, id, locale, onChanged }: ReminderS
                 key={reminder.id}
                 reminder={reminder}
                 locale={locale}
+                directory={directory}
                 disabled={editing !== null || deletingId === reminder.id}
                 onEdit={() => setEditing(reminder.id)}
                 onDelete={() => void handleDelete(reminder)}
@@ -160,6 +215,7 @@ export function ReminderSettingsPanel({ kind, id, locale, onChanged }: ReminderS
           {editing === "new" && (
             <ReminderEditor
               locale={locale}
+              directory={directory}
               endpoint={`${basePath}/reminders`}
               method="POST"
               initial={null}
@@ -189,12 +245,14 @@ export function ReminderSettingsPanel({ kind, id, locale, onChanged }: ReminderS
 function ReminderRow({
   reminder,
   locale,
+  directory,
   disabled,
   onEdit,
   onDelete,
 }: {
   reminder: Reminder;
   locale: string;
+  directory: RecipientDirectory;
   disabled: boolean;
   onEdit: () => void;
   onDelete: () => void;
@@ -232,6 +290,14 @@ function ReminderRow({
             </>
           )}
         </p>
+        <p className="flex min-w-0 items-center gap-1.5 text-xs text-textColorThird">
+          <PeopleGlyph />
+          <span className="truncate">
+            {reminder.recipientUserIds.length + reminder.recipientRoleIds.length === 0
+              ? t("Alle arkivadministratorer", "All archive admins")
+              : `${t("For", "For")}: ${recipientNames(reminder, directory, locale).join(", ")}`}
+          </span>
+        </p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <button
@@ -261,6 +327,7 @@ function ReminderRow({
 
 function ReminderEditor({
   locale,
+  directory,
   endpoint,
   method,
   initial,
@@ -269,6 +336,7 @@ function ReminderEditor({
 }: {
   locale: string;
   endpoint: string;
+  directory: RecipientDirectory;
   method: "POST" | "PATCH";
   initial: Reminder | null;
   onCancel: () => void;
@@ -281,6 +349,8 @@ function ReminderEditor({
     initial ? toRecurrenceDraft(initial.recurrenceType, initial.recurrenceConfig) : EMPTY_DRAFT_CONFIG,
   );
   const [onceDate, setOnceDate] = useState(initial?.onceDate ?? "");
+  const [recipientUserIds, setRecipientUserIds] = useState<string[]>(initial?.recipientUserIds ?? []);
+  const [recipientRoleIds, setRecipientRoleIds] = useState<string[]>(initial?.recipientRoleIds ?? []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -306,7 +376,14 @@ function ReminderEditor({
         method,
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ description, recurrenceType, recurrenceConfig: storedConfig, onceDate: recurrenceType ? null : onceDate }),
+        body: JSON.stringify({
+          description,
+          recurrenceType,
+          recurrenceConfig: storedConfig,
+          onceDate: recurrenceType ? null : onceDate,
+          recipientUserIds,
+          recipientRoleIds,
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) {
@@ -352,6 +429,16 @@ function ReminderEditor({
         </p>
       )}
 
+      <RecipientPicker
+        directory={directory}
+        locale={locale}
+        userIds={recipientUserIds}
+        roleIds={recipientRoleIds}
+        onUserIdsChange={setRecipientUserIds}
+        onRoleIdsChange={setRecipientRoleIds}
+        disabled={saving}
+      />
+
       {error && <p className="text-sm font-medium text-red-600">{error}</p>}
 
       <div className="flex justify-end gap-2">
@@ -382,6 +469,113 @@ function RepeatGlyph() {
       <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
       <path d="m7 22-4-4 4-4" />
       <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+    </svg>
+  );
+}
+
+// "Show to": chips for the chosen admins/groups plus a dropdown to add more.
+// Nobody chosen = every archive admin.
+function RecipientPicker({
+  directory,
+  locale,
+  userIds,
+  roleIds,
+  onUserIdsChange,
+  onRoleIdsChange,
+  disabled,
+}: {
+  directory: RecipientDirectory;
+  locale: string;
+  userIds: string[];
+  roleIds: string[];
+  onUserIdsChange: (ids: string[]) => void;
+  onRoleIdsChange: (ids: string[]) => void;
+  disabled: boolean;
+}) {
+  const t = (nb: string, en: string) => (locale === "nb" ? nb : en);
+  const unknown = t("Ukjent", "Unknown");
+  const availableUsers = [...directory.users].filter(([id]) => !userIds.includes(id));
+  const availableGroups = [...directory.groups].filter(([id]) => !roleIds.includes(id));
+  const chips = [
+    ...userIds.map((id) => ({ key: `user:${id}`, label: directory.users.get(id) ?? unknown, group: false, remove: () => onUserIdsChange(userIds.filter((x) => x !== id)) })),
+    ...roleIds.map((id) => ({ key: `role:${id}`, label: directory.groups.get(id) ?? unknown, group: true, remove: () => onRoleIdsChange(roleIds.filter((x) => x !== id)) })),
+  ];
+
+  function handleAdd(value: string) {
+    const [type, id] = value.split(":");
+    if (type === "user") onUserIdsChange([...userIds, id]);
+    if (type === "role") onRoleIdsChange([...roleIds, id]);
+  }
+
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-sm text-textColorThird">{t("Vis til", "Show to")}</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {chips.length === 0 && (
+          <span className="rounded-full bg-black/5 px-3 py-1 text-sm text-textColorSecond">{t("Alle arkivadministratorer", "All archive admins")}</span>
+        )}
+        {chips.map((chip) => (
+          <span key={chip.key} className="inline-flex items-center gap-1 rounded-full bg-logoblue/10 py-1 pl-3 pr-1 text-sm text-logoblue">
+            {chip.group && <PeopleGlyph />}
+            {chip.label}
+            <button
+              type="button"
+              onClick={chip.remove}
+              disabled={disabled}
+              className="grid h-5 w-5 place-items-center rounded-full hover:bg-logoblue/15"
+              aria-label={t(`Fjern ${chip.label}`, `Remove ${chip.label}`)}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        {(availableUsers.length > 0 || availableGroups.length > 0) && (
+          <select
+            className="customInput h-8 w-auto py-0 text-sm"
+            value=""
+            onChange={(e) => handleAdd(e.target.value)}
+            disabled={disabled}
+            aria-label={t("Legg til person eller gruppe", "Add person or group")}
+          >
+            <option value="">{t("+ Legg til person eller gruppe", "+ Add person or group")}</option>
+            {availableUsers.length > 0 && (
+              <optgroup label={t("Administratorer", "Admins")}>
+                {availableUsers.map(([id, name]) => (
+                  <option key={id} value={`user:${id}`}>
+                    {name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {availableGroups.length > 0 && (
+              <optgroup label={t("Grupper", "Groups")}>
+                {availableGroups.map(([id, name]) => (
+                  <option key={id} value={`role:${id}`}>
+                    {name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        )}
+      </div>
+      <p className="text-xs text-textColorThird">
+        {t(
+          "Bare de valgte ser påminnelsen på dashbordet. Når én markerer den som ferdig, er den ferdig for alle. Arkivlesere kan ikke velges.",
+          "Only the chosen people see it on their dashboard. When one of them marks it done, it's done for everyone. Archive viewers can't be chosen.",
+        )}
+      </p>
+    </div>
+  );
+}
+
+function PeopleGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
     </svg>
   );
 }
