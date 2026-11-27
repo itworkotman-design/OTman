@@ -11,6 +11,7 @@ import { mainListDragEntry, mainListDropTarget } from "@/app/_components/Dahsboa
 import { buildCodeLocation, buildSharedLocation } from "@/app/_components/Dahsboard/archive/explorer/location";
 import { EntityPill, PillFieldsHeader, type EntityPillMode, type PillField, type PillHeaderField } from "@/app/_components/Dahsboard/archive/EntityPill";
 import { SettingsIcon, settingsIconButtonClass } from "@/app/_components/Dahsboard/archive/SettingsIcon";
+import { EntityCodeLine } from "@/app/_components/Dahsboard/archive/EntityCodeLine";
 import {
   codeToUrlPath,
   formatLastModified,
@@ -302,22 +303,27 @@ export function FolderView({
     <div className="w-full">
       {/* Breadcrumb + copy-link now live in the explorer's address bar. */}
       <div className="mb-8 flex w-full flex-col items-center gap-3 text-center">
-        <div className="flex items-center gap-2">
+        {/* Title centred on the page; the settings button sits at the right
+            edge (the empty first column balances it). */}
+        <div className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <span aria-hidden="true" />
           <h1 className="text-xl font-semibold text-logoblue sm:text-2xl lg:text-4xl">
             {loading ? "..." : folder?.name || (locale === "nb" ? "Ukjent mappe" : "Unknown folder")}
           </h1>
-          {canEdit && settingsHref && (
-            <Link
-              href={settingsHref}
-              aria-label={locale === "nb" ? "Innstillinger" : "Settings"}
-              title={locale === "nb" ? "Innstillinger" : "Settings"}
-              className={settingsIconButtonClass}
-            >
-              <SettingsIcon />
-            </Link>
-          )}
+          <div className="flex items-center justify-self-end gap-2">
+            {canEdit && settingsHref && (
+              <Link
+                href={settingsHref}
+                aria-label={locale === "nb" ? "Innstillinger" : "Settings"}
+                title={locale === "nb" ? "Innstillinger" : "Settings"}
+                className={settingsIconButtonClass}
+              >
+                <SettingsIcon />
+              </Link>
+            )}
+          </div>
         </div>
-        {folder?.description && <p className="max-w-xl text-sm text-textColorThird">{folder.description}</p>}
+        <EntityCodeLine code={linkMode.kind === "code" && !loading ? codePath.join(".") : null} description={folder?.description ?? null} locale={locale} />
 
         {/* Desktop searches from the explorer's navigation pane; the pane is
             a drawer on mobile, so the in-page search stays there. */}
