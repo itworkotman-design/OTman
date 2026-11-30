@@ -50,7 +50,7 @@ import { buildArchiveCalculatorItems } from "@/lib/orders/buildArchiveCalculator
 import { NONE_FILTER_VALUE } from "@/lib/orders/archiveFilters";
 import {
   getDriverDisplayLabel,
-  matchesDriverFilter,
+  matchesDriverFilters,
 } from "@/lib/orders/driverNormalization";
 
 const orderArchiveSelect = Prisma.validator<Prisma.OrderSelect>()({
@@ -968,7 +968,10 @@ export async function GET(req: Request) {
   const customPickupAddressId = optionalString(
     searchParams.get("customPickupAddressId"),
   );
-  const requestedDriver = optionalString(searchParams.get("driver"));
+  const requestedDrivers = searchParams
+    .getAll("driver")
+    .map((value) => value.trim())
+    .filter(Boolean);
   const fromDate = optionalString(searchParams.get("fromDate"));
   const toDate = optionalString(searchParams.get("toDate"));
   const search = optionalString(searchParams.get("search"));
@@ -983,7 +986,7 @@ export async function GET(req: Request) {
 
   const isAdminOrOwner =
     membership.role === "OWNER" || membership.role === "ADMIN";
-  const driver = isAdminOrOwner ? requestedDriver : null;
+  const drivers = isAdminOrOwner ? requestedDrivers : [];
   const isOrderCreator =
     !isAdminOrOwner && canCreateOrders(membership.role, permissions);
 
@@ -1091,8 +1094,8 @@ export async function GET(req: Request) {
   const searchMatchedOrders = normalizedSearch
     ? sortedOrders.filter((order) => orderMatchesSearch(order, normalizedSearch))
     : sortedOrders;
-  const matchedOrders = driver
-    ? searchMatchedOrders.filter((order) => matchesDriverFilter(order.driver, driver))
+  const matchedOrders = drivers.length > 0
+    ? searchMatchedOrders.filter((order) => matchesDriverFilters(order.driver, drivers))
     : searchMatchedOrders;
   const pageOrderIds = matchedOrders
     .slice((page - 1) * rowsPerPage, page * rowsPerPage)

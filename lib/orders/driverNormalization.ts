@@ -1,5 +1,9 @@
 import { NONE_FILTER_VALUE } from "@/lib/orders/archiveFilters";
-import { KNOWN_DRIVERS, type KnownDriver } from "@/lib/orders/knownDrivers";
+import {
+  KNOWN_DRIVERS,
+  RUN_TOGETHER_DRIVERS,
+  type KnownDriver,
+} from "@/lib/orders/knownDrivers";
 
 export type DriverFilterOption = {
   id: string;
@@ -91,16 +95,78 @@ function formatUnknownDriverName(value: string): string {
     .join(" ");
 }
 
-function splitDriverValue(value: string): string[] {
+// Dispatchers separate drivers with anything: commas, slashes, hyphens, dots,
+// underscores, plain spaces, or the words and/og/un. Single letters left over
+// (initials like "Ronalds A H") are noise, not drivers.
+const DRIVER_CONNECTOR_WORDS = new Set(["and", "og", "un"]);
+
+function tokenizeDriverValue(value: string): string[] {
   return value
-    .trim()
-    .replace(/\r?\n/g, ",")
-    .replace(/\s+/g, " ")
-    .replace(/^[-–—]+\s*/, "")
-    .replace(/\s+[-–—]+\s+/g, ",")
-    .split(/\s*(?:,|\/|;|\+|&|\s+(?:and|og)\s+)\s*/iu)
+    .split(/[\s,/;+&._\-–—]+/u)
     .map(cleanDriverName)
-    .filter((part) => !isNoDriverValue(part));
+    .filter(
+      (token) =>
+        !isNoDriverValue(token) &&
+        !DRIVER_CONNECTOR_WORDS.has(token.toLocaleLowerCase("nb-NO")) &&
+        normalizeDriverKey(token).length > 1,
+    );
+}
+
+function editDistance(left: string, right: string): number {
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= right.length; j += 1) {
+      current[j] = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[right.length];
+}
+
+type MultiWordCandidate = {
+  driver: KnownDriver;
+  key: string;
+  wordCount: number;
+};
+
+// Known names/aliases containing a space ("Rais team", "Vadims Pjankovs").
+// They're matched on the whole word window before falling back to splitting.
+const MULTI_WORD_CANDIDATES: MultiWordCandidate[] = KNOWN_DRIVERS.flatMap(
+  (driver) =>
+    [driver.name, ...driver.aliases]
+      .map(cleanDriverName)
+      .filter((candidate) => candidate.includes(" "))
+      .map((candidate) => ({
+        driver,
+        key: normalizeDriverKey(candidate),
+        wordCount: candidate.split(" ").length,
+      })),
+);
+
+function isCloseMultiWordKey(windowKey: string, candidateKey: string): boolean {
+  if (windowKey === candidateKey) return true;
+  if (!/^\p{L}+$/u.test(windowKey) || !/^\p{L}+$/u.test(candidateKey)) {
+    return false;
+  }
+  const shortest = Math.min(windowKey.length, candidateKey.length);
+  const allowedEdits = shortest >= 10 ? 2 : shortest >= 5 ? 1 : 0;
+  return editDistance(windowKey, candidateKey) <= allowedEdits;
+}
+
+function findMultiWordDriver(words: string[]): KnownDriver | null {
+  const windowKey = normalizeDriverKey(words.join(" "));
+  return (
+    MULTI_WORD_CANDIDATES.find(
+      (candidate) =>
+        candidate.wordCount === words.length &&
+        isCloseMultiWordKey(windowKey, candidate.key),
+    )?.driver ?? null
+  );
 }
 
 function getExactKnownDriver(value: string): KnownDriver | null {
@@ -140,14 +206,46 @@ type ResolvedDriverPart = {
 function resolveDriverParts(value: string | null | undefined): ResolvedDriverPart[] {
   if (isNoDriverValue(value)) return [];
 
-  const parts = splitDriverValue(value ?? "");
-  const resolved = parts.map((part) => {
-    const knownDriver = getKnownDriver(part);
-    return {
+  const tokens = tokenizeDriverValue(value ?? "");
+  const maxWindow = Math.max(1, ...MULTI_WORD_CANDIDATES.map((c) => c.wordCount));
+  const resolved: ResolvedDriverPart[] = [];
+
+  for (let index = 0; index < tokens.length; ) {
+    let matched = false;
+    for (
+      let size = Math.min(maxWindow, tokens.length - index);
+      size >= 2;
+      size -= 1
+    ) {
+      const knownDriver = findMultiWordDriver(tokens.slice(index, index + size));
+      if (knownDriver) {
+        resolved.push({ knownDriver, label: knownDriver.name });
+        index += size;
+        matched = true;
+        break;
+      }
+    }
+    if (matched) continue;
+
+    const runTogetherIds = RUN_TOGETHER_DRIVERS[normalizeDriverKey(tokens[index])];
+    const runTogetherDrivers = runTogetherIds
+      ?.map((id) => KNOWN_DRIVERS.find((driver) => driver.id === id))
+      .filter((driver): driver is KnownDriver => Boolean(driver));
+    if (runTogetherDrivers && runTogetherDrivers.length > 0) {
+      for (const knownDriver of runTogetherDrivers) {
+        resolved.push({ knownDriver, label: knownDriver.name });
+      }
+      index += 1;
+      continue;
+    }
+
+    const knownDriver = getKnownDriver(tokens[index]);
+    resolved.push({
       knownDriver,
-      label: knownDriver?.name ?? formatUnknownDriverName(part),
-    };
-  });
+      label: knownDriver?.name ?? formatUnknownDriverName(tokens[index]),
+    });
+    index += 1;
+  }
 
   return resolved.filter(
     (part, index) =>
@@ -212,6 +310,20 @@ export function matchesDriverFilter(
   return resolveDriverParts(value).some(
     (part) => part.knownDriver?.id === selectedDriver.id,
   );
+}
+
+// Multi-driver archive filter: each picked driver narrows the result, so the
+// order must have every one of them (Arnis → all Arnis orders; Arnis + Gints →
+// only orders with both). "No driver" is its own exclusive choice.
+export function matchesDriverFilters(
+  value: string | null | undefined,
+  filterValues: readonly string[],
+): boolean {
+  const picked = filterValues.filter(Boolean);
+  if (picked.length === 0) return true;
+  if (picked.includes(NONE_FILTER_VALUE)) return isNoDriverValue(value);
+
+  return picked.every((filterValue) => matchesDriverFilter(value, filterValue));
 }
 
 export function getDriverDisplayLabel(

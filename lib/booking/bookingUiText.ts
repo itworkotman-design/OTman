@@ -13,6 +13,8 @@ const NB_TEXT: Record<string, string> = {
   "Additional pickup locations": "Ekstra hentesteder",
   "All statuses": "Alle statuser",
   "All drivers": "Alle sjåfører",
+  "Add another driver": "Legg til en sjåfør til",
+  "Remove driver": "Fjern sjåfør",
   "Apply bulk update": "Bruk masseendring",
   "Applying...": "Bruker...",
   "Scheduler orders": "Planlagte bestillinger",

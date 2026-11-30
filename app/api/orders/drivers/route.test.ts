@@ -41,7 +41,7 @@ describe("GET /api/orders/drivers", () => {
     mocks.orderFindManyMock.mockResolvedValue([
       { driver: "otto" },
       { driver: "Otto / Edijs" },
-      { driver: "kari nordmann" },
+      { driver: "kari" },
     ]);
 
     const response = await GET(new Request("http://localhost/api/orders/drivers"));
@@ -51,7 +51,7 @@ describe("GET /api/orders/drivers", () => {
     expect(data.ok).toBe(true);
     expect(data.drivers).toEqual([
       { id: "edijs", label: "Edijs" },
-      { id: "Kari Nordmann", label: "Kari Nordmann" },
+      { id: "Kari", label: "Kari" },
       { id: "otto", label: "Otto" },
     ]);
     expect(mocks.orderFindManyMock).toHaveBeenCalledWith(

@@ -13,7 +13,7 @@ export type BookingArchiveFilters = {
 
   subcontractorId: string;
   createdById: string;
-  driver: string;
+  drivers: string[];
   pricelistId: string;
   customPickupAddressId: string;
 

@@ -128,7 +128,9 @@ export default function BookingFilters({
   const [subcontractorId, setSubcontractorId] = useState(
     access.lockedSubcontractorId ?? initialApplied.subcontractorId,
   );
-  const [driver, setDriver] = useState(initialApplied.driver);
+  const [selectedDrivers, setSelectedDrivers] = useState<string[]>(
+    initialApplied.drivers,
+  );
   const [pricelistId, setPricelistId] = useState(initialApplied.pricelistId);
   const [customPickupAddressId, setCustomPickupAddressId] = useState(
     initialApplied.customPickupAddressId,
@@ -180,7 +182,7 @@ export default function BookingFilters({
         status,
         createdById: access.lockedCreatedById ?? createdById,
         subcontractorId: access.lockedSubcontractorId ?? subcontractorId,
-        driver,
+        drivers: selectedDrivers,
         pricelistId,
         customPickupAddressId,
         fromDate,
@@ -197,7 +199,7 @@ export default function BookingFilters({
     access.lockedSubcontractorId,
     createdById,
     customPickupAddressId,
-    driver,
+    selectedDrivers,
     fromDate,
     pricelistId,
     rowsPerPage,
@@ -217,7 +219,7 @@ export default function BookingFilters({
       access.lockedSubcontractorId ??
         DEFAULT_BOOKING_ARCHIVE_FILTERS.subcontractorId,
     );
-    setDriver(DEFAULT_BOOKING_ARCHIVE_FILTERS.driver);
+    setSelectedDrivers(DEFAULT_BOOKING_ARCHIVE_FILTERS.drivers);
     setPricelistId(DEFAULT_BOOKING_ARCHIVE_FILTERS.pricelistId);
     setCustomPickupAddressId(DEFAULT_BOOKING_ARCHIVE_FILTERS.customPickupAddressId);
     setFromDate(DEFAULT_BOOKING_ARCHIVE_FILTERS.fromDate);
@@ -425,19 +427,68 @@ export default function BookingFilters({
 
               {showDriver && (
                 <Field label={t("Drivers")}>
+                  {/* Each pick narrows the list: an order must have every
+                      selected driver. "No driver" replaces any picks. */}
                   <select
-                    value={driver}
-                    onChange={(e) => setDriver(e.target.value)}
+                    value=""
+                    onChange={(e) => {
+                      const picked = e.target.value;
+                      if (!picked) return;
+                      setSelectedDrivers((current) =>
+                        picked === NONE_FILTER_VALUE
+                          ? [NONE_FILTER_VALUE]
+                          : [
+                              ...current.filter((id) => id !== NONE_FILTER_VALUE),
+                              picked,
+                            ],
+                      );
+                    }}
                     className="customInput padding-weird-landscape text-weird-landscape w-full"
                   >
-                    <option value="">{t("All drivers")}</option>
-                    <option value={NONE_FILTER_VALUE}>{t("No driver")}</option>
-                    {drivers.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
+                    <option value="">
+                      {selectedDrivers.length === 0
+                        ? t("All drivers")
+                        : t("Add another driver")}
+                    </option>
+                    {selectedDrivers.length === 0 ? (
+                      <option value={NONE_FILTER_VALUE}>{t("No driver")}</option>
+                    ) : null}
+                    {selectedDrivers.includes(NONE_FILTER_VALUE)
+                      ? null
+                      : drivers
+                          .filter((item) => !selectedDrivers.includes(item.id))
+                          .map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.label}
+                            </option>
+                          ))}
                   </select>
+                  {selectedDrivers.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {selectedDrivers.map((id) => {
+                        const label =
+                          id === NONE_FILTER_VALUE
+                            ? t("No driver")
+                            : (drivers.find((item) => item.id === id)?.label ?? id);
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() =>
+                              setSelectedDrivers((current) =>
+                                current.filter((value) => value !== id),
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-full bg-logoblue px-2.5 py-1 text-xs font-medium text-white"
+                            aria-label={`${t("Remove driver")} ${label}`}
+                          >
+                            {label}
+                            <span aria-hidden="true">×</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                 </Field>
               )}
             </div>

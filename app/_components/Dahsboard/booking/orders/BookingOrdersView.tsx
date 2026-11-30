@@ -161,8 +161,8 @@ export default function BookingOrdersView({ insuranceCases }: Props) {
       if (filters.subcontractorId)
         params.set("subcontractorId", filters.subcontractorId);
       if (filters.createdById) params.set("createdById", filters.createdById);
-      if (access.viewMode === "ADMIN" && filters.driver) {
-        params.set("driver", filters.driver);
+      if (access.viewMode === "ADMIN") {
+        for (const driver of filters.drivers) params.append("driver", driver);
       }
       if (filters.pricelistId) params.set("pricelistId", filters.pricelistId);
       if (filters.customPickupAddressId)

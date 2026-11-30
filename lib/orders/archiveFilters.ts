@@ -8,7 +8,7 @@ export const DEFAULT_BOOKING_ARCHIVE_FILTERS: BookingArchiveFilters = {
   status: "",
   createdById: "",
   subcontractorId: "",
-  driver: "",
+  drivers: [],
   pricelistId: "",
   customPickupAddressId: "",
   fromDate: "",
