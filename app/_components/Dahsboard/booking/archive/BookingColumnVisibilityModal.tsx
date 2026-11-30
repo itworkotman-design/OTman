@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import type { BookingArchiveViewMode } from "./types";
 import {
   getBookingArchiveColumns,
+  groupBookingArchiveColumns,
   type BookingArchiveColumn,
   type BookingArchiveColumnId,
 } from "@/lib/booking/archiveColumns";
@@ -87,37 +88,46 @@ export default function BookingColumnVisibilityModal({
           </button>
         </div>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
-          {columns.map((column) => {
-            const checked = visibleColumnIds.includes(column.id);
-            const disableToggle = checked && visibleColumnIds.length === 1;
+        <div className="mt-6 flex flex-col gap-5">
+          {groupBookingArchiveColumns(columns).map((group) => (
+            <section key={group.category}>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-textColorThird">
+                {group.category}
+              </h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {group.columns.map((column) => {
+                  const checked = visibleColumnIds.includes(column.id);
+                  const disableToggle = checked && visibleColumnIds.length === 1;
 
-            return (
-              <label
-                key={column.id}
-                className="flex items-start gap-3 rounded-xl border border-black/8 px-4 py-3"
-              >
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  checked={checked}
-                  disabled={disableToggle}
-                  onChange={() => onToggleColumn(column.id)}
-                />
+                  return (
+                    <label
+                      key={column.id}
+                      className="flex items-start gap-3 rounded-xl border border-black/8 px-4 py-3"
+                    >
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={checked}
+                        disabled={disableToggle}
+                        onChange={() => onToggleColumn(column.id)}
+                      />
 
-                <span className="min-w-0">
-                  <span className="block font-medium text-logoblue">
-                    {column.label}
-                  </span>
-                  <span className="block text-xs text-textColorThird">
-                    {column.exportHeader
-                      ? "Visible in table and Excel export"
-                      : "Visible in table only"}
-                  </span>
-                </span>
-              </label>
-            );
-          })}
+                      <span className="min-w-0">
+                        <span className="block font-medium text-logoblue">
+                          {column.label}
+                        </span>
+                        <span className="block text-xs text-textColorThird">
+                          {column.exportHeader
+                            ? "Visible in table and Excel export"
+                            : "Visible in table only"}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </div>
 
         <div className="mt-6 flex flex-wrap justify-end gap-2">

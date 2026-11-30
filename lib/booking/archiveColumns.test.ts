@@ -12,6 +12,7 @@ import {
   getWebsiteOrdersColumns,
   getWebsiteOrdersVisibilityStorageKey,
   getWebsiteOrdersVisibleColumns,
+  groupBookingArchiveColumns,
   sanitizeVisibleBookingArchiveColumns,
   sanitizeWebsiteOrdersVisibleColumns,
 } from "@/lib/booking/archiveColumns";
@@ -142,19 +143,31 @@ describe("sanitizeVisibleBookingArchiveColumns", () => {
       "Ronalds",
     );
     expect(
-      getBookingArchiveColumns("SUBCONTRACTOR").map((column) => column.id),
-    ).not.toContain("driver");
-    expect(
       getBookingArchiveColumns("ORDER_CREATOR").map((column) => column.id),
     ).not.toContain("driver");
   });
 
-  it("uses the driver-column visibility version only for admin layouts", () => {
+  it("includes the normalized driver column in the subcontractor archive, after customer notes", () => {
+    const columns = getBookingArchiveColumns("SUBCONTRACTOR");
+    const ids = columns.map((column) => column.id);
+    const driverColumn = columns.find((column) => column.id === "driver");
+
+    expect(ids.indexOf("driver")).toBe(ids.indexOf("customerComments") + 1);
+    expect(driverColumn?.getExportValue?.(buildOrderRow({ driver: "RONALDS" }))).toBe(
+      "Ronalds",
+    );
+    expect(getDefaultVisibleBookingArchiveColumns("SUBCONTRACTOR")).toContain("driver");
+  });
+
+  it("uses the driver-column visibility version for admin and subcontractor layouts", () => {
     expect(getBookingArchiveVisibilityStorageKey("ADMIN")).toBe(
       "booking-archive-visible-columns:ADMIN:v2",
     );
     expect(getBookingArchiveVisibilityStorageKey("SUBCONTRACTOR")).toBe(
-      "booking-archive-visible-columns:SUBCONTRACTOR",
+      "booking-archive-visible-columns:SUBCONTRACTOR:v2",
+    );
+    expect(getBookingArchiveVisibilityStorageKey("ORDER_CREATOR")).toBe(
+      "booking-archive-visible-columns:ORDER_CREATOR",
     );
   });
 
@@ -546,6 +559,50 @@ describe("sanitizeWebsiteOrdersVisibleColumns", () => {
   it("falls back to the website defaults when nothing usable is left", () => {
     expect(sanitizeWebsiteOrdersVisibleColumns([])).toEqual(getWebsiteOrdersVisibleColumns());
     expect(sanitizeWebsiteOrdersVisibleColumns(["cashierName", "dnbDiscount"])).toEqual(getWebsiteOrdersVisibleColumns());
+  });
+});
+
+describe("groupBookingArchiveColumns", () => {
+  it("groups the admin columns into categories in a fixed order, keeping column order within a group", () => {
+    const groups = groupBookingArchiveColumns(
+      getBookingArchiveColumns("ADMIN", { includePricelist: true }),
+    );
+
+    expect(groups.map((group) => group.category)).toEqual([
+      "Order",
+      "Date & time",
+      "Customer",
+      "Addresses",
+      "Store",
+      "Partner & driver",
+      "Price",
+      "History",
+    ]);
+    expect(groups.find((g) => g.category === "Partner & driver")?.columns.map((c) => c.id)).toEqual([
+      "driverInfo",
+      "subcontractor",
+      "driver",
+    ]);
+    expect(groups.find((g) => g.category === "Price")?.columns.map((c) => c.id)).toEqual([
+      "dnbDiscount",
+      "pricelist",
+      "priceExVat",
+      "priceSubcontractor",
+    ]);
+  });
+
+  it("keeps every column exactly once", () => {
+    for (const viewMode of ["ADMIN", "SUBCONTRACTOR", "ORDER_CREATOR"] as const) {
+      const columns = getBookingArchiveColumns(viewMode, { includePricelist: true });
+      const grouped = groupBookingArchiveColumns(columns).flatMap((g) => g.columns.map((c) => c.id));
+      expect([...grouped].sort()).toEqual(columns.map((c) => c.id).sort());
+    }
+  });
+
+  it("omits categories that have no columns", () => {
+    const groups = groupBookingArchiveColumns(getBookingArchiveColumns("ORDER_CREATOR"));
+    expect(groups.map((group) => group.category)).not.toContain("Addresses");
+    expect(groups.every((group) => group.columns.length > 0)).toBe(true);
   });
 });
 

@@ -511,6 +511,13 @@ const subcontractorColumns: BookingArchiveColumn[] = [
     getExportValue: (row) => formatCell(row.customerComments),
   },
   {
+    id: "driver",
+    label: "Drivers",
+    exportHeader: "Drivers",
+    exportWidth: 18,
+    getExportValue: (row) => getDriverDisplayLabel(row.driver),
+  },
+  {
     id: "createdBy",
     label: "Store",
     exportHeader: "Store",
@@ -613,6 +620,67 @@ export const BOOKING_ARCHIVE_COLUMNS: Record<
   SUBCONTRACTOR: subcontractorColumns,
   ORDER_CREATOR: orderCreatorColumns,
 };
+
+// Categories for the "Hide columns" modal. A Record over every column id so a
+// new column fails typecheck until it's given a category.
+export const BOOKING_ARCHIVE_COLUMN_CATEGORIES = [
+  "Order",
+  "Date & time",
+  "Customer",
+  "Addresses",
+  "Store",
+  "Partner & driver",
+  "Price",
+  "History",
+] as const;
+
+export type BookingArchiveColumnCategory =
+  (typeof BOOKING_ARCHIVE_COLUMN_CATEGORIES)[number];
+
+const COLUMN_CATEGORY: Record<BookingArchiveColumnId, BookingArchiveColumnCategory> = {
+  displayId: "Order",
+  status: "Order",
+  mail: "Order",
+  statusNotes: "Order",
+  orderNumber: "Order",
+  orderSummary: "Order",
+  description: "Order",
+  deliveryDate: "Date & time",
+  timeWindow: "Date & time",
+  customerLabel: "Customer",
+  customerName: "Customer",
+  phone: "Customer",
+  customerComments: "Customer",
+  pickupAddress: "Addresses",
+  extraPickupAddress: "Addresses",
+  deliveryAddress: "Addresses",
+  createdBy: "Store",
+  cashierName: "Store",
+  cashierPhone: "Store",
+  driverInfo: "Partner & driver",
+  subcontractor: "Partner & driver",
+  driver: "Partner & driver",
+  dnbDiscount: "Price",
+  pricelist: "Price",
+  priceExVat: "Price",
+  priceSubcontractor: "Price",
+  createdAt: "History",
+  updatedAt: "History",
+};
+
+export type BookingArchiveColumnGroup = {
+  category: BookingArchiveColumnCategory;
+  columns: BookingArchiveColumn[];
+};
+
+export function groupBookingArchiveColumns(
+  columns: BookingArchiveColumn[],
+): BookingArchiveColumnGroup[] {
+  return BOOKING_ARCHIVE_COLUMN_CATEGORIES.map((category) => ({
+    category,
+    columns: columns.filter((column) => COLUMN_CATEGORY[column.id] === category),
+  })).filter((group) => group.columns.length > 0);
+}
 
 export function getBookingArchiveColumns(
   viewMode: BookingArchiveViewMode,
@@ -732,7 +800,9 @@ export function getBookingArchiveExportColumns(
 export function getBookingArchiveVisibilityStorageKey(
   viewMode: BookingArchiveViewMode,
 ): string {
-  return viewMode === "ADMIN"
-    ? "booking-archive-visible-columns:ADMIN:v2"
-    : `booking-archive-visible-columns:${viewMode}`;
+  // v2 = layouts saved before the Drivers column existed; bumping the key
+  // makes the new column show up instead of staying hidden by an old layout.
+  return viewMode === "ORDER_CREATOR"
+    ? `booking-archive-visible-columns:${viewMode}`
+    : `booking-archive-visible-columns:${viewMode}:v2`;
 }
