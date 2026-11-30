@@ -25,6 +25,7 @@ import {
   createContactCustomerAlert,
   createExtraPickupAlert,
   createNoDeliveryDateAlert,
+  createPlumberAlert,
   createSubcontractorPriceAlert,
   createTodayDeliveryAlert,
 } from "@/lib/orders/alerts";
@@ -454,6 +455,11 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     orderId: order.id,
     companyId: order.companyId,
     extraPickups: fields.extraPickups,
+  });
+
+  await createPlumberAlert(prisma, {
+    orderId: order.id,
+    companyId: order.companyId,
   });
 
   await createSubcontractorPriceAlert(prisma, {

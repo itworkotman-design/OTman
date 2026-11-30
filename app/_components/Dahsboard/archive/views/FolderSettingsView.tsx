@@ -8,6 +8,12 @@ import { EntitySettingsPanel } from "@/app/_components/Dahsboard/archive/EntityS
 import { ReminderSettingsPanel } from "@/app/_components/Dahsboard/archive/ReminderSettingsPanel";
 import { SettingsTabIcon } from "@/app/_components/Dahsboard/archive/SettingsTabIcon";
 import { FolderSharingPanel } from "@/app/_components/Dahsboard/archive/FolderSharingPanel";
+import {
+  inheritedAccessRows,
+  usersWithAccess as collectUsersWithAccess,
+  type EffectiveAccessEntry,
+  type InheritedAccessRow,
+} from "@/app/_components/Dahsboard/archive/inheritedAccess";
 import type {
   ArchiveCoworker,
   ArchivePermissionAction,
@@ -47,6 +53,8 @@ export function FolderSettingsView({ folderId, codePath }: { folderId: string; c
   const [canManageSharing, setCanManageSharing] = useState(false);
   const [permissionRules, setPermissionRules] = useState<ArchivePermissionRule[]>([]);
   const [defaultAccess, setDefaultAccess] = useState<FolderDefaultAccessRow[]>([]);
+  const [inheritedAccess, setInheritedAccess] = useState<InheritedAccessRow[]>([]);
+  const [usersWithAccess, setUsersWithAccess] = useState<Set<string>>(new Set());
   const [coworkers, setCoworkers] = useState<ArchiveCoworker[]>([]);
   const [roles, setRoles] = useState<ArchiveRoleOption[]>([]);
   const [adminDefaultFrozen, setAdminDefaultFrozen] = useState(false);
@@ -101,9 +109,12 @@ export function FolderSettingsView({ folderId, codePath }: { folderId: string; c
       setCanManageSharing(true);
       setPermissionRules(rulesData.rules ?? []);
       setAdminDefaultFrozen(rulesData.adminDefaultFrozen === true);
+      const effectiveAccess = (rulesData.effectiveAccess ?? []) as EffectiveAccessEntry[];
+      setInheritedAccess(inheritedAccessRows(effectiveAccess));
+      setUsersWithAccess(collectUsersWithAccess(effectiveAccess));
       setDefaultAccess(
-        ((rulesData.effectiveAccess ?? []) as { userId: string; source: string }[])
-          .filter((row): row is { userId: string; source: "admin-role" | "viewer-role" } =>
+        effectiveAccess
+          .filter((row): row is EffectiveAccessEntry & { source: "admin-role" | "viewer-role" } =>
             row.source === "admin-role" || row.source === "viewer-role",
           )
           .map((row) => ({ userId: row.userId, source: row.source })),
@@ -201,6 +212,34 @@ export function FolderSettingsView({ folderId, codePath }: { folderId: string; c
     }
   }
 
+  // Removes someone who only inherits access from a parent folder: a user
+  // deny on this folder (the server denies every action).
+  async function handleBlockUser(userId: string): Promise<boolean> {
+    try {
+      setShareError("");
+
+      const res = await fetch(`/api/archive/folders/${folderId}/permissions`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subjectType: "user", subjectId: userId, effect: "deny" }),
+      });
+
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok || !data?.ok) {
+        setShareError(data?.reason || "Failed to remove access");
+        return false;
+      }
+
+      await loadSharing();
+      return true;
+    } catch {
+      setShareError("Failed to remove access");
+      return false;
+    }
+  }
+
   async function handleRemoveDefaultAccess(userId: string): Promise<boolean> {
     try {
       setShareError("");
@@ -262,6 +301,9 @@ export function FolderSettingsView({ folderId, codePath }: { folderId: string; c
       onRevoke={(subjectType, subjectId, actions, options) => void handleRevokeShare(subjectType, subjectId, actions, options)}
       adminDefaultFrozen={adminDefaultFrozen}
       onRemoveDefaultAccess={handleRemoveDefaultAccess}
+      inheritedAccess={inheritedAccess}
+      usersWithAccess={usersWithAccess}
+      onBlockUser={handleBlockUser}
     />
   );
 

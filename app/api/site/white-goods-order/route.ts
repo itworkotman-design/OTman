@@ -13,6 +13,7 @@ import {
   buildOrderEventSnapshot,
 } from "@/lib/orders/orderEvents";
 import { createOrderNotification } from "@/lib/orders/orderNotifications";
+import { createPlumberAlert } from "@/lib/orders/alerts";
 import { welcomeWebsiteOrderCustomer } from "@/lib/customerAccounts/welcomeWebsiteOrderCustomer";
 import { getWebsiteOrderCatalog } from "@/lib/content/websiteOrderCatalog";
 import { findMissingSnapshotPrices } from "@/lib/orders/websitePriceChanges";
@@ -526,6 +527,8 @@ async function createWhiteGoodsOrder(
     title: `WEBSITE ORDER - ${catalogLabels}`,
     message: `Order placed via the homepage website order flow (${catalogLabels}). Customer: ${order.customerName ?? "—"}, Phone: ${order.phone ?? "—"}, Email: ${order.email ?? "—"}.`,
   });
+
+  await createPlumberAlert(prisma, { orderId: order.id, companyId: order.companyId });
 
   // Best-effort (never throws) — the order is already saved. Links the
   // customer's "My order" login and sends the order-received email.

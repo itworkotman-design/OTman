@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { describeGrant, initialsFor, type GrantBase, type SharingAction } from "./sharingLevels";
+import type { InheritedAccessRow } from "./inheritedAccess";
 
 export type ArchivePermissionAction = SharingAction;
 export type ArchivePermissionSubjectType = "user" | "role";
@@ -84,6 +85,16 @@ type FolderSharingPanelProps = {
     options?: { restore?: boolean },
   ) => void;
   onRemoveDefaultAccess?: (userId: string) => Promise<boolean>;
+  // People who only have access because a parent folder shares it with
+  // them (see inheritedAccess.ts) — shown in People and groups so the list
+  // matches who can actually open it.
+  inheritedAccess?: InheritedAccessRow[];
+  // Everyone with effective access however they got it — never offered in
+  // "Add access" again.
+  usersWithAccess?: Set<string>;
+  // Blocks one person on this target only (a user deny) — how inherited
+  // access is removed, since the grant itself lives on the parent folder.
+  onBlockUser?: (userId: string) => Promise<boolean>;
 };
 
 function tr(locale: string, en: string, nb: string) {
@@ -407,6 +418,9 @@ export function FolderSharingPanel({
   onGrant,
   onRevoke,
   onRemoveDefaultAccess,
+  inheritedAccess = [],
+  usersWithAccess,
+  onBlockUser,
 }: FolderSharingPanelProps) {
   const [showGrant, setShowGrant] = useState(false);
   const [shareTargetType, setShareTargetType] = useState<ArchivePermissionSubjectType>("user");
@@ -421,6 +435,21 @@ export function FolderSharingPanel({
     if (ok) {
       setShareUserId("");
       setShareRoleId("");
+    }
+  }
+
+  async function handleBlockInherited(userId: string) {
+    if (!onBlockUser) return;
+    const message =
+      entityKind === "item"
+        ? tr(locale, "Remove this person from this item?\n\nThey keep their access to the parent folder.", "Fjerne denne personen fra dette elementet?\n\nDe beholder tilgangen til overordnet mappe.")
+        : tr(locale, "Remove this person from this folder and everything inside it?\n\nThey keep their access to the parent folder.", "Fjerne denne personen fra denne mappen og alt inni den?\n\nDe beholder tilgangen til overordnet mappe.");
+    if (!confirm(message)) return;
+    try {
+      setBusySubject(userId);
+      await onBlockUser(userId);
+    } finally {
+      setBusySubject(null);
     }
   }
 
@@ -487,6 +516,7 @@ export function FolderSharingPanel({
       c.userId !== ownerUserId &&
       !subjectMap.has(`user:${c.userId}`) &&
       !defaultAccessUserIds.has(c.userId) &&
+      !usersWithAccess?.has(c.userId) &&
       (isOwner || c.archiveLevel !== "ADMIN"),
   );
   const shareableRoles = roles.filter((r) => !subjectMap.has(`role:${r.id}`));
@@ -564,7 +594,39 @@ export function FolderSharingPanel({
     );
   }
 
-  const peopleRowCount = (ownerUserId ? 1 : 0) + userSubjects.length + roleSubjects.length;
+  // Owner and anyone with their own rule here already have a row.
+  const inheritedRows = inheritedAccess.filter(
+    (row) => row.userId !== ownerUserId && !subjectMap.has(`user:${row.userId}`),
+  );
+
+  function renderInheritedAccess(row: InheritedAccessRow) {
+    const title = tr(locale, "Has access through a parent folder.", "Har tilgang gjennom en overordnet mappe.");
+    if (row.source === "group") {
+      const groupName = (row.groupRoleId && roleById.get(row.groupRoleId)?.name) || tr(locale, "a group", "en gruppe");
+      return <Chip title={title}>{tr(locale, `From parent folder (${groupName})`, `Fra overordnet mappe (${groupName})`)}</Chip>;
+    }
+    return <Chip title={title}>{tr(locale, "From parent folder", "Fra overordnet mappe")}</Chip>;
+  }
+
+  function renderInheritedMenu(userId: string) {
+    if (userId === currentUserId) return null;
+    if (!canAffect("user", userId)) return protectedMark;
+    return (
+      <RowMenu
+        label={tr(locale, "More actions", "Flere handlinger")}
+        entries={[
+          {
+            label: isItem ? tr(locale, "Remove from this item", "Fjern fra dette elementet") : tr(locale, "Remove from this folder", "Fjern fra denne mappen"),
+            danger: true,
+            disabled: !onBlockUser || busySubject === userId,
+            onSelect: () => void handleBlockInherited(userId),
+          },
+        ]}
+      />
+    );
+  }
+
+  const peopleRowCount = (ownerUserId ? 1 : 0) + userSubjects.length + roleSubjects.length + inheritedRows.length;
 
   return (
     <div className="grid gap-8">
@@ -693,6 +755,15 @@ export function FolderSharingPanel({
               name={labelForUser(subject.subjectId)}
               access={renderAccess(subject)}
               menu={renderMenu(subject)}
+            />
+          ))}
+          {inheritedRows.map((row) => (
+            <AccessRow
+              key={`inherited:${row.userId}`}
+              avatar={<Avatar label={labelForUser(row.userId)} imageUrl={avatarFor(row.userId)} />}
+              name={labelForUser(row.userId)}
+              access={renderInheritedAccess(row)}
+              menu={renderInheritedMenu(row.userId)}
             />
           ))}
           {roleSubjects.map((subject) => {

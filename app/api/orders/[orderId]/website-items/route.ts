@@ -48,6 +48,7 @@ import {
 } from "@/app/_components/Dahsboard/booking/create/_types/productCard";
 import { readSubmittedAdjustmentLines, withAdjustmentLines } from "@/lib/orders/websiteOrderAdjustmentLines";
 import { refreshOrderPaymentStatus } from "@/lib/invoices/orderInvoices";
+import { createPlumberAlert } from "@/lib/orders/alerts";
 import { sendStaffEditCustomerEmail } from "@/lib/orders/staffEditCustomerEmail";
 import { isManualPaymentMode } from "@/lib/orders/paymentMode";
 
@@ -495,6 +496,11 @@ export async function PUT(req: Request, { params }: Params) {
     await refreshOrderPaymentStatus(order.id);
   } catch (error) {
     console.error("[website-items] payment status refresh failed", error);
+  }
+  try {
+    await createPlumberAlert(prisma, { orderId: order.id, companyId });
+  } catch (error) {
+    console.error("[website-items] plumber alert failed", error);
   }
 
   const actor: OrderEventActor = {

@@ -57,6 +57,7 @@ vi.mock("@/lib/orders/orderNotificationEmail", () => ({
 }));
 
 vi.mock("@/lib/orders/alerts", () => ({
+  createPlumberAlert: vi.fn(),
   createExtraPickupAlert: mocks.createExtraPickupAlertMock,
   createSubcontractorPriceAlert: mocks.createSubcontractorPriceAlertMock,
   createTodayDeliveryAlert: mocks.createTodayDeliveryAlertMock,

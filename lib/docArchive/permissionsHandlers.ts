@@ -11,7 +11,8 @@ import { buildArchiveContext } from "@/lib/docArchive/context";
 import { archiveErrorStatus, requireArchiveMembership } from "@/lib/docArchive/route";
 import { listEffectiveFolderAccess, listEffectiveItemAccess } from "@/lib/docArchive/folderAccessList";
 import { getArchiveFolderDefaultRoleIds, getArchiveTenantRoleIds } from "@/lib/docArchive/tenantRoles";
-import { actionsForArchiveLevel, shareWithGroup } from "@/lib/docArchive/groupShareExpansion";
+import { shareWithGroup } from "@/lib/docArchive/groupShareExpansion";
+import { shareRuleActions } from "@/lib/docArchive/shareActions";
 import { collapseGroupLevelRules, getGroupLevelRoleIds, getGroupLevelRoleMap } from "@/lib/docArchive/groupLevelRoles";
 import { enforceSharingChange } from "@/lib/docArchive/sharingGuardRoute";
 import {
@@ -154,10 +155,10 @@ export async function handlePostPermission(req: Request, targetType: TargetType,
 
     // Deny is only ever valid for an individual user.
     const effect: ArchivePermissionEffect = subjectType === "user" && body?.effect === "deny" ? "deny" : "allow";
-    // By Archive level only: an Admin always gets the full default bundle
-    // (which also puts them on a frozen target's fixed Admin list), a Viewer
-    // view-only.
-    const actions = explicitActions ?? actionsForArchiveLevel(guard.level ?? "VIEWER");
+    // Allow: by Archive level only — an Admin always gets the full default
+    // bundle (which also puts them on a frozen target's fixed Admin list), a
+    // Viewer view-only. Deny: every action (see shareActions.ts).
+    const actions = shareRuleActions({ effect, explicitActions, level: guard.level ?? "VIEWER" });
 
     for (const action of actions) {
       const setResult = await archive.setPermissionRule(ctx, { targetType, targetId, subjectType, subjectId: ruleSubjectId, action, effect });

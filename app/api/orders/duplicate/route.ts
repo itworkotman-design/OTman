@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getAuthenticatedSession } from "@/lib/auth/session";
 import { reserveNextManualOrderNumber } from "@/lib/orders/orderNumber";
+import { createPlumberAlert } from "@/lib/orders/alerts";
 import {
   buildOrderEventSnapshot,
   createOrderCreatedEvent,
@@ -304,6 +305,10 @@ export async function POST(req: Request) {
       });
     }
   });
+
+  for (const orderId of duplicatedOrderIds) {
+    await createPlumberAlert(prisma, { orderId, companyId: session.activeCompanyId! });
+  }
 
   return NextResponse.json({
     ok: true,

@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   getRouteDistance: vi.fn(async () => ({ distanceKm: "171.12", stopAddresses: [] })),
 }));
 
+// The plumber alert reads order lines this mock prisma doesn't have; it has its own tests.
+vi.mock("@/lib/orders/alerts/plumberAlert", () => ({ createPlumberAlert: vi.fn(), buildPlumberAlert: vi.fn(), findPlumberWork: vi.fn() }));
 vi.mock("@/lib/customerAccounts/welcomeWebsiteOrderCustomer", () => ({ welcomeWebsiteOrderCustomer: vi.fn() }));
 // A store pickup needs its pickup document staged under the token.
 const STAGED_PICKUP_DOCUMENT = vi.hoisted(() => ({ id: "d1", filename: "Pickup 1 - kvittering.pdf", mimeType: "application/pdf", sizeBytes: 1, storagePath: "s3://orders/kvittering.pdf" }));

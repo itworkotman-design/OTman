@@ -25,6 +25,7 @@ import { parseWebsiteOrderHandling } from "@/lib/orders/websiteOrderHandling";
 import { validateTextField } from "@/lib/orders/websiteOrderValidation";
 import { readSubmittedAdjustmentLines, withAdjustmentLines } from "@/lib/orders/websiteOrderAdjustmentLines";
 import { refreshOrderPaymentStatus } from "@/lib/invoices/orderInvoices";
+import { createPlumberAlert } from "@/lib/orders/alerts";
 import { sendStaffEditCustomerEmail } from "@/lib/orders/staffEditCustomerEmail";
 
 // The admin's edit of a homepage service request (WebsiteOrderModal,
@@ -315,6 +316,11 @@ export async function PUT(req: Request, { params }: Params) {
     await refreshOrderPaymentStatus(order.id);
   } catch (error) {
     console.error("[service-details] payment status refresh failed", error);
+  }
+  try {
+    await createPlumberAlert(prisma, { orderId: order.id, companyId });
+  } catch (error) {
+    console.error("[service-details] plumber alert failed", error);
   }
 
   const changes: OrderEventChange[] = LOGGED_FIELDS.map(([field, label]) => ({

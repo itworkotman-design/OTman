@@ -31,6 +31,7 @@ import {
   type ServiceAnswers,
 } from "@/lib/orders/serviceOrderEdit";
 import { serviceOrderItemWrites } from "@/lib/orders/serviceOrderWrites";
+import { createPlumberAlert } from "@/lib/orders/alerts";
 import { serviceRequestLabel } from "@/lib/content/serviceRequestCatalog";
 import { buildDetailsUpdate, parseAdminOrderDetails, type AdminOrderDetails } from "@/lib/orders/websiteOrderDetailsEdit";
 import { validateWebsiteOrderCards } from "@/lib/orders/validateWebsiteOrderCards";
@@ -565,6 +566,11 @@ export async function editCustomerOrder(
       actor: ACTOR,
       changes: eventChanges(before, { ...afterOrder, customerName: customer.name, phone: customer.phone, email: customer.email, customerComments: customer.comments || null }),
     });
+  });
+
+  // The customer may have added plumber work (e.g. a water connection).
+  await afterSave(async () => {
+    await createPlumberAlert(prisma, { orderId: order.id, companyId: order.companyId });
   });
 
   if (wasRejected || reopenForRefund) {

@@ -4,6 +4,7 @@ import { checkRateLimit, incrementRateLimit } from "@/lib/auth/rateLimit";
 import { reserveNextManualOrderNumber } from "@/lib/orders/orderNumber";
 import { createOrderCreatedEvent, buildOrderEventSnapshot } from "@/lib/orders/orderEvents";
 import { createOrderNotification } from "@/lib/orders/orderNotifications";
+import { createPlumberAlert } from "@/lib/orders/alerts";
 import { TjenesterContent } from "@/lib/content/TjenesterContent";
 
 // "Services" (Tjenester) — trade/staffing outsourcing (electrician,
@@ -69,6 +70,7 @@ function classifyContact(contact: string): { email: string | null; phone: string
 async function createServiceRequestOrder(params: {
   name: string;
   contact: string;
+  jobTypeCode: string;
   jobTypeLabel: string;
   description: string;
 }): Promise<{ orderId: string; displayId: number }> {
@@ -133,6 +135,9 @@ async function createServiceRequestOrder(params: {
     title: `WEBSITE ORDER - Service request (${params.jobTypeLabel})`,
     message: `Service request placed via /tjenester — needs a manual quote before it can be approved. Customer: ${params.name}, Contact: ${params.contact}.`,
   });
+
+  // This form's job type isn't stored on the order, so it's passed in.
+  await createPlumberAlert(prisma, { orderId: order.id, companyId: order.companyId, serviceCodes: [params.jobTypeCode] });
 
   return { orderId: order.id, displayId: order.displayId };
 }
@@ -205,6 +210,7 @@ export async function POST(req: Request) {
     const result = await createServiceRequestOrder({
       name: nameTrimmed,
       contact: contactTrimmed,
+      jobTypeCode: jobTypeTrimmed,
       jobTypeLabel,
       description: descriptionTrimmed,
     });

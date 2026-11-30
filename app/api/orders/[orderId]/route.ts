@@ -43,6 +43,7 @@ import {
   createExtraPickupAlert,
   createNoDeliveryDateAlert,
   createNoSubcontractorAlert,
+  createPlumberAlert,
   createSubcontractorPriceAlert,
   createTodayDeliveryAlert,
 } from "@/lib/orders/alerts";
@@ -1261,6 +1262,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ orderI
       extraPickups,
     });
   }
+
+  await createPlumberAlert(prisma, {
+    orderId,
+    companyId: existingOrder.companyId,
+  });
 
   await createSubcontractorPriceAlert(prisma, {
     orderId,

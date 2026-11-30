@@ -25,6 +25,11 @@ export {
   createNoSubcontractorAlert,
 } from "./noSubcontractorAlert";
 export {
+  buildPlumberAlert,
+  createPlumberAlert,
+  findPlumberWork,
+} from "./plumberAlert";
+export {
   buildNoDeliveryDateAlert,
   createNoDeliveryDateAlert,
 } from "./noDeliveryDateAlert";

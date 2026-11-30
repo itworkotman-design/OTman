@@ -156,6 +156,7 @@ export const TitlePanel = forwardRef<TitlePanelHandle, TitlePanelProps>(function
         size="lg"
         livePreview
         boxed
+        plainPaste
         toolbarTarget={toolbarTarget}
         placeholder={locale === "nb" ? "Klikk for å legge til en tittel..." : "Click to add a title..."}
       />

@@ -8,6 +8,7 @@
 - `lib/orders/alerts/todayDeliveryAlert.ts`
 - `lib/orders/alerts/noDeliveryDateAlert.ts`
 - `lib/orders/alerts/noSubcontractorAlert.ts`
+- `lib/orders/alerts/plumberAlert.ts`
 - `lib/orders/alerts/missingPartnerSweep.ts`
 - `lib/orders/alerts/subcontractorPriceAlert.ts`
 - `lib/orders/alerts/wordpressPriceMismatchAlert.ts`
@@ -36,6 +37,9 @@ Groups alert-center notification rules and templates used by order creation, ord
 | `createNoSubcontractorAlert` | Creates the no-subcontractor alert unless an unresolved one is already open for the order. |
 | `runMissingPartnerAlertSweep` | Daily cron sweep: alerts on failed/completed/invoiced/paid orders with no partner whose status is older than 24h (`missingPartnerSweep.ts`, imported directly rather than via `index.ts`). |
 | `isAwaitingReplyOnDeliveryDay` / `buildNeedsChangeNoReplyAlert` / `runNeedsChangeNoReplySweep` | Daily cron sweep (`needsChangeNoReplySweep.ts`, imported directly): alerts once per rejection on website orders still in "needs change" when their delivery date comes and the customer hasn't answered. See `docs/documentation/integrations/needs-change-alerts-cron.md`. |
+| `findPlumberWork` | Lists the plumber work on an order (one line each): the `ANDRE` "Snekker/ Rørlegger" option (shared with carpenter work, so carpenter-only jobs alert too), side-by-side installs with a water connection (`INSSBS2`, `SIDE_BY_SIDE_FRIDGE_APPR_WATER`), and a "Rørlegger" service request (`option-3`, or its `QUOTE:option-3` line). Falls back to a known name when the saved label is the catalog placeholder "Option:". |
+| `buildPlumberAlert` | Builds the "Rørlegger ordered" manual-review alert (`PLUMBER_REQUESTED`). |
+| `createPlumberAlert` | Reads the order's saved lines (and a service request's stored services, plus any `serviceCodes` the caller passes) and creates the plumber alert once per order, ever. Called after every write of order lines: `createOrder` (dashboard booking, recurring orders), order PATCH, duplicate, white-goods website order, service request, the `/tjenester` form, admin website-items/service-details edits, and the customer's "My order" edit. |
 | `buildSubcontractorPriceAlert` | Builds the subcontractor-price warning content. |
 | `hasSubcontractorPriceAlertEverExisted` | Checks whether a subcontractor-price warning has ever been created for the order, regardless of resolved state. |
 | `createSubcontractorPriceAlert` | Creates a warning when both prices are numeric and subcontractor price is higher than customer price, unless one has ever existed for the order. |

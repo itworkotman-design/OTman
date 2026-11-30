@@ -442,6 +442,7 @@ function FieldEditor({
           showItalic
           livePreview
           boxed
+          plainPaste
           toolbarTarget={titleToolbar}
           placeholder={nb ? "Valgfri tittel..." : "Optional title..."}
         />
@@ -459,6 +460,7 @@ function FieldEditor({
           listMode="bullet"
           showFontSize
           boxed
+          plainPaste
           toolbarTarget={textToolbar}
           placeholder={nb ? "Klikk for å legge til tekst..." : "Click to add text..."}
         />

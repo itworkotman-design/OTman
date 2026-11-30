@@ -14,6 +14,7 @@ import { sanitizeBlogHtml } from "@/lib/blog/sanitizeRichText";
 import { StyledBulletList } from "@/lib/blog/tiptapListStyles";
 import { FontSize } from "@/lib/blog/tiptapFontSize";
 import { NonExtendingLink } from "@/lib/blog/tiptapLinkExtension";
+import { stripLinkMarks } from "@/lib/blog/stripPastedLinks";
 import { RICH_TEXT_FONT_SIZE_OPTIONS } from "@/lib/blog/richTextFontSizes";
 
 type ListMode = "none" | "bullet" | "full";
@@ -62,6 +63,12 @@ type Props = {
   // Archive: give the typing surface a visible box (border + light fill,
   // stronger on focus) so it's obvious where to write. Off for Blog/website.
   boxed?: boolean;
+  // Archive: links only ever come from the explicit Link button. Pasting
+  // never creates one — neither Tiptap's "paste a URL/email over a
+  // selection turns it into a link" (which also blocked replacing the
+  // selection) nor link marks carried in pasted HTML (e.g. an email address
+  // copied from Gmail arrives as <a href="mailto:…">).
+  plainPaste?: boolean;
 };
 
 const FONT_SIZE_OPTIONS = RICH_TEXT_FONT_SIZE_OPTIONS;
@@ -272,6 +279,7 @@ export function RichTextEditorField({
   placeholder,
   toolbarTarget,
   boxed = false,
+  plainPaste = false,
 }: Props) {
   const nb = locale === "nb";
   const [linkPanel, setLinkPanel] = useState<LinkPanelState | null>(null);
@@ -366,7 +374,9 @@ export function RichTextEditorField({
       ...(listMode !== "none" ? [StyledBulletList] : []),
       ...(showUnderline ? [Underline] : []),
       ...(showAlign ? [TextAlign.configure({ types: ["paragraph"] })] : []),
-      ...(showLink ? [NonExtendingLink.configure({ openOnClick: false, autolink: false })] : []),
+      ...(showLink
+        ? [NonExtendingLink.configure({ openOnClick: false, autolink: false, linkOnPaste: !plainPaste })]
+        : []),
       TextStyle,
       Color,
       ...(showFontSize ? [FontSize] : []),
@@ -379,6 +389,10 @@ export function RichTextEditorField({
     // (e.g. when `showLink` is false) crashes with "editorProps is
     // undefined" the moment the editor mounts.
     editorProps: {
+      transformPasted: (slice, view) => {
+        const linkType = view.state.schema.marks.link;
+        return plainPaste && linkType ? stripLinkMarks(slice, linkType) : slice;
+      },
       handleClick: !showLink
         ? undefined
         : (view, pos, event) => {

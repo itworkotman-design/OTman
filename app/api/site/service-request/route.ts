@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { reserveNextManualOrderNumber } from "@/lib/orders/orderNumber";
 import { createOrderCreatedEvent, buildOrderEventSnapshot } from "@/lib/orders/orderEvents";
 import { createOrderNotification } from "@/lib/orders/orderNotifications";
+import { createPlumberAlert } from "@/lib/orders/alerts";
 import { welcomeWebsiteOrderCustomer } from "@/lib/customerAccounts/welcomeWebsiteOrderCustomer";
 import {
   buildServiceBookingDetails,
@@ -134,6 +135,8 @@ async function createServiceRequest(
     title: `WEBSITE ORDER - ${summary}`,
     message: `Service request placed via the homepage — needs a manual quote before it can be approved. Customer: ${order.customerName ?? "—"}, Phone: ${order.phone ?? "—"}, Email: ${order.email ?? "—"}.`,
   });
+
+  await createPlumberAlert(prisma, { orderId: order.id, companyId: order.companyId });
 
   // Best-effort (never throws) — the order is already saved. Links the
   // customer's "My order" login and sends the order-received email.

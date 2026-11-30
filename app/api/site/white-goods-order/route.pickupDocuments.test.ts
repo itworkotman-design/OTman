@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   pendingQuoteAttachmentFindMany: vi.fn(),
 }));
 
+// The plumber alert reads order lines this mock prisma doesn't have; it has its own tests.
+vi.mock("@/lib/orders/alerts/plumberAlert", () => ({ createPlumberAlert: vi.fn(), buildPlumberAlert: vi.fn(), findPlumberWork: vi.fn() }));
 vi.mock("@/lib/customerAccounts/welcomeWebsiteOrderCustomer", () => ({ welcomeWebsiteOrderCustomer: vi.fn() }));
 vi.mock("@/lib/db", () => ({
   prisma: {
