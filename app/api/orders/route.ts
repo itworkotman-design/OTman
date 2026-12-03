@@ -169,15 +169,10 @@ const orderArchiveSelect = Prisma.validator<Prisma.OrderSelect>()({
       },
     },
   },
-  events: {
-    orderBy: {
-      createdAt: "desc",
-    },
-    take: 1,
-    select: {
-      payload: true,
-    },
-  },
+  // The newest OrderEvent per order (for "last edited by") is NOT selected
+  // here: Prisma can't turn a batched `events: { take: 1 }` into one row per
+  // order in SQL, so it loaded every event of every page order and trimmed
+  // in memory. See findLatestOrderEventPayloads below.
 });
 
 const orderArchiveCandidateSelect = Prisma.validator<Prisma.OrderSelect>()({
@@ -254,6 +249,27 @@ function getLatestActionTitle(payload: unknown): string {
   }
 
   return candidate.title.trim();
+}
+
+// One newest event per order, picked by Postgres (DISTINCT ON walks the
+// OrderEvent (orderId, createdAt) index) instead of shipping every event of
+// every page order to Node. "id" breaks createdAt ties so the pick is stable.
+// The ids go in as one text[] parameter, not one placeholder per order.
+async function findLatestOrderEventPayloads(orderIds: string[]) {
+  if (orderIds.length === 0) {
+    return new Map<string, unknown>();
+  }
+
+  const rows = await prisma.$queryRaw<{ orderId: string; payload: unknown }[]>(
+    Prisma.sql`
+      SELECT DISTINCT ON ("orderId") "orderId", "payload"
+      FROM "OrderEvent"
+      WHERE "orderId" = ANY(${orderIds}::text[])
+      ORDER BY "orderId", "createdAt" DESC, "id" DESC
+    `,
+  );
+
+  return new Map(rows.map((row) => [row.orderId, row.payload]));
 }
 
 function parsePositiveInt(value: string | null, fallback: number) {
@@ -1105,21 +1121,25 @@ export async function GET(req: Request) {
     pageOrderIds.map((orderId, index) => [orderId, index]),
   );
 
-  const orders =
+  const [pageOrders, latestEventPayloads] = await Promise.all([
     pageOrderIds.length > 0
-      ? ((await prisma.order.findMany({
+      ? (prisma.order.findMany({
           where: {
             id: {
               in: pageOrderIds,
             },
           },
           select: orderArchiveSelect,
-        })) as OrderArchiveRecord[]).toSorted(
-          (left, right) =>
-            (pageOrderPosition.get(left.id) ?? 0) -
-            (pageOrderPosition.get(right.id) ?? 0),
-        )
-      : [];
+        }) as Promise<OrderArchiveRecord[]>)
+      : Promise.resolve([] as OrderArchiveRecord[]),
+    findLatestOrderEventPayloads(pageOrderIds),
+  ]);
+
+  const orders = pageOrders.toSorted(
+    (left, right) =>
+      (pageOrderPosition.get(left.id) ?? 0) -
+      (pageOrderPosition.get(right.id) ?? 0),
+  );
 
   const legacyAuthorIds = Array.from(
     new Set(
@@ -1215,9 +1235,8 @@ export async function GET(req: Request) {
       const createdBy = getMembershipUserLabel(order.createdByMembership.user);
       const assignedStore = getMembershipUserLabel(order.customerMembership?.user);
       const storeLabel = assignedStore || legacyCreatedBy || createdBy;
-      const latestEvent = order.events?.[0];
       const latestSms = order.smsMessages?.[0];
-      const latestActionTitle = getLatestActionTitle(latestEvent?.payload);
+      const latestActionTitle = getLatestActionTitle(latestEventPayloads.get(order.id));
       const emailAttention = getArchiveEmailAttention(order, isOrderCreator);
 
       return {

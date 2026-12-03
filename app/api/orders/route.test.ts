@@ -652,6 +652,153 @@ describe("routes in /api/orders", () => {
     });
   });
 
+  describe("latest action event for the 'last edited by' label", () => {
+    // Prisma can't push `events: { take: 1 }` down to SQL for a batch of
+    // orders: it loaded every event of every page order and trimmed in
+    // memory (13 s on a ~1,700-row page in prod). The route now asks
+    // Postgres for exactly one newest event per order instead.
+    function pageOrder(overrides: Record<string, unknown> = {}) {
+      return {
+        id: "order-1",
+        displayId: 20001,
+        status: "processing",
+        statusNotes: null,
+        deliveryDate: "2030-01-15",
+        timeWindow: "08-12",
+        customerLabel: "Acme",
+        customerName: "Alice",
+        orderNumber: "PO-1",
+        phone: "12345678",
+        email: null,
+        pickupAddress: "Pickup 1",
+        extraPickupAddress: [],
+        extraPickupContacts: null,
+        deliveryAddress: "Delivery 1",
+        returnAddress: null,
+        items: [],
+        productsSummary: "Van",
+        deliveryTypeSummary: "Standard",
+        servicesSummary: "Carry",
+        description: null,
+        cashierName: null,
+        cashierPhone: null,
+        customerComments: null,
+        driverInfo: null,
+        subcontractorMembershipId: null,
+        subcontractor: null,
+        driver: null,
+        createdAt: new Date("2030-01-01T00:00:00.000Z"),
+        updatedAt: new Date("2030-01-02T00:00:00.000Z"),
+        lastInboundEmailAt: null,
+        lastOutboundEmailAt: null,
+        lastNotificationAt: null,
+        needsEmailAttention: false,
+        unreadInboundEmailCount: 0,
+        needsNotificationAttention: false,
+        unreadNotificationCount: 0,
+        priceExVat: 1000,
+        priceSubcontractor: 700,
+        createdByMembershipId: "membership-1",
+        lastEditedByMembershipId: null,
+        customerMembershipId: "membership-1",
+        legacyWordpressAuthorId: null,
+        customerMembership: null,
+        createdByMembership: { user: { username: "store", email: "store@example.com" } },
+        lastEditedByMembership: { user: { username: "editor", email: "editor@example.com" } },
+        ...overrides,
+      };
+    }
+
+    type RawSqlArg = { sql: string; values: unknown[] };
+
+    function latestEventQueryCalls() {
+      return mocks.queryRawMock.mock.calls
+        .map((call) => call[0] as RawSqlArg)
+        .filter((query) => query.sql.includes('"OrderEvent"'));
+    }
+
+    beforeEach(() => {
+      mocks.getAuthenticatedSessionMock.mockResolvedValue({ userId: "user-1", activeCompanyId: "company-1" });
+      mocks.membershipFindFirstMock.mockResolvedValue({
+        id: "membership-1",
+        companyId: "company-1",
+        role: "ADMIN",
+        permissions: [],
+      });
+    });
+
+    it("GET no longer asks Prisma to include events on the page query", async () => {
+      mocks.orderFindManyMock.mockResolvedValue([pageOrder()]);
+
+      await GET(new Request("http://localhost/api/orders"));
+
+      const pageQuery = mocks.orderFindManyMock.mock.calls.find(
+        (call) => (call[0] as { where?: { id?: unknown } }).where?.id,
+      );
+      expect(pageQuery).toBeDefined();
+      expect((pageQuery![0] as { select: Record<string, unknown> }).select).not.toHaveProperty("events");
+    });
+
+    it("GET loads one newest event per page order in a single DISTINCT ON query", async () => {
+      mocks.orderFindManyMock.mockResolvedValue([
+        pageOrder(),
+        pageOrder({ id: "order-2", displayId: 20002 }),
+      ]);
+
+      await GET(new Request("http://localhost/api/orders"));
+
+      const calls = latestEventQueryCalls();
+      expect(calls).toHaveLength(1);
+      expect(calls[0].sql).toMatch(/DISTINCT ON \("orderId"\)/);
+      expect(calls[0].sql).toMatch(/ORDER BY "orderId", "createdAt" DESC/);
+      // All page ids go in as one array parameter, not one $n per order.
+      expect(calls[0].values).toContainEqual(expect.arrayContaining(["order-1", "order-2"]));
+      expect(calls[0].values).toHaveLength(1);
+    });
+
+    it("GET uses the newest action event's title as 'last edited by'", async () => {
+      mocks.orderFindManyMock.mockResolvedValue([
+        pageOrder(),
+        pageOrder({ id: "order-2", displayId: 20002 }),
+      ]);
+      mocks.queryRawMock.mockImplementation(async (query: RawSqlArg) =>
+        query.sql.includes('"OrderEvent"')
+          ? [{ orderId: "order-1", payload: { kind: "action", title: "Status set by Kari" } }]
+          : [],
+      );
+
+      const json = await (await GET(new Request("http://localhost/api/orders"))).json();
+      const byId = new Map(
+        (json.orders as Array<{ id: string; lastEditedBy: string }>).map((order) => [order.id, order.lastEditedBy]),
+      );
+
+      expect(byId.get("order-1")).toBe("Status set by Kari");
+      // No event row → falls back to the last-edited-by membership, as before.
+      expect(byId.get("order-2")).toBe("editor");
+    });
+
+    it("GET falls back to the membership label when the newest event is not an action", async () => {
+      mocks.orderFindManyMock.mockResolvedValue([pageOrder()]);
+      mocks.queryRawMock.mockImplementation(async (query: RawSqlArg) =>
+        query.sql.includes('"OrderEvent"')
+          ? [{ orderId: "order-1", payload: { kind: "email", title: "ignored" } }]
+          : [],
+      );
+
+      const json = await (await GET(new Request("http://localhost/api/orders"))).json();
+
+      expect(json.orders[0].lastEditedBy).toBe("editor");
+    });
+
+    it("GET skips the event query when the page is empty", async () => {
+      mocks.orderFindManyMock.mockResolvedValue([]);
+
+      await GET(new Request("http://localhost/api/orders"));
+
+      expect(latestEventQueryCalls()).toHaveLength(0);
+    });
+  });
+
   describe("GSM / prepare email / SMS markers for the alerts column", () => {
     function archiveOrder(overrides: Record<string, unknown> = {}) {
       return {
