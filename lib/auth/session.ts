@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { UserStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { logActivity } from "@/lib/auth/activityLog";
 
 export const SESSION_COOKIE = "sid";
 export const SESSION_DAYS = 30;
@@ -145,6 +146,8 @@ export async function getAuthenticatedSession(
       data: { lastSeenAt: new Date() },
     })
     .catch(() => {});
+
+  logActivity(req, { email: session.user.email, activeCompanySlug: activeCompany ? activeCompany.slug : null });
 
   return {
     sessionId: session.id,

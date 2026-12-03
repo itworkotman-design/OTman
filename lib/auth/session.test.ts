@@ -304,4 +304,23 @@ describe("getAuthenticatedSession", () => {
       data: { lastSeenAt: expect.any(Date) },
     });
   });
+
+  it("writes who made a change to the service log", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    mocks.findFirstMock.mockResolvedValue({
+      id: "session-1",
+      userId: "user-1",
+      expiresAt: new Date("2030-01-01T00:00:00.000Z"),
+      activeCompanyId: "company-1",
+      activeCompany: { name: "Company One", slug: "company-one", status: "ACTIVE" },
+      user: { email: "test@example.com", status: UserStatus.ACTIVE },
+    });
+
+    await getAuthenticatedSession(
+      new Request("http://localhost/api/orders/o1", { method: "PATCH", headers: { cookie: `${SESSION_COOKIE}=valid-token` } }),
+    );
+
+    expect(info).toHaveBeenCalledWith("[activity] user=test@example.com company=company-one PATCH /api/orders/o1");
+    info.mockRestore();
+  });
 });
