@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => {
     transactionMock: vi.fn(),
     upsertMock: vi.fn(),
     dashboardSectionUpsertMock: vi.fn(),
+    accountingSectionUpsertMock: vi.fn(),
     permissionDeleteManyMock: vi.fn(),
     permissionCreateManyMock: vi.fn(),
   };
@@ -108,6 +109,7 @@ describe("PATCH /api/auth/memberships/[membershipId]/app-access", () => {
       return callback({
         membershipAppAccess: { upsert: mocks.upsertMock },
         membershipDashboardSection: { upsert: mocks.dashboardSectionUpsertMock },
+        membershipAccountingSection: { upsert: mocks.accountingSectionUpsertMock },
         membershipPermission: {
           deleteMany: mocks.permissionDeleteManyMock,
           createMany: mocks.permissionCreateManyMock,
@@ -357,5 +359,63 @@ describe("PATCH /api/auth/memberships/[membershipId]/app-access", () => {
 
     expect(res.status).toBe(200);
     expect(mocks.dashboardSectionUpsertMock).not.toHaveBeenCalled();
+  });
+
+  const ACCOUNTING_SECTIONS = [
+    { section: "FINANCE", enabled: false },
+    { section: "INSURANCE", enabled: true },
+    { section: "NOTES", enabled: true },
+  ];
+
+  it("writes accountingSections when the actor is an Owner", async () => {
+    const res = await PATCH(buildRequest({ appAccess: FULL_ACCESS, accountingSections: ACCOUNTING_SECTIONS }), {
+      params: Promise.resolve({ membershipId: "m2" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(mocks.accountingSectionUpsertMock).toHaveBeenCalledTimes(3);
+    expect(mocks.accountingSectionUpsertMock).toHaveBeenCalledWith({
+      where: { membershipId_section: { membershipId: "m2", section: "FINANCE" } },
+      create: { membershipId: "m2", section: "FINANCE", enabled: false },
+      update: { enabled: false },
+    });
+  });
+
+  it("returns 400 INVALID_INPUT when accountingSections is present but incomplete", async () => {
+    const res = await PATCH(buildRequest({ appAccess: FULL_ACCESS, accountingSections: ACCOUNTING_SECTIONS.slice(1) }), {
+      params: Promise.resolve({ membershipId: "m2" }),
+    });
+
+    expect(res.status).toBe(400);
+    expect(mocks.transactionMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores accountingSections from a non-owner actor (Accounting is owner-only)", async () => {
+    mocks.getActiveMembershipMock.mockResolvedValue({
+      userId: "u1",
+      companyId: "c1",
+      role: "ADMIN",
+      status: "ACTIVE",
+      permissions: [],
+      appAccess: [{ module: "USER_MANAGEMENT", enabled: true, level: "ADMIN" }],
+    });
+    mocks.findUniqueMock.mockResolvedValue({
+      id: "m2",
+      role: "USER",
+      status: "ACTIVE",
+      companyId: "c1",
+      userId: "u2",
+      appAccess: [{ module: "USER_MANAGEMENT", enabled: true, level: "ADMIN" }],
+    });
+    const viewerOnlyAccess = FULL_ACCESS.map((row) =>
+      row.module === "USER_MANAGEMENT" || row.module === "BOOKING" ? row : { ...row, enabled: false, level: "VIEWER" },
+    );
+
+    const res = await PATCH(buildRequest({ appAccess: viewerOnlyAccess, accountingSections: ACCOUNTING_SECTIONS }), {
+      params: Promise.resolve({ membershipId: "m2" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(mocks.accountingSectionUpsertMock).not.toHaveBeenCalled();
   });
 });

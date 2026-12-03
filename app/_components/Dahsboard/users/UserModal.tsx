@@ -11,12 +11,14 @@ import {
 import {
   UserModalProps,
   buildInitialForm,
+  formSourceOf,
   getPermissions,
   getSaveButtonLabel,
   makeFieldUpdater,
   makeSelectUpdater,
   togglePriceListId,
   toggleDashboardSection,
+  toggleAccountingSection,
   updateAppAccessModule,
 } from "@/lib/users/userModal";
 import {
@@ -26,6 +28,7 @@ import {
   MODULE_LABELS,
 } from "@/lib/users/appAccessDefaults";
 import { ALL_DASHBOARD_SECTIONS, DASHBOARD_SECTION_LABELS } from "@/lib/users/dashboardSections";
+import { ACCOUNTING_SECTION_LABELS, ALL_ACCOUNTING_SECTIONS } from "@/lib/users/accountingSections";
 import type { AppModule, Role } from "@/lib/users/types";
 
 const AVATAR_COLOR_SWATCHES = ["#273097", "#7a5cc7", "#2e9e6b", "#f96700", "#c0507a", "#3a8fb7"];
@@ -84,72 +87,30 @@ function ToggleSwitch({
   );
 }
 
-export default function UserModal({
-  isOpen,
-  formResetKey,
-  onClose,
-  onSave,
-  onToggleActive,
-  isOwner,
-  isUmAdmin,
-  targetRole,
-  initialValueUsername,
-  initialValueEmail,
-  initialValueWarehouseEmail,
-  initialValuePhoneNumber,
-  initialValueAddress,
-  initialValueMainPickupAddress,
-  initialValueDescription,
-  initialValueLogoPath,
-  initialValueUsernameDisplayColor,
-  initialValueRole,
-  initialValueActive,
-  initialValueAppAccess,
-  priceLists,
-  initialPriceListIds,
-  initialValueIncludedKm,
-}: UserModalProps) {
+export default function UserModal(props: UserModalProps) {
+  const {
+    isOpen,
+    formResetKey,
+    onClose,
+    onSave,
+    onToggleActive,
+    isOwner,
+    isUmAdmin,
+    targetRole,
+    initialValueEmail,
+    initialValueMainPickupAddress,
+    initialValueLogoPath,
+    priceLists,
+  } = props;
   const isCreateMode = !initialValueEmail;
 
   const [section, setSection] = useState<EditSection>("GENERAL");
 
-  const [form, setForm] = useState(() =>
-    buildInitialForm({
-      initialValueUsername,
-      initialValueEmail,
-      initialValueWarehouseEmail,
-      initialValuePhoneNumber,
-      initialValueAddress,
-      initialValueDescription,
-      initialValueLogoPath,
-      initialValueUsernameDisplayColor,
-      initialValueRole,
-      initialValueActive,
-      initialValueAppAccess,
-      initialPriceListIds,
-      initialValueIncludedKm,
-    }),
-  );
+  const [form, setForm] = useState(() => buildInitialForm(formSourceOf(props)));
   useEffect(() => {
     if (!isOpen) return;
 
-    setForm(
-      buildInitialForm({
-        initialValueUsername,
-        initialValueEmail,
-        initialValueWarehouseEmail,
-        initialValuePhoneNumber,
-        initialValueAddress,
-        initialValueDescription,
-        initialValueLogoPath,
-        initialValueUsernameDisplayColor,
-        initialValueRole,
-        initialValueActive,
-        initialValueAppAccess,
-        initialPriceListIds,
-        initialValueIncludedKm,
-      }),
-    );
+    setForm(buildInitialForm(formSourceOf(props)));
     setSection("GENERAL");
   }, [isOpen, formResetKey]);
   const [sendingReset, setSendingReset] = useState(false);
@@ -734,6 +695,44 @@ export default function UserModal({
                                 );
                               })}
                             </div>
+                          </div>
+                        )}
+
+                        {row.module === "ACCOUNTING" && (
+                          <div className="mt-3 border-t pt-3" style={{ borderColor: `${color}33` }}>
+                            <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-textColorSecond">
+                              Sections
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {ALL_ACCOUNTING_SECTIONS.map((section) => {
+                                const checked = form.accountingSections.find((s) => s.section === section)?.enabled ?? true;
+                                return (
+                                  <label
+                                    key={section}
+                                    className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                                      !canEditTarget || moduleToggleLocked ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+                                    } ${checked ? "text-white" : "text-textColorSecond"}`}
+                                    style={{
+                                      backgroundColor: checked ? color : "#fff",
+                                      borderColor: checked ? color : "rgba(0,0,0,.15)",
+                                    }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => toggleAccountingSection(section, setForm)}
+                                      disabled={!canEditTarget || moduleToggleLocked}
+                                      className="hidden"
+                                    />
+                                    {ACCOUNTING_SECTION_LABELS[section]}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                            <span className="mt-1 block text-xs text-textColorThird">
+                              Finance: overview, invoices, payroll, costs, imports, projects, clients, cars, people.
+                              Without it, notes can still be linked to people, projects etc.
+                            </span>
                           </div>
                         )}
                       </div>

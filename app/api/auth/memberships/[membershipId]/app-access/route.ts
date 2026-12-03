@@ -8,6 +8,7 @@ import {
   isAppAccessGrantAllowedForNonOwner,
 } from "@/lib/users/appAccessDefaults";
 import { normalizeDashboardSectionsInput } from "@/lib/users/dashboardSections";
+import { normalizeAccountingSectionsInput } from "@/lib/users/accountingSections";
 import { prisma } from "@/lib/db";
 import { syncArchiveRoleAssignment } from "@/lib/docArchive/roleSync";
 
@@ -50,6 +51,15 @@ export async function PATCH(
   if (body?.dashboardSections !== undefined) {
     dashboardSections = normalizeDashboardSectionsInput(body.dashboardSections);
     if (!dashboardSections) {
+      return NextResponse.json({ ok: false, reason: "INVALID_INPUT" }, { status: 400 });
+    }
+  }
+
+  // Same rules as dashboardSections: optional, Owner-only (ACCOUNTING itself is Owner-only-grantable).
+  let accountingSections: ReturnType<typeof normalizeAccountingSectionsInput> = null;
+  if (body?.accountingSections !== undefined) {
+    accountingSections = normalizeAccountingSectionsInput(body.accountingSections);
+    if (!accountingSections) {
       return NextResponse.json({ ok: false, reason: "INVALID_INPUT" }, { status: 400 });
     }
   }
@@ -136,6 +146,16 @@ export async function PATCH(
     if (dashboardSections && isOwner) {
       for (const row of dashboardSections) {
         await tx.membershipDashboardSection.upsert({
+          where: { membershipId_section: { membershipId: targetMembership.id, section: row.section } },
+          create: { membershipId: targetMembership.id, section: row.section, enabled: row.enabled },
+          update: { enabled: row.enabled },
+        });
+      }
+    }
+
+    if (accountingSections && isOwner) {
+      for (const row of accountingSections) {
+        await tx.membershipAccountingSection.upsert({
           where: { membershipId_section: { membershipId: targetMembership.id, section: row.section } },
           create: { membershipId: targetMembership.id, section: row.section, enabled: row.enabled },
           update: { enabled: row.enabled },

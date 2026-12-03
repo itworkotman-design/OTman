@@ -67,6 +67,12 @@ export async function GET(req: Request) {
           enabled: true,
         },
       },
+      accountingSections: {
+        select: {
+          section: true,
+          enabled: true,
+        },
+      },
       user: {
         select: {
           id: true,

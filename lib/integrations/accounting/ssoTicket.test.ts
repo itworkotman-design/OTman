@@ -6,11 +6,11 @@ import { ACCOUNTING_SSO_AUDIENCE, createAccountingSsoTicket } from "./ssoTicket"
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
 const privateKeyB64 = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
 
-const user = { userId: "user-1", email: "ola@otman.no", name: "Ola" };
+const user = { userId: "user-1", email: "ola@otman.no", name: "Ola", sections: ["INSURANCE", "NOTES"] as ("FINANCE" | "INSURANCE" | "NOTES")[] };
 const now = new Date("2026-11-22T10:00:00.000Z");
 
 describe("createAccountingSsoTicket", () => {
-  it("signs who the user is for the accounting app, valid for 60 seconds, with a one-time ID", () => {
+  it("signs who the user is and which accounting sections they may open, valid for 60 seconds, with a one-time ID", () => {
     const ticket = createAccountingSsoTicket(user, privateKeyB64, now);
     const [version, payload, signature] = ticket.split(".");
 
@@ -23,6 +23,7 @@ describe("createAccountingSsoTicket", () => {
       sub: "user-1",
       email: "ola@otman.no",
       name: "Ola",
+      sections: ["INSURANCE", "NOTES"],
       iat: 1795341600,
       exp: 1795341660,
       jti: expect.stringMatching(/^[A-Za-z0-9_-]{22,}$/),

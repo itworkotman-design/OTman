@@ -8,6 +8,7 @@ export type AppModuleAccess = ActiveMembership["appAccess"][number];
 export type AppModule = AppModuleAccess["module"];
 export type DashboardSectionAccess = ActiveMembership["dashboardSections"][number];
 export type DashboardSection = DashboardSectionAccess["section"];
+export type AccountingSection = "FINANCE" | "INSURANCE" | "NOTES";
 
 // ─── Status enums ─────────────────────────────────────────────────────────────
 
@@ -46,6 +47,8 @@ export type Membership = {
   permissions: { permission: AppPermission }[];
   appAccess: AppModuleAccess[];
   dashboardSections: DashboardSectionAccess[];
+  // Missing row = on (lib/users/accountingSections.ts).
+  accountingSections?: { section: AccountingSection; enabled: boolean }[];
 };
 
 export type PendingInvite = {

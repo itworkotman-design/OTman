@@ -76,6 +76,7 @@ model Membership {
   permissions                    MembershipPermission[]
   appAccess                      MembershipAppAccess[]
   dashboardSections              MembershipDashboardSection[]
+  accountingSections             MembershipAccountingSection[]
   membershipPriceLists           MembershipPriceList[]
   createdOrders                  Order[]                      @relation("OrderCreatedByMembership")
   orders                         Order[]
@@ -181,6 +182,22 @@ model MembershipDashboardSection {
 
   @@unique([membershipId, section])
   @@index([section, enabled])
+}
+
+// Which parts of the OtmanAccounting app a person with the ACCOUNTING module may
+// open (sent in the sign-in ticket, lib/integrations/accounting/ssoTicket.ts).
+// Like MembershipDashboardSection, a missing row means on: everyone who had
+// Accounting before these switches keeps the whole app.
+model MembershipAccountingSection {
+  id           String            @id @default(cuid())
+  membershipId String
+  section      AccountingSection
+  enabled      Boolean           @default(true)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  membership   Membership        @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([membershipId, section])
 }
 
 model Invite {
@@ -1188,6 +1205,12 @@ enum DashboardSection {
   REVIEWS
   GDPR
   QUICK_TASKS
+}
+
+enum AccountingSection {
+  FINANCE
+  INSURANCE
+  NOTES
 }
 
 enum AuthEventType {

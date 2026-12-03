@@ -21,7 +21,15 @@ const session = (extra: Record<string, unknown> = {}) => ({
   activeCompanyId: COMPANY_ID,
   ...extra,
 });
-const membership = (enabled: boolean, status = "ACTIVE") => ({ status, appAccess: [{ module: "ACCOUNTING", enabled, level: "ADMIN" }] });
+const membership = (enabled: boolean, status = "ACTIVE", accountingSections: { section: string; enabled: boolean }[] = []) => ({
+  status,
+  appAccess: [{ module: "ACCOUNTING", enabled, level: "ADMIN" }],
+  accountingSections,
+});
+const claimsOf = (response: Response) => {
+  const payload = new URL(response.headers.get("location")!).searchParams.get("ticket")!.split(".")[1];
+  return JSON.parse(Buffer.from(payload, "base64url").toString());
+};
 
 const get = () => GET(new Request("https://otman.no/api/integrations/accounting/sso"));
 
@@ -70,7 +78,28 @@ describe("GET /api/integrations/accounting/sso", () => {
     expect(JSON.parse(Buffer.from(payload, "base64url").toString()).name).toBe("ola@otman.no");
   });
 
+  it("puts the sections the person may open in the ticket (no saved row = on)", async () => {
+    mocks.getSessionMock.mockResolvedValue(session());
+    mocks.membershipFindUniqueMock.mockResolvedValue(membership(true, "ACTIVE", [{ section: "FINANCE", enabled: false }]));
+    expect(claimsOf(await get()).sections).toEqual(["INSURANCE", "NOTES"]);
+  });
+
+  it("gives every section to someone with no section saved", async () => {
+    mocks.getSessionMock.mockResolvedValue(session());
+    mocks.membershipFindUniqueMock.mockResolvedValue(membership(true));
+    expect(claimsOf(await get()).sections).toEqual(["FINANCE", "INSURANCE", "NOTES"]);
+  });
+
   it.each([
+    [
+      "Accounting with every section off",
+      session(),
+      membership(true, "ACTIVE", [
+        { section: "FINANCE", enabled: false },
+        { section: "INSURANCE", enabled: false },
+        { section: "NOTES", enabled: false },
+      ]),
+    ],
     ["no Accounting access", session(), membership(false)],
     ["a disabled membership", session(), membership(true, "DISABLED")],
     ["no membership", session(), null],

@@ -400,6 +400,7 @@ export default function UserPage() {
           }
           initialValueAppAccess={selectedUser?.appAccess}
           initialValueDashboardSections={selectedUser?.dashboardSections}
+          initialValueAccountingSections={selectedUser?.accountingSections}
           priceLists={pickerPriceLists(
             priceLists,
             selectedUser?.priceListIds ?? [],
@@ -456,6 +457,7 @@ export default function UserPage() {
                       priceListIds: data.priceListIds,
                       appAccess: data.appAccess,
                       dashboardSections: data.dashboardSections,
+                      accountingSections: data.accountingSections,
                       password: data.password,
                       confirmPassword: data.confirmPassword,
                     };
@@ -518,7 +520,11 @@ export default function UserPage() {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
                 credentials: "include",
-                body: JSON.stringify({ appAccess: data.appAccess, dashboardSections: data.dashboardSections }),
+                body: JSON.stringify({
+                  appAccess: data.appAccess,
+                  dashboardSections: data.dashboardSections,
+                  accountingSections: data.accountingSections,
+                }),
               },
             );
 

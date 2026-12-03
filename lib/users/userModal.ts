@@ -1,7 +1,8 @@
 import React from "react";
-import type { AppModule, DashboardSection, Role } from "@/lib/users/types";
+import type { AccountingSection, AppModule, DashboardSection, Role } from "@/lib/users/types";
 import { ALL_MODULES, defaultAppAccessRows } from "@/lib/users/appAccessDefaults";
 import { ALL_DASHBOARD_SECTIONS } from "@/lib/users/dashboardSections";
+import { ALL_ACCOUNTING_SECTIONS } from "@/lib/users/accountingSections";
 
 export type { Role };
 
@@ -15,6 +16,11 @@ export type AppAccessFormRow = {
 
 export type DashboardSectionFormRow = {
   section: DashboardSection;
+  enabled: boolean;
+};
+
+export type AccountingSectionFormRow = {
+  section: AccountingSection;
   enabled: boolean;
 };
 
@@ -35,6 +41,7 @@ export interface UserFormData {
   includedKm: string;
   appAccess: AppAccessFormRow[];
   dashboardSections: DashboardSectionFormRow[];
+  accountingSections: AccountingSectionFormRow[];
   provisionMode: UserProvisionMode;
   password: string;
   confirmPassword: string;
@@ -62,6 +69,7 @@ export interface UserModalProps {
   initialValueActive: boolean;
   initialValueAppAccess?: AppAccessFormRow[];
   initialValueDashboardSections?: DashboardSectionFormRow[];
+  initialValueAccountingSections?: AccountingSectionFormRow[];
   isOwner: boolean;
   isUmAdmin: boolean;
   targetRole: Role;
@@ -84,6 +92,7 @@ export type UserFormSource = Pick<
   | "initialValueActive"
   | "initialValueAppAccess"
   | "initialValueDashboardSections"
+  | "initialValueAccountingSections"
   | "initialPriceListIds"
   | "initialValueIncludedKm"
 >;
@@ -94,6 +103,30 @@ export type UserFormSource = Pick<
 function completeAppAccess(saved: AppAccessFormRow[], role: Role): AppAccessFormRow[] {
   const defaults = new Map(defaultAppAccessRows(role, []).map((r) => [r.module, r]));
   return ALL_MODULES.map((module) => saved.find((r) => r.module === module) ?? { module, enabled: false, level: defaults.get(module)?.level ?? "VIEWER" });
+}
+
+/**
+ * The modal props the form starts from: every key of UserFormSource. The modal builds its form from this, so a new
+ * saved value only needs adding to UserFormSource (listing the props by hand once left the saved sections out).
+ */
+export function formSourceOf(props: UserModalProps): UserFormSource {
+  return {
+    initialValueUsername: props.initialValueUsername,
+    initialValueEmail: props.initialValueEmail,
+    initialValueWarehouseEmail: props.initialValueWarehouseEmail,
+    initialValuePhoneNumber: props.initialValuePhoneNumber,
+    initialValueAddress: props.initialValueAddress,
+    initialValueDescription: props.initialValueDescription,
+    initialValueLogoPath: props.initialValueLogoPath,
+    initialValueUsernameDisplayColor: props.initialValueUsernameDisplayColor,
+    initialValueRole: props.initialValueRole,
+    initialValueActive: props.initialValueActive,
+    initialValueAppAccess: props.initialValueAppAccess,
+    initialValueDashboardSections: props.initialValueDashboardSections,
+    initialValueAccountingSections: props.initialValueAccountingSections,
+    initialPriceListIds: props.initialPriceListIds,
+    initialValueIncludedKm: props.initialValueIncludedKm,
+  } satisfies Record<keyof UserFormSource, unknown>;
 }
 
 export function buildInitialForm(source: UserFormSource): UserFormData {
@@ -118,10 +151,17 @@ export function buildInitialForm(source: UserFormSource): UserFormData {
       source.initialValueAppAccess && source.initialValueAppAccess.length > 0
         ? completeAppAccess(source.initialValueAppAccess, role)
         : defaultAppAccessRows(role, []),
-    dashboardSections:
-      source.initialValueDashboardSections && source.initialValueDashboardSections.length > 0
-        ? source.initialValueDashboardSections
-        : ALL_DASHBOARD_SECTIONS.map((section) => ({ section, enabled: true })),
+    // One row per section, a section without a saved row on (MembershipDashboardSection's default): the app-access
+    // route only takes the full set.
+    dashboardSections: ALL_DASHBOARD_SECTIONS.map((section) => ({
+      section,
+      enabled: source.initialValueDashboardSections?.find((r) => r.section === section)?.enabled ?? true,
+    })),
+    // One row per section; a section without a saved row is on.
+    accountingSections: ALL_ACCOUNTING_SECTIONS.map((section) => ({
+      section,
+      enabled: source.initialValueAccountingSections?.find((r) => r.section === section)?.enabled ?? true,
+    })),
     provisionMode: "DIRECT_PASSWORD",
     password: "",
     confirmPassword: "",
@@ -229,6 +269,18 @@ export function toggleDashboardSection(
   setForm((prev) => ({
     ...prev,
     dashboardSections: prev.dashboardSections.map((row) =>
+      row.section === section ? { ...row, enabled: !row.enabled } : row,
+    ),
+  }));
+}
+
+export function toggleAccountingSection(
+  section: AccountingSection,
+  setForm: React.Dispatch<React.SetStateAction<UserFormData>>,
+) {
+  setForm((prev) => ({
+    ...prev,
+    accountingSections: prev.accountingSections.map((row) =>
       row.section === section ? { ...row, enabled: !row.enabled } : row,
     ),
   }));

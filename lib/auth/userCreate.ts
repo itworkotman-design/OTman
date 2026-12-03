@@ -9,6 +9,7 @@ import {
   isAppAccessGrantAllowedForNonOwner,
 } from "@/lib/users/appAccessDefaults";
 import { normalizeDashboardSectionsInput } from "@/lib/users/dashboardSections";
+import { normalizeAccountingSectionsInput } from "@/lib/users/accountingSections";
 import { isUserManagementAdmin } from "@/lib/users/access";
 import { syncArchiveRoleAssignment } from "@/lib/docArchive/roleSync";
 
@@ -78,6 +79,7 @@ export async function createUserWithPassword(params: {
   permissions?: AppPermission[];
   appAccess?: unknown;
   dashboardSections?: unknown;
+  accountingSections?: unknown;
 }): Promise<CreateUserResult> {
   const email = params.email.trim().toLowerCase();
   const companyId = params.companyId.trim();
@@ -113,6 +115,15 @@ export async function createUserWithPassword(params: {
   if (params.dashboardSections !== undefined) {
     dashboardSections = normalizeDashboardSectionsInput(params.dashboardSections);
     if (!dashboardSections) {
+      return { ok: false, reason: "INVALID_INPUT" };
+    }
+  }
+
+  // Same rules as dashboardSections (Owner-only, omitted = all on).
+  let accountingSections: ReturnType<typeof normalizeAccountingSectionsInput> = null;
+  if (params.accountingSections !== undefined) {
+    accountingSections = normalizeAccountingSectionsInput(params.accountingSections);
+    if (!accountingSections) {
       return { ok: false, reason: "INVALID_INPUT" };
     }
   }
@@ -251,6 +262,15 @@ export async function createUserWithPassword(params: {
     if (dashboardSections && actorMembership.role === "OWNER") {
       await tx.membershipDashboardSection.createMany({
         data: dashboardSections.map((row) => ({
+          membershipId: membership.id,
+          ...row,
+        })),
+      });
+    }
+
+    if (accountingSections && actorMembership.role === "OWNER") {
+      await tx.membershipAccountingSection.createMany({
+        data: accountingSections.map((row) => ({
           membershipId: membership.id,
           ...row,
         })),

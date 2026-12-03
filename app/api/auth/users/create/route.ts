@@ -69,6 +69,7 @@ export async function POST(req: Request) {
   const permissions = parsePermissions(body?.permissions);
   const appAccess = body?.appAccess;
   const dashboardSections = body?.dashboardSections;
+  const accountingSections = body?.accountingSections;
 
   if (password !== confirmPassword) {
     return NextResponse.json(
@@ -94,6 +95,7 @@ export async function POST(req: Request) {
     permissions,
     appAccess,
     dashboardSections,
+    accountingSections,
   });
 
   if (!result.ok) {
