@@ -154,6 +154,22 @@ describe("buildOrderPayload", () => {
     delete process.env.GOOGLE_REVIEW_QR_URL;
   });
 
+  it("sends the reference as 'ID <displayId> / <orderNumber>' with a space after ID", () => {
+    process.env.GSM_ACCOUNT_URL = "https://gsm.example/accounts/1/";
+
+    const payload = buildOrderPayload(buildOrder({ displayId: 12, orderNumber: " A-1 " }));
+
+    expect(payload.reference).toBe("ID 12 / A-1");
+  });
+
+  it("sends the reference as 'ID <displayId>' when the order has no order number", () => {
+    process.env.GSM_ACCOUNT_URL = "https://gsm.example/accounts/1/";
+
+    const payload = buildOrderPayload(buildOrder({ displayId: 12, orderNumber: null }));
+
+    expect(payload.reference).toBe("ID 12");
+  });
+
   it("sends the time window in Oslo summer time (+02:00) during DST", () => {
     process.env.GSM_ACCOUNT_URL = "https://gsm.example/accounts/1/";
 

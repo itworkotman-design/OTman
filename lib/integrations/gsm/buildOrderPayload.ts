@@ -638,7 +638,7 @@ export function buildOrderPayload(order: GsmOrderInput): GsmOrderPayload {
 
   return {
     account,
-    reference: order.orderNumber?.trim() ? `ID${order.displayId} / ${order.orderNumber.trim()}` : `ID${order.displayId}`,
+    reference: order.orderNumber?.trim() ? `ID ${order.displayId} / ${order.orderNumber.trim()}` : `ID ${order.displayId}`,
     external_id: `order:${order.id}`,
     orderer,
     tasks_data: tasks,
