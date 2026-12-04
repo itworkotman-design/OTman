@@ -6,6 +6,9 @@ type Who = { email: string; activeCompanySlug: string | null };
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+// POSTs that only read: the dashboard heartbeat polls this on a timer and changes nothing.
+const SKIPPED_PATHS = new Set(["/api/auth/heartbeat"]);
+
 /** The log line for a request, or null for a read. Path only: a query string can hold tokens or customer details. */
 export function activityLine(method: string, url: string, who: Who): string | null {
   const verb = method.toUpperCase();
@@ -16,6 +19,7 @@ export function activityLine(method: string, url: string, who: Who): string | nu
   } catch {
     path = url.split("?")[0];
   }
+  if (SKIPPED_PATHS.has(path)) return null;
   return `[activity] user=${who.email} company=${who.activeCompanySlug ?? "-"} ${verb} ${path}`;
 }
 

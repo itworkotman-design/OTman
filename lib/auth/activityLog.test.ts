@@ -24,6 +24,10 @@ describe("activityLine", () => {
   it.each(["GET", "HEAD", "OPTIONS"])("skips %s: reads and polling would drown the log", (method) => {
     expect(activityLine(method, "https://otman.no/api/x", who)).toBeNull();
   });
+
+  it("skips the session heartbeat: it is a POST but changes nothing", () => {
+    expect(activityLine("POST", "https://otman.no/api/auth/heartbeat", who)).toBeNull();
+  });
 });
 
 describe("logActivity", () => {
