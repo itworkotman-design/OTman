@@ -1,19 +1,15 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { FILE_TONE_CLASS, fileKind } from "@/app/_components/Dahsboard/archive/fileKind";
+import { FILE_TONE_CLASS, fileKind, fileRowMeta } from "@/app/_components/Dahsboard/archive/fileKind";
 import { takePickedFiles } from "@/app/_components/Dahsboard/archive/takePickedFiles";
 
 // Shared look for Files sections — the read view (ItemContentSections) and
 // the editor (ContentSectionCard) render the same rows: type badge, name,
-// description underneath, size, and an action on the right.
+// a detail line (type, size, uploaded when/by whom), the description, and an
+// action on the right.
 
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
+export { formatBytes } from "@/app/_components/Dahsboard/archive/fileKind";
 
 export function FileBadge({ fileName, mimeType }: { fileName: string; mimeType: string }) {
   const { label, tone } = fileKind(fileName, mimeType);
@@ -36,6 +32,9 @@ export function FileListRow({
   fileName,
   mimeType,
   sizeBytes,
+  uploadedAt,
+  uploadedBy,
+  locale,
   href,
   description,
   below,
@@ -46,6 +45,10 @@ export function FileListRow({
   fileName: string;
   mimeType: string;
   sizeBytes: number;
+  // Absent for a staged file that isn't uploaded yet.
+  uploadedAt?: string | null;
+  uploadedBy?: string | null;
+  locale: string;
   // Opens the file; plain text when absent (an unsaved, not-yet-uploaded file).
   href?: string;
   // Read view: shown under the name.
@@ -72,9 +75,11 @@ export function FileListRow({
             )}
             {badge}
           </div>
+          <p className="text-xs text-textColorThird tabular-nums">
+            {fileRowMeta({ fileName, mimeType, sizeBytes, uploadedAt, uploadedBy }, locale).join(" · ")}
+          </p>
           {description ? <p className="truncate text-sm text-textColorThird">{description}</p> : null}
         </div>
-        <span className="shrink-0 text-xs text-textColorThird tabular-nums">{formatBytes(sizeBytes)}</span>
         {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
       </div>
       {below}

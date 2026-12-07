@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
 import { ARCHIVE_MAX_UPLOAD_SIZE_BYTES, archive } from "@/lib/docArchive/client";
 import { buildArchiveContext } from "@/lib/docArchive/context";
 import { archiveErrorStatus, requireArchiveMembership } from "@/lib/docArchive/route";
@@ -39,11 +40,21 @@ export async function GET(
     itemId,
     listResult.value.map((f) => ({ id: f.id, mimeType: f.mimeType })),
   );
-  const descriptionMap = await getFileDescriptionsMap(listResult.value.map((f) => f.id));
+  // Uploader names for the file rows' "Uploaded … by …" line — one lookup
+  // for all of them. A deleted user's files just show no name.
+  const uploaderIds = [...new Set(listResult.value.map((f) => f.uploadedByUserId))];
+  const [descriptionMap, uploaders] = await Promise.all([
+    getFileDescriptionsMap(listResult.value.map((f) => f.id)),
+    uploaderIds.length
+      ? prisma.user.findMany({ where: { id: { in: uploaderIds } }, select: { id: true, username: true, email: true } })
+      : Promise.resolve([]),
+  ]);
+  const uploaderNameById = new Map(uploaders.map((u) => [u.id, u.username || u.email]));
   const files = listResult.value.map((f) => ({
     ...f,
     sectionId: sectionMap.get(f.id) ?? null,
     description: descriptionMap.get(f.id) ?? null,
+    uploadedByName: uploaderNameById.get(f.uploadedByUserId) ?? null,
   }));
 
   return NextResponse.json({ ok: true, files });

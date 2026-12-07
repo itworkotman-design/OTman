@@ -2,10 +2,7 @@ import { NextResponse } from "next/server";
 import { archive } from "@/lib/docArchive/client";
 import { buildArchiveContext } from "@/lib/docArchive/context";
 import { archiveErrorStatus, requireArchiveMembership } from "@/lib/docArchive/route";
-
-function contentDispositionFilename(filename: string): string {
-  return filename.replace(/["\r\n]/g, "_");
-}
+import { fileResponseHeaders } from "@/lib/docArchive/fileResponse";
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
@@ -43,12 +40,9 @@ export async function GET(
   const { file, content } = downloadResult.value;
 
   return new NextResponse(toArrayBuffer(content), {
-    headers: {
-      "Content-Type": file.mimeType || "application/octet-stream",
-      "Content-Disposition": `${shouldDownload ? "attachment" : "inline"}; filename="${contentDispositionFilename(
-        file.originalFileName,
-      )}"`,
-      "Content-Length": String(file.sizeBytes),
-    },
+    headers: fileResponseHeaders(
+      { mimeType: file.mimeType, fileName: file.originalFileName, sizeBytes: file.sizeBytes },
+      shouldDownload,
+    ),
   });
 }

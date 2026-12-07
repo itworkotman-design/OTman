@@ -36,6 +36,8 @@ export type ArchiveContentFileRow = {
   sizeBytes: number;
   sectionId: string | null;
   description: string | null;
+  createdAt: string;
+  uploadedByName: string | null;
 };
 
 // A file/image staged locally by the user but not yet uploaded — created the
@@ -371,6 +373,9 @@ export function ContentSectionCard({
                     fileName={file.originalFileName}
                     mimeType={file.mimeType}
                     sizeBytes={file.sizeBytes}
+                    uploadedAt={file.createdAt}
+                    uploadedBy={file.uploadedByName}
+                    locale={locale}
                     href={`/api/archive/files/${file.id}/download`}
                     actions={
                       <button
@@ -399,6 +404,7 @@ export function ContentSectionCard({
                     fileName={pending.file.name}
                     mimeType={pending.file.type}
                     sizeBytes={pending.file.size}
+                    locale={locale}
                     badge={
                       <span className="shrink-0 rounded-full bg-logoblue/10 px-2 py-0.5 text-xs font-normal text-logoblue">
                         {locale === "nb" ? "Ikke lagret" : "Unsaved"}

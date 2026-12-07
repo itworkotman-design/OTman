@@ -26,6 +26,8 @@ export type ArchiveFileRow = {
   sizeBytes: number;
   sectionId: string | null;
   description: string | null;
+  createdAt: string;
+  uploadedByName: string | null;
 };
 
 function DownloadIcon() {
@@ -146,6 +148,9 @@ export function ContentSectionReadOnly({
               fileName={file.originalFileName}
               mimeType={file.mimeType}
               sizeBytes={file.sizeBytes}
+              uploadedAt={file.createdAt}
+              uploadedBy={file.uploadedByName}
+              locale={locale}
               href={`/api/archive/files/${file.id}/download`}
               description={file.description}
               actions={
@@ -167,6 +172,7 @@ export function ContentSectionReadOnly({
               fileName={upload.file.name}
               mimeType={upload.file.type}
               sizeBytes={upload.file.size}
+              locale={locale}
               description={upload.description || null}
             />
           ))}
