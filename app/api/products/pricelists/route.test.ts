@@ -208,6 +208,27 @@ describe("GET /api/products/pricelists", () => {
     );
   });
 
+  it.each(["OWNER", "ADMIN"])("gives a company %s every active list for ?mine=true, whatever is assigned", async (role) => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      activeCompanyId: "company-1",
+    });
+    mocks.membershipFindFirstMock.mockResolvedValue({
+      role,
+      membershipPriceLists: [{ priceListId: "price-list-1" }],
+    });
+    mocks.findManyMock.mockResolvedValue([]);
+
+    const response = await GET(
+      new Request("http://localhost/api/products/pricelists?mine=true"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.findManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { isActive: true } }),
+    );
+  });
+
   it("returns FORBIDDEN for the full unfiltered list when the caller lacks full access", async () => {
     mocks.getAuthenticatedSessionMock.mockResolvedValue({
       userId: "user-1",

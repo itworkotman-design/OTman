@@ -12,12 +12,14 @@ const mocks = vi.hoisted(() => {
     hashInviteTokenMock: vi.fn(),
     deliverInviteMock: vi.fn(),
     logAuthEventMock: vi.fn(),
+    priceListFindManyMock: vi.fn(),
   };
 });
 
 vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction: mocks.transactionMock,
+    priceList: { findMany: mocks.priceListFindManyMock },
   },
 }));
 
@@ -68,6 +70,9 @@ describe("createInvite", () => {
         },
         inviteAppAccess: {
           createMany: mocks.inviteAppAccessCreateManyMock,
+        },
+        invitePermission: {
+          createMany: vi.fn().mockResolvedValue({ count: 0 }),
         },
       });
     });
@@ -236,7 +241,9 @@ describe("createInvite", () => {
         logoPath: null,
         usernameDisplayColor: null,
         priceListId: null,
+        priceListIds: [],
         warehouseEmail: null,
+        dashboardSections: [],
       },
       select: {
         id: true,
@@ -281,6 +288,153 @@ describe("createInvite", () => {
         warehouseEmail: null,
         permissions: [],
       },
+    });
+  });
+
+  describe("dashboard and accounting sections", () => {
+    const allDashboardOn = [
+      { section: "BOOKING_OVERVIEW", enabled: true },
+      { section: "PEOPLE_ONLINE", enabled: true },
+      { section: "REVIEWS", enabled: true },
+      { section: "GDPR", enabled: true },
+      { section: "QUICK_TASKS", enabled: true },
+      { section: "CONVERSATIONS", enabled: true },
+    ];
+    const onlyInsurance = [
+      { section: "FINANCE", enabled: false },
+      { section: "INSURANCE", enabled: true },
+      { section: "NOTES", enabled: false },
+    ];
+    const userAccess = (bookingEnabled: boolean) => [
+      { module: "ARCHIVE", enabled: false, level: "VIEWER" },
+      { module: "BOOKING", enabled: bookingEnabled, level: "ADMIN" },
+      { module: "WEBSITE_EDITOR", enabled: false, level: "VIEWER" },
+      { module: "WEBSITE_ORDERS", enabled: false, level: "VIEWER" },
+      { module: "SCHEDULER", enabled: false, level: "VIEWER" },
+      { module: "USER_MANAGEMENT", enabled: false, level: "VIEWER" },
+      { module: "DASHBOARD", enabled: true, level: "VIEWER" },
+      { module: "ACCOUNTING", enabled: true, level: "ADMIN" },
+    ];
+
+    it("stores the accounting sections an owner chose, so only those are on after accepting", async () => {
+      await createInvite({
+        actorUserId: "actor-1",
+        companyId: "company-1",
+        email: "user@example.com",
+        role: "ADMIN",
+        appAccess: userAccess(true),
+        dashboardSections: allDashboardOn,
+        accountingSections: onlyInsurance,
+      });
+
+      expect(mocks.createMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ dashboardSections: allDashboardOn, accountingSections: onlyInsurance }),
+        }),
+      );
+    });
+
+    it("turns off sections the person can't have (Conversations without Booking)", async () => {
+      await createInvite({
+        actorUserId: "actor-1",
+        companyId: "company-1",
+        email: "user@example.com",
+        role: "ADMIN",
+        appAccess: userAccess(false),
+        dashboardSections: allDashboardOn,
+      });
+
+      const data = mocks.createMock.mock.calls[0][0].data;
+      expect(data.dashboardSections).toContainEqual({ section: "CONVERSATIONS", enabled: false });
+      expect(data.dashboardSections).toContainEqual({ section: "REVIEWS", enabled: true });
+    });
+
+    it("rejects an incomplete section set", async () => {
+      const result = await createInvite({
+        actorUserId: "actor-1",
+        companyId: "company-1",
+        email: "user@example.com",
+        role: "USER",
+        accountingSections: [{ section: "INSURANCE", enabled: true }],
+      });
+
+      expect(result).toEqual({ ok: false, reason: "INVALID_INPUT" });
+      expect(mocks.transactionMock).not.toHaveBeenCalled();
+    });
+
+    it("ignores section choices from a non-owner user admin, like direct create", async () => {
+      mocks.getActiveMembershipMock.mockResolvedValue({
+        userId: "actor-1",
+        companyId: "company-1",
+        role: "ADMIN",
+        status: "ACTIVE",
+        appAccess: [{ module: "USER_MANAGEMENT", enabled: true, level: "ADMIN" }],
+      });
+
+      await createInvite({
+        actorUserId: "actor-1",
+        companyId: "company-1",
+        email: "user@example.com",
+        role: "USER",
+        accountingSections: onlyInsurance,
+      });
+
+      const data = mocks.createMock.mock.calls[0][0].data;
+      expect(data).not.toHaveProperty("accountingSections");
+    });
+  });
+
+  describe("price lists", () => {
+    it("stores every chosen price list, not just the first", async () => {
+      mocks.priceListFindManyMock.mockResolvedValue([{ id: "pl-1" }, { id: "pl-2" }]);
+
+      const result = await createInvite({
+        actorUserId: "actor-1",
+        companyId: "company-1",
+        email: "user@example.com",
+        role: "USER",
+        priceListIds: ["pl-1", "pl-2"],
+      });
+
+      expect(result).toEqual({ ok: true });
+      expect(mocks.createMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ priceListId: "pl-1", priceListIds: ["pl-1", "pl-2"] }),
+        }),
+      );
+    });
+
+    it("still accepts the old single priceListId", async () => {
+      mocks.priceListFindManyMock.mockResolvedValue([{ id: "pl-1" }]);
+
+      await createInvite({
+        actorUserId: "actor-1",
+        companyId: "company-1",
+        email: "user@example.com",
+        role: "USER",
+        priceListId: "pl-1",
+      });
+
+      expect(mocks.createMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ priceListId: "pl-1", priceListIds: ["pl-1"] }),
+        }),
+      );
+    });
+
+    it("rejects a price list that doesn't exist", async () => {
+      mocks.priceListFindManyMock.mockResolvedValue([{ id: "pl-1" }]);
+
+      const result = await createInvite({
+        actorUserId: "actor-1",
+        companyId: "company-1",
+        email: "user@example.com",
+        role: "USER",
+        priceListIds: ["pl-1", "missing"],
+      });
+
+      expect(result).toEqual({ ok: false, reason: "INVALID_INPUT" });
+      expect(mocks.transactionMock).not.toHaveBeenCalled();
     });
   });
 });

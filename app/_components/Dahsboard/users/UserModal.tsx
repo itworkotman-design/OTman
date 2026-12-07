@@ -15,6 +15,7 @@ import {
   formSourceOf,
   getPermissions,
   getSaveButtonLabel,
+  hasBookingStoreOptions,
   isFormDashboardSectionAvailable,
   makeFieldUpdater,
   makeSelectUpdater,
@@ -23,6 +24,7 @@ import {
   toggleAccountingSection,
   updateAppAccessModule,
 } from "@/lib/users/userModal";
+import { isUserFormLocked } from "@/lib/users/userSave";
 import {
   BINARY_ADMIN_ONLY_MODULES,
   MODULE_COLORS,
@@ -94,7 +96,6 @@ export default function UserModal(props: UserModalProps) {
     formResetKey,
     onClose,
     onSave,
-    onToggleActive,
     isOwner,
     isUmAdmin,
     targetRole,
@@ -121,6 +122,11 @@ export default function UserModal(props: UserModalProps) {
   const [usedLogos, setUsedLogos] = useState<UsedLogo[]>([]);
 
   const { isNonOwnerUmAdmin, canEditTarget, canToggleActive } = getPermissions(isOwner, isUmAdmin, targetRole, isCreateMode);
+  // Enable/Disable only changes the form; Save applies it together with the
+  // other edits (lib/users/userSave.ts). While disabled, General and App
+  // access are locked.
+  const initialActive = props.initialValueActive;
+  const fieldsLocked = isUserFormLocked(form, { isCreateMode });
 
   // A Viewer-tier actor (not Owner, no USER_MANAGEMENT/Admin grant) only
   // ever sees General — App access & Security expose role/permission
@@ -308,6 +314,34 @@ export default function UserModal(props: UserModalProps) {
           {isCreateMode ? "Add user" : "Edit user"}
         </h1>
 
+        {canToggleActive && (
+          <div
+            className={`mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${
+              form.active ? "border-green-200 bg-green-50" : "border-red-200 bg-red-50"
+            }`}
+          >
+            <div className="text-sm">
+              <span className="font-semibold text-textColorSecond">Account status: </span>
+              <span className={`font-bold ${form.active ? "text-green-700" : "text-red-700"}`}>
+                {form.active ? "Active" : "Disabled"}
+              </span>
+              {form.active !== initialActive && (
+                <span className="ml-2 text-textColorThird">
+                  ({form.active ? "will be enabled" : "will be disabled"} when you save)
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setForm((prev) => ({ ...prev, active: !prev.active }))}
+              className={["w-32 customButtonEnabled", form.active ? "bg-red-800!" : "bg-green-700!"].join(" ")}
+            >
+              {form.active ? "Disable" : "Enable"}
+            </button>
+          </div>
+        )}
+
         <div className="mb-7 flex gap-1 border-b border-black/8">
           {visibleSections.map((s) => (
             <button
@@ -325,6 +359,13 @@ export default function UserModal(props: UserModalProps) {
           ))}
         </div>
 
+        {fieldsLocked && (section === "GENERAL" || section === "ACCESS") && (
+          <p className="mb-4 text-center text-sm text-textColorThird">
+            This user is disabled. Enable them above to make changes; everything is saved together when you press Save.
+          </p>
+        )}
+
+        <fieldset disabled={fieldsLocked} className={`m-0 min-w-0 border-0 p-0 ${fieldsLocked ? "opacity-50" : ""}`}>
         {section === "GENERAL" && (
           <div className="mx-auto w-full max-w-[760]">
             <div className="mb-6 flex flex-wrap items-start gap-6">
@@ -578,7 +619,13 @@ export default function UserModal(props: UserModalProps) {
                       />
                     </div>
 
-                    {row.enabled && (
+                    {row.enabled && isBookingModule && !hasBookingStoreOptions(form.role) && (
+                      <p className="px-4 pb-4 text-xs text-textColorThird">
+                        Admins have full Booking access with every price list. There is nothing else to set.
+                      </p>
+                    )}
+
+                    {row.enabled && (!isBookingModule || hasBookingStoreOptions(form.role)) && (
                       <div className="px-4 pb-4">
                         <select
                           className="w-full rounded-lg border border-lineSecondary bg-white px-2.5 py-1.5 text-[12.5px] font-bold text-textcolor"
@@ -594,14 +641,7 @@ export default function UserModal(props: UserModalProps) {
                           </option>
                         </select>
 
-                        {row.module === "BOOKING" && form.role !== "USER" && (
-                          <p className="mt-2 text-xs text-textColorThird">
-                            As {form.role === "OWNER" ? "an Owner" : "an Admin"}, they always have full Booking access
-                            regardless of this setting.
-                          </p>
-                        )}
-
-                        {row.module === "BOOKING" && (
+                        {isBookingModule && (
                           <div className="mt-3 border-t pt-3" style={{ borderColor: `${color}33` }}>
                             <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-textColorSecond">
                               Price lists
@@ -743,6 +783,7 @@ export default function UserModal(props: UserModalProps) {
             )}
           </div>
         )}
+        </fieldset>
 
         {section === "SECURITY" && (
           <div className="max-w-90">
@@ -794,29 +835,6 @@ export default function UserModal(props: UserModalProps) {
               </button>
             </div>
 
-            {canToggleActive && (
-              <div className="mt-8">
-                <h2 className="pb-2 text-sm font-bold text-logoblue">Account status</h2>
-
-                <div className="mb-4 rounded-lg border border-lineSecondary p-4">
-                  <div className="mb-2 text-sm text-textColorSecond">Current status</div>
-                  <div className={`font-semibold ${form.active ? "text-green-700" : "text-red-700"}`}>{form.active ? "Active" : "Disabled"}</div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!confirm(form.active ? "Disable this user?" : "Enable this user?")) {
-                      return;
-                    }
-                    onToggleActive();
-                  }}
-                  className={["w-40 customButtonEnabled", form.active ? "bg-red-800!" : "bg-green-700!"].join(" ")}
-                >
-                  {form.active ? "Disable" : "Enable"}
-                </button>
-              </div>
-            )}
           </div>
         )}
 

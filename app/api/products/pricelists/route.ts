@@ -153,6 +153,7 @@ export async function GET(req: Request) {
             status: "ACTIVE",
           },
           select: {
+            role: true,
             membershipPriceLists: {
               select: { priceListId: true },
             },
@@ -160,7 +161,12 @@ export async function GET(req: Request) {
         })
       : null;
 
-    assignedIds = membership?.membershipPriceLists.map((mpl) => mpl.priceListId) ?? [];
+    // Owners and admins book on every price list, so "mine" is all of them;
+    // only a plain user (a store) is limited to the lists assigned to it.
+    const hasAllPriceLists = membership?.role === "OWNER" || membership?.role === "ADMIN";
+    assignedIds = hasAllPriceLists
+      ? null
+      : membership?.membershipPriceLists.map((mpl) => mpl.priceListId) ?? [];
   } else {
     // The full, unfiltered list backs the price-list editor (Owner/Admin
     // only) — everyone else only ever needs their own assigned lists via

@@ -226,6 +226,14 @@ model Invite {
   createdByUser        User?                @relation("InviteCreatedBy", fields: [createdByUserId], references: [id])
   priceList            PriceList?           @relation(fields: [priceListId], references: [id])
   mainPickupAddress    CustomPickupAddress? @relation(fields: [mainPickupAddressId], references: [id])
+  // Every price list chosen in the invite; priceListId keeps the first one
+  // (and is the only one on invites sent before this column existed).
+  priceListIds         String[]             @default([])
+  // Dashboard / Accounting section switches chosen in the invite, applied
+  // on accept ([{ section, enabled }], all sections). Null on invites sent
+  // before these were stored: accept then uses the defaults.
+  dashboardSections    Json?
+  accountingSections   Json?
   permissions          InvitePermission[]
   appAccess            InviteAppAccess[]
 

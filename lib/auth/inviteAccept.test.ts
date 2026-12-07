@@ -12,12 +12,15 @@ const mocks = vi.hoisted(() => {
     userUpdateMock: vi.fn(),
     membershipCreateMock: vi.fn(),
     membershipPriceListCreateMock: vi.fn(),
+    membershipPriceListCreateManyMock: vi.fn(),
     membershipAppAccessCreateManyMock: vi.fn(),
     inviteUpdateMock: vi.fn(),
     hashPasswordMock: vi.fn(),
     createSessionMock: vi.fn(),
     logAuthEventMock: vi.fn(),
     grantOwnerFullAccessMock: vi.fn(),
+    membershipDashboardSectionCreateManyMock: vi.fn(),
+    membershipAccountingSectionCreateManyMock: vi.fn(),
   };
 });
 
@@ -120,9 +123,16 @@ describe("acceptInvite", () => {
         },
         membershipPriceList: {
           create: mocks.membershipPriceListCreateMock,
+          createMany: mocks.membershipPriceListCreateManyMock,
         },
         membershipAppAccess: {
           createMany: mocks.membershipAppAccessCreateManyMock,
+        },
+        membershipDashboardSection: {
+          createMany: mocks.membershipDashboardSectionCreateManyMock,
+        },
+        membershipAccountingSection: {
+          createMany: mocks.membershipAccountingSectionCreateManyMock,
         },
         invite: {
           update: mocks.inviteUpdateMock,
@@ -200,6 +210,9 @@ describe("acceptInvite", () => {
         priceListId: true,
         warehouseEmail: true,
         mainPickupAddressId: true,
+        priceListIds: true,
+        dashboardSections: true,
+        accountingSections: true,
         permissions: {
           select: {
             permission: true,
@@ -416,7 +429,7 @@ describe("acceptInvite", () => {
     expect(mocks.grantOwnerFullAccessMock).not.toHaveBeenCalled();
   });
 
-  it("creates a membershipPriceList row when the invite has a price list", async () => {
+  it("an older invite with only its single price list still gets that list", async () => {
     mocks.findUniqueInviteMock.mockResolvedValue({
       id: "invite-1",
       companyId: "company-1",
@@ -450,11 +463,8 @@ describe("acceptInvite", () => {
       sessionExpiresAt: new Date("2030-02-01T00:00:00.000Z"),
     });
 
-    expect(mocks.membershipPriceListCreateMock).toHaveBeenCalledWith({
-      data: {
-        membershipId: "membership-1",
-        priceListId: "price-list-1",
-      },
+    expect(mocks.membershipPriceListCreateManyMock).toHaveBeenCalledWith({
+      data: [{ membershipId: "membership-1", priceListId: "price-list-1" }],
     });
 
     expect(mocks.logAuthEventMock).toHaveBeenCalledWith({
@@ -560,5 +570,105 @@ describe("acceptInvite", () => {
     expect(mocks.inviteUpdateMock).not.toHaveBeenCalled();
     expect(mocks.createSessionMock).not.toHaveBeenCalled();
     expect(mocks.logAuthEventMock).not.toHaveBeenCalled();
+  });
+
+  describe("dashboard and accounting sections", () => {
+    const pendingInvite = (extra: Record<string, unknown>) => ({
+      id: "invite-1",
+      companyId: "company-1",
+      email: "InvitedUser@Example.com",
+      role: "ADMIN",
+      status: "PENDING",
+      expiresAt: new Date("2030-01-01T00:00:00.000Z"),
+      username: null,
+      phoneNumber: null,
+      address: null,
+      description: null,
+      logoPath: null,
+      usernameDisplayColor: null,
+      priceListId: null,
+      permissions: [],
+      appAccess: [
+        { module: "BOOKING", enabled: true, level: "ADMIN" },
+        { module: "ACCOUNTING", enabled: true, level: "ADMIN" },
+      ],
+      ...extra,
+    });
+
+    it("gives the person only the accounting sections the invite left on", async () => {
+      const onlyInsurance = [
+        { section: "FINANCE", enabled: false },
+        { section: "INSURANCE", enabled: true },
+        { section: "NOTES", enabled: false },
+      ];
+      mocks.findUniqueInviteMock.mockResolvedValue(pendingInvite({ accountingSections: onlyInsurance }));
+
+      await acceptInvite({ token: "t", password: "valid-pass-123" });
+
+      expect(mocks.membershipAccountingSectionCreateManyMock).toHaveBeenCalledWith({
+        data: onlyInsurance.map((row) => ({ membershipId: "membership-1", ...row })),
+      });
+    });
+
+    it("gives the person the dashboard sections the invite stored", async () => {
+      const sections = [
+        { section: "BOOKING_OVERVIEW", enabled: true },
+        { section: "PEOPLE_ONLINE", enabled: false },
+        { section: "REVIEWS", enabled: false },
+        { section: "GDPR", enabled: true },
+        { section: "QUICK_TASKS", enabled: true },
+        { section: "CONVERSATIONS", enabled: false },
+      ];
+      mocks.findUniqueInviteMock.mockResolvedValue(pendingInvite({ dashboardSections: sections }));
+
+      await acceptInvite({ token: "t", password: "valid-pass-123" });
+
+      expect(mocks.membershipDashboardSectionCreateManyMock).toHaveBeenCalledWith({
+        data: sections.map((row) => ({ membershipId: "membership-1", ...row })),
+      });
+    });
+
+    it("an older invite without stored sections keeps the defaults (Conversations off without Booking)", async () => {
+      mocks.findUniqueInviteMock.mockResolvedValue(
+        pendingInvite({ appAccess: [{ module: "BOOKING", enabled: false, level: "VIEWER" }] }),
+      );
+
+      await acceptInvite({ token: "t", password: "valid-pass-123" });
+
+      expect(mocks.membershipDashboardSectionCreateManyMock).toHaveBeenCalledWith({
+        data: [{ membershipId: "membership-1", section: "CONVERSATIONS", enabled: false }],
+      });
+      expect(mocks.membershipAccountingSectionCreateManyMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it("gives the person every price list the invite chose", async () => {
+    mocks.findUniqueInviteMock.mockResolvedValue({
+      id: "invite-1",
+      companyId: "company-1",
+      email: "InvitedUser@Example.com",
+      role: "USER",
+      status: "PENDING",
+      expiresAt: new Date("2030-01-01T00:00:00.000Z"),
+      username: null,
+      phoneNumber: null,
+      address: null,
+      description: null,
+      logoPath: null,
+      usernameDisplayColor: null,
+      priceListId: "price-list-1",
+      priceListIds: ["price-list-1", "price-list-2"],
+      permissions: [],
+      appAccess: [],
+    });
+
+    await acceptInvite({ token: "t", password: "valid-pass-123" });
+
+    expect(mocks.membershipPriceListCreateManyMock).toHaveBeenCalledWith({
+      data: [
+        { membershipId: "membership-1", priceListId: "price-list-1" },
+        { membershipId: "membership-1", priceListId: "price-list-2" },
+      ],
+    });
   });
 });

@@ -18,3 +18,11 @@ Accepts invite tokens, creates or updates the target user, creates the company m
 ## Owners
 
 An `OWNER` invite gets `grantOwnerFullAccess` in the accept transaction, overriding the access stored on the invite (`lib/users/ownerAccess.ts`).
+
+## Dashboard and Accounting sections
+
+On accept, the section switches stored on the invite become `MembershipDashboardSection` and `MembershipAccountingSection` rows, so a section switched off in the invite stays off. An invite sent before sections were stored (both columns null) gets the defaults: Booking-dependent sections off without Booking, everything else on. An owner invite still ends with everything on (`grantOwnerFullAccess`).
+
+## Price lists
+
+Every list in the invite's `priceListIds` becomes a `MembershipPriceList` row. An invite sent before that column existed falls back to its single `priceListId`.

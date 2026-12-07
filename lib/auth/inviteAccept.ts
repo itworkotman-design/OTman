@@ -7,6 +7,8 @@ import { createSession } from "@/lib/auth/createSession";
 import { logAuthEvent } from "@/lib/auth/authEvent";
 import { defaultAppAccessRows } from "@/lib/users/appAccessDefaults";
 import { grantOwnerFullAccess } from "@/lib/users/ownerAccess";
+import { normalizeDashboardSectionsInput, sectionsForcedOffWithoutBooking } from "@/lib/users/dashboardSections";
+import { normalizeAccountingSectionsInput } from "@/lib/users/accountingSections";
 import { syncArchiveRoleAssignment } from "@/lib/docArchive/roleSync";
 
 type AcceptInviteResult =
@@ -71,6 +73,9 @@ export async function acceptInvite(params: {
       priceListId: true,
       warehouseEmail: true,
       mainPickupAddressId: true,
+      priceListIds: true,
+      dashboardSections: true,
+      accountingSections: true,
       permissions: {
         select: {
           permission: true,
@@ -203,12 +208,14 @@ export async function acceptInvite(params: {
       },
     });
 
-    if (invite.priceListId) {
-      await tx.membershipPriceList.create({
-        data: {
-          membershipId: membership.id,
-          priceListId: invite.priceListId,
-        },
+    // Every list chosen in the invite; an invite sent before priceListIds
+    // existed has only its single priceListId.
+    const priceListIds =
+      invite.priceListIds?.length ? invite.priceListIds : invite.priceListId ? [invite.priceListId] : [];
+
+    if (priceListIds.length > 0) {
+      await tx.membershipPriceList.createMany({
+        data: priceListIds.map((priceListId) => ({ membershipId: membership.id, priceListId })),
       });
     }
 
@@ -239,6 +246,26 @@ export async function acceptInvite(params: {
         ...row,
       })),
     });
+
+    // The section switches chosen in the invite (lib/auth/inviteCreate.ts).
+    // An invite sent before they were stored has none: Booking-dependent
+    // sections then start off without Booking, everything else on.
+    const bookingEnabled = appAccessRows.find((row) => row.module === "BOOKING")?.enabled ?? false;
+    const dashboardSections =
+      normalizeDashboardSectionsInput(invite.dashboardSections) ?? sectionsForcedOffWithoutBooking(bookingEnabled);
+    const accountingSections = normalizeAccountingSectionsInput(invite.accountingSections);
+
+    if (dashboardSections.length > 0) {
+      await tx.membershipDashboardSection.createMany({
+        data: dashboardSections.map((row) => ({ membershipId: membership.id, ...row })),
+      });
+    }
+
+    if (accountingSections) {
+      await tx.membershipAccountingSection.createMany({
+        data: accountingSections.map((row) => ({ membershipId: membership.id, ...row })),
+      });
+    }
 
     // Owners always have every app and section, whatever the invite stored.
     if (invite.role === "OWNER") {

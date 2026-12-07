@@ -28,3 +28,7 @@ Loads company memberships for the dashboard user-management screen, opens the sh
     - **Sign out everywhere.**
     - **Delete login:** with a confirm. The orders stay.
   - A login that also has another company's orders is marked "Shared" and can't be changed.
+
+## Saving an existing user
+
+The modal's `onSave` runs one ordered pipeline (`planUserSave`/`runUserSave`, `lib/users/userSave.ts`): enable → `/update` → `/role` → `/app-access` → disable, so a disabled person can be enabled and edited in the same Save. On a failure the modal stays open with the edits, the error names the failed step, and the already-saved status/role are recorded on the selected user so another Save doesn't repeat them. The row menu's Enable/Disable (`toggleMembership`) still acts immediately.

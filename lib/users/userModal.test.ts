@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ALL_MODULES } from "./appAccessDefaults";
-import { applyAppAccessChange, applyRoleChange, buildInitialForm, formSourceOf, type UserModalProps } from "./userModal";
+import { applyAppAccessChange, applyRoleChange, buildInitialForm, formSourceOf, hasBookingStoreOptions, type UserModalProps } from "./userModal";
 
 const source = (appAccess: { module: string; enabled: boolean; level: "VIEWER" | "ADMIN" }[]) =>
   ({ initialValueRole: "ADMIN", initialValueActive: true, initialValueAppAccess: appAccess }) as Parameters<typeof buildInitialForm>[0];
@@ -119,5 +119,16 @@ describe("owners: everything on, nothing to switch", () => {
     expect(owner.appAccess.every((row) => row.enabled && row.level === "ADMIN")).toBe(true);
     expect(owner.dashboardSections.every((row) => row.enabled)).toBe(true);
     expect(owner.accountingSections.every((row) => row.enabled)).toBe(true);
+  });
+});
+
+describe("Booking options per role", () => {
+  it("only a plain user is a store with a level, price lists and included km", () => {
+    expect(hasBookingStoreOptions("USER")).toBe(true);
+  });
+
+  it("owners and admins book on every price list, so they get no Booking options", () => {
+    expect(hasBookingStoreOptions("ADMIN")).toBe(false);
+    expect(hasBookingStoreOptions("OWNER")).toBe(false);
   });
 });

@@ -11,6 +11,7 @@ import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { ALL_MODULES, MODULE_LABELS } from "@/lib/users/appAccessDefaults";
 import { getModuleAccess } from "@/lib/users/access";
 import { canManageTarget } from "@/lib/users/userModal";
+import { planUserSave, runUserSave, type UserSaveStep } from "@/lib/users/userSave";
 import { getUserLogoDisplayPath } from "@/lib/users/profileAppearance";
 import { pickerPriceLists } from "@/lib/products/websitePriceLists";
 import {
@@ -36,6 +37,14 @@ const MODULE_BADGE_LABELS: Record<AppModule, string> = {
 };
 
 const APP_ICON_STACK_LIMIT = 3;
+
+const STEP_LABELS: Record<UserSaveStep, string> = {
+  enable: "enabling",
+  profile: "general details",
+  role: "role",
+  appAccess: "app access",
+  disable: "disabling",
+};
 
 function getInitial(u: Membership): string {
   const label = u.user.username || u.user.email || "?";
@@ -297,29 +306,6 @@ export default function UserPage() {
     setSelectedUser(null);
   }
 
-  async function changeRole(target: Membership, nextRole: Role) {
-    const res = await fetch(`/api/auth/memberships/${target.id}/role`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ role: nextRole }),
-    });
-
-    const data = await res.json().catch(() => null);
-
-    if (!res.ok || !data?.ok) {
-      alert(data?.reason || "Failed to change role");
-      return;
-    }
-
-    setSelectedUser((prev) => (prev ? { ...prev, role: nextRole } : prev));
-
-    await loadUsers();
-    router.refresh();
-    setOpen(false);
-    setSelectedUser(null);
-  }
-
   async function revokeInvite(inviteId: string) {
     setRevokingId(inviteId);
     try {
@@ -440,9 +426,10 @@ export default function UserPage() {
                       description: data.description,
                       logoPath,
                       usernameDisplayColor: data.usernameDisplayColor || null,
-                      priceListId: data.priceListIds[0] ?? null,
+                      priceListIds: data.priceListIds,
                       appAccess: data.appAccess,
                       dashboardSections: data.dashboardSections,
+                      accountingSections: data.accountingSections,
                     }
                   : {
                       email: data.email,
@@ -486,57 +473,72 @@ export default function UserPage() {
               return;
             }
 
-            const profileRes = await fetch(
-              `/api/auth/memberships/${selectedUser.id}/update`,
-              {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                credentials: "include",
-                body: JSON.stringify({
-                  email: data.email,
-                  warehouseEmail: data.warehouseEmail,
-                  username: data.username,
-                  phoneNumber: data.phoneNumber,
-                  address: data.address,
-                  description: data.description,
-                  logoPath,
-                  usernameDisplayColor: data.usernameDisplayColor || null,
-                  priceListIds: data.priceListIds,
-                  includedKm: data.includedKm.trim() === "" ? null : data.includedKm,
-                }),
-              },
+            // Everything in one Save, in order: enable → profile → role →
+            // app access → disable (lib/users/userSave.ts).
+            const target = selectedUser;
+            const steps = planUserSave(
+              { active: target.status === "ACTIVE", role: target.role },
+              { active: data.active, role: data.role },
             );
 
-            const profileResult = await profileRes.json().catch(() => null);
-
-            if (!profileRes.ok || !profileResult?.ok) {
-              alert(profileResult?.reason || "Failed to update user");
-              return;
-            }
-
-            const appAccessRes = await fetch(
-              `/api/auth/memberships/${selectedUser.id}/app-access`,
-              {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
+            const postJson = async (url: string, method: "POST" | "PATCH", body?: unknown) => {
+              const res = await fetch(url, {
+                method,
+                headers: body === undefined ? undefined : { "Content-Type": "application/json" },
                 credentials: "include",
-                body: JSON.stringify({
-                  appAccess: data.appAccess,
-                  dashboardSections: data.dashboardSections,
-                  accountingSections: data.accountingSections,
-                }),
-              },
-            );
+                body: body === undefined ? undefined : JSON.stringify(body),
+              });
+              const json = await res.json().catch(() => null);
+              return res.ok && json?.ok
+                ? ({ ok: true } as const)
+                : ({ ok: false, reason: json?.reason || `Failed (${res.status})` } as const);
+            };
 
-            const appAccessResult = await appAccessRes.json().catch(() => null);
+            const base = `/api/auth/memberships/${target.id}`;
+            const result = await runUserSave(steps, (step) => {
+              switch (step) {
+                case "enable":
+                  return postJson(`${base}/enable`, "POST");
+                case "disable":
+                  return postJson(`${base}/disable`, "POST");
+                case "role":
+                  return postJson(`${base}/role`, "POST", { role: data.role });
+                case "profile":
+                  return postJson(`${base}/update`, "PATCH", {
+                    email: data.email,
+                    warehouseEmail: data.warehouseEmail,
+                    username: data.username,
+                    phoneNumber: data.phoneNumber,
+                    address: data.address,
+                    description: data.description,
+                    logoPath,
+                    usernameDisplayColor: data.usernameDisplayColor || null,
+                    priceListIds: data.priceListIds,
+                    includedKm: data.includedKm.trim() === "" ? null : data.includedKm,
+                  });
+                case "appAccess":
+                  return postJson(`${base}/app-access`, "PATCH", {
+                    appAccess: data.appAccess,
+                    dashboardSections: data.dashboardSections,
+                    accountingSections: data.accountingSections,
+                  });
+              }
+            });
 
-            if (!appAccessRes.ok || !appAccessResult?.ok) {
-              alert(appAccessResult?.reason || "Failed to update access");
-              return;
-            }
-
-            if (selectedUser.role !== data.role) {
-              await changeRole(selectedUser, data.role as Role);
+            if (!result.ok) {
+              // Keep the modal open with the edits; record what did get saved
+              // so pressing Save again doesn't repeat those steps.
+              setSelectedUser((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      status: result.done.includes("enable") ? "ACTIVE" : prev.status,
+                      role: result.done.includes("role") ? (data.role as Role) : prev.role,
+                    }
+                  : prev,
+              );
+              alert(`Could not save (${STEP_LABELS[result.failedStep]}): ${result.reason}`);
+              void loadUsers();
               return;
             }
 
@@ -544,10 +546,6 @@ export default function UserPage() {
             router.refresh();
             setOpen(false);
             setSelectedUser(null);
-          }}
-          onToggleActive={() => {
-            if (!selectedUser) return;
-            toggleMembership(selectedUser);
           }}
         />
 

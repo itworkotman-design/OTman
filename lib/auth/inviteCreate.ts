@@ -12,6 +12,12 @@ import {
   isAppAccessGrantAllowedForNonOwner,
 } from "@/lib/users/appAccessDefaults";
 import { isUserManagementAdmin } from "@/lib/users/access";
+import {
+  normalizeDashboardSectionsInput,
+  sectionsForcedOffWithoutBooking,
+  turnOffUnavailableSections,
+} from "@/lib/users/dashboardSections";
+import { normalizeAccountingSectionsInput } from "@/lib/users/accountingSections";
 
 const INVITE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -63,8 +69,11 @@ export async function createInvite(params: {
   logoPath?: string | null;
   usernameDisplayColor?: string | null;
   priceListId?: string | null;
+  priceListIds?: string[];
   permissions?: AppPermission[];
   appAccess?: unknown;
+  dashboardSections?: unknown;
+  accountingSections?: unknown;
   ip?: string | null;
   userAgent?: string | null;
 }): Promise<CreateInviteResult> {
@@ -81,12 +90,34 @@ export async function createInvite(params: {
   const usernameDisplayColor = normalizeOptionalString(
     params.usernameDisplayColor,
   );
-  const priceListId = normalizeOptionalString(params.priceListId);
+  // Every chosen list; the old single priceListId is still accepted.
+  const priceListIds = Array.from(
+    new Set(
+      (Array.isArray(params.priceListIds) ? params.priceListIds : [params.priceListId])
+        .map((id) => normalizeOptionalString(id))
+        .filter((id): id is string => id !== null),
+    ),
+  );
+  const priceListId = priceListIds[0] ?? null;
 
   const explicitAppAccess = normalizeAppAccessInput(params.appAccess);
   const permissions = explicitAppAccess
     ? derivePermissionsFromAppAccess(explicitAppAccess)
     : normalizePermissions(params.permissions);
+
+  // Same rules as direct create (lib/auth/userCreate.ts): optional, but a
+  // submitted set must be complete; only an Owner's choices are kept.
+  const dashboardSections =
+    params.dashboardSections === undefined ? null : normalizeDashboardSectionsInput(params.dashboardSections);
+  const accountingSections =
+    params.accountingSections === undefined ? null : normalizeAccountingSectionsInput(params.accountingSections);
+
+  if (
+    (params.dashboardSections !== undefined && !dashboardSections) ||
+    (params.accountingSections !== undefined && !accountingSections)
+  ) {
+    return { ok: false, reason: "INVALID_INPUT" };
+  }
 
   if (
     !params.actorUserId ||
@@ -118,13 +149,24 @@ export async function createInvite(params: {
     }
   }
 
-  if (priceListId) {
-    const priceList = await prisma.priceList.findUnique({
-      where: { id: priceListId },
+  const actorIsOwner = actorMembership.role === "OWNER";
+  const sectionContext = {
+    role: nextRole,
+    bookingEnabled: appAccessToWrite.find((row) => row.module === "BOOKING")?.enabled ?? false,
+  };
+  const dashboardSectionsToStore =
+    dashboardSections && actorIsOwner
+      ? turnOffUnavailableSections(dashboardSections, sectionContext)
+      : sectionsForcedOffWithoutBooking(sectionContext.bookingEnabled);
+  const accountingSectionsToStore = accountingSections && actorIsOwner ? accountingSections : null;
+
+  if (priceListIds.length > 0) {
+    const foundLists = await prisma.priceList.findMany({
+      where: { id: { in: priceListIds } },
       select: { id: true },
     });
 
-    if (!priceList) {
+    if (foundLists.length !== priceListIds.length) {
       return { ok: false, reason: "INVALID_INPUT" };
     }
   }
@@ -159,6 +201,9 @@ export async function createInvite(params: {
         logoPath,
         usernameDisplayColor,
         priceListId,
+        priceListIds,
+        dashboardSections: dashboardSectionsToStore,
+        ...(accountingSectionsToStore ? { accountingSections: accountingSectionsToStore } : {}),
         status: "PENDING",
         tokenHash,
         expiresAt,

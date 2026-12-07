@@ -27,3 +27,7 @@ Defines the user-modal prop and form shape plus the small helper functions that 
 ## Owners
 
 `buildInitialForm`, `applyRoleChange` and `applyAppAccessChange` always give an owner the full set (`withOwnerAccess`, `lib/users/ownerAccess.ts`), so switching a role to Owner turns everything on.
+
+## Booking options per role
+
+`hasBookingStoreOptions(role)` is true only for a plain User, who is a store in Booking: Subcontractor/Order creator level, assigned price lists and included km. Owners and admins always book on every price list, so the modal shows none of those options for them.

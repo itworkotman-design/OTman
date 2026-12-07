@@ -22,3 +22,9 @@ The Dashboard app's "Visible sections" only lists sections available to the pers
 ## Owners
 
 For an `OWNER` the Access tab shows a note instead of the app cards: owners always have every app and section, and nothing can be switched off.
+
+## Account status and saving
+
+For people the actor may enable/disable (`canToggleActive`), a status bar at the top shows Active/Disabled with an Enable/Disable button that only changes the form ("will be enabled/disabled when you save"). While the form says disabled, the General and App access tabs are inside a disabled `fieldset` (greyed out, locked); switching Enable on unlocks them at once. Save applies everything in one go via `planUserSave`/`runUserSave` on the users page (`lib/users/userSave.ts`). The users list's row menu Enable/Disable still acts immediately.
+
+For an Owner or Admin role the Booking card has only the on/off switch and a note: admins have full Booking access with every price list, so the level select, Price lists chips and Included km are hidden (`hasBookingStoreOptions`). Already saved assignments are kept, and they show again if the role is changed to User.

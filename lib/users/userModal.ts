@@ -58,7 +58,6 @@ export interface UserModalProps {
   formResetKey: string;
   onClose: () => void;
   onSave: (data: UserFormData) => void | Promise<void>;
-  onToggleActive: () => void | Promise<void>;
   initialValueUsername: string;
   initialValueEmail: string;
   initialValueWarehouseEmail?: string;
@@ -265,6 +264,13 @@ export function togglePriceListId(
       ? prev.priceListIds.filter((id) => id !== priceListId)
       : [...prev.priceListIds, priceListId],
   }));
+}
+
+// Only a plain user is a store in Booking: Subcontractor/Order creator,
+// its price lists and included km. Owners and admins always have full
+// Booking access on every price list, so none of that is shown for them.
+export function hasBookingStoreOptions(role: string): boolean {
+  return role === "USER";
 }
 
 function sectionContextOf(form: Pick<UserFormData, "role" | "appAccess">): DashboardSectionContext {

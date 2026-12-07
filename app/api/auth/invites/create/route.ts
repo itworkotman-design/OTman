@@ -71,6 +71,9 @@ export async function POST(req: Request) {
   );
   const priceListId =
     typeof body?.priceListId === "string" ? body.priceListId : null;
+  const priceListIds = Array.isArray(body?.priceListIds)
+    ? body.priceListIds.filter((id: unknown): id is string => typeof id === "string")
+    : undefined;
   const permissions = parsePermissions(body?.permissions);
   const appAccess = body?.appAccess;
 
@@ -90,8 +93,11 @@ export async function POST(req: Request) {
     logoPath,
     usernameDisplayColor,
     priceListId,
+    priceListIds,
     permissions,
     appAccess,
+    dashboardSections: body?.dashboardSections,
+    accountingSections: body?.accountingSections,
     ip,
     userAgent,
   });
