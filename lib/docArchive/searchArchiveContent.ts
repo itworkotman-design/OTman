@@ -51,6 +51,7 @@ export type ArchiveContentMatch = ArchiveContentMatchBase &
   (
     | { kind: "textField"; label: string; value: string }
     | { kind: "title"; text: string }
+    | { kind: "text"; text: string }
     | { kind: "fileDescription"; fileName: string | null; description: string; isImage: boolean }
     | { kind: "fileName"; fileName: string; isImage: boolean }
     | { kind: "spreadsheetCell"; value: string; column: string; row: number }
@@ -58,6 +59,17 @@ export type ArchiveContentMatch = ArchiveContentMatchBase &
 
 function stripHtml(html: string): string {
   return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+// A Text section can be long, so the dropdown shows only the stretch around
+// the first match rather than the whole body.
+const TEXT_SNIPPET_RADIUS = 60;
+function textSnippet(text: string, lowerQuery: string): string {
+  const at = text.toLowerCase().indexOf(lowerQuery);
+  if (at === -1 || text.length <= TEXT_SNIPPET_RADIUS * 2) return text.slice(0, TEXT_SNIPPET_RADIUS * 2);
+  const start = Math.max(0, at - TEXT_SNIPPET_RADIUS);
+  const end = Math.min(text.length, at + lowerQuery.length + TEXT_SNIPPET_RADIUS);
+  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
 }
 
 type SpreadsheetRow = { id: string; itemId: string; data: unknown };
@@ -113,13 +125,14 @@ function findFirstCellMatch(row: SpreadsheetRow, lowerQuery: string): Spreadshee
 type PendingMatch = { itemId: string } & (
   | { kind: "textField"; label: string; value: string }
   | { kind: "title"; text: string }
+  | { kind: "text"; text: string }
   | { kind: "fileDescription"; fileId: string; description: string }
   | { kind: "fileName"; fileId: string; fileName: string }
   | { kind: "spreadsheetCell"; value: string; column: string; row: number }
 );
 
 // Searches item CONTENT — text-field labels/values, "Title" section
-// headings, file/image names, file descriptions, and spreadsheet cells —
+// headings, "Text" section bodies, file/image names, file descriptions, and spreadsheet cells —
 // as opposed to searchArchiveTree.ts, which searches folder/item name,
 // description, and display code. Content lives in this app's own DB
 // (ArchiveItemTextField etc.), cross-referenced with the archive package's
@@ -140,13 +153,18 @@ export async function searchArchiveContent(
   const likePattern = `%${escapeLikePattern(query)}%`;
   const lowerQuery = query.toLowerCase();
 
-  const [textFieldRows, titleRows, fileDescRows, fileNameRows, spreadsheetCandidates] = await Promise.all([
+  const [textFieldRows, titleRows, textRows, fileDescRows, fileNameRows, spreadsheetCandidates] = await Promise.all([
     prisma.archiveItemTextField.findMany({
       where: { companyId, tenantId, OR: [{ label: containsFilter }, { value: containsFilter }] },
       select: { itemId: true, label: true, value: true },
       take: CANDIDATE_LIMIT,
     }),
     prisma.archiveItemTitle.findMany({
+      where: { companyId, tenantId, text: containsFilter },
+      select: { itemId: true, text: true },
+      take: CANDIDATE_LIMIT,
+    }),
+    prisma.archiveItemText.findMany({
       where: { companyId, tenantId, text: containsFilter },
       select: { itemId: true, text: true },
       take: CANDIDATE_LIMIT,
@@ -189,6 +207,9 @@ export async function searchArchiveContent(
   }
   for (const row of titleRows) {
     pending.push({ itemId: row.itemId, kind: "title", text: stripHtml(row.text) });
+  }
+  for (const row of textRows) {
+    pending.push({ itemId: row.itemId, kind: "text", text: textSnippet(stripHtml(row.text), lowerQuery) });
   }
   for (const row of fileDescRows) {
     const file = descFileById.get(row.fileId);
@@ -279,6 +300,8 @@ export async function searchArchiveContent(
         return { ...base, kind: "textField", label: p.label, value: p.value };
       case "title":
         return { ...base, kind: "title", text: p.text };
+      case "text":
+        return { ...base, kind: "text", text: p.text };
       case "fileDescription": {
         const file = descFileById.get(p.fileId)!;
         return {

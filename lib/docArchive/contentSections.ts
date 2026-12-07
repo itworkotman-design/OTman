@@ -7,7 +7,8 @@ export type ArchiveContentSectionRow = {
   position: number;
 };
 
-const DEFAULT_SECTION_TYPES: ArchiveContentSectionType[] = ["IMAGES", "FILES", "TEXT_FIELDS"];
+// TEXT, not the retired TEXT_FIELDS (see contentSectionTypes.ts).
+const DEFAULT_SECTION_TYPES: ArchiveContentSectionType[] = ["IMAGES", "FILES", "TEXT"];
 
 // Position shifts must never collide mid-transaction against the
 // @@unique([itemId, position]) constraint (a non-deferrable unique index),
@@ -128,9 +129,10 @@ export async function reorderContentSections(
 
 export type DeleteContentSectionResult = { ok: true } | { ok: false; reason: "NOT_FOUND" };
 
-// TEXT_FIELDS, SPREADSHEET, TITLE, and YOUTUBE sections are hard-deleted:
+// TEXT_FIELDS, SPREADSHEET, TITLE, YOUTUBE, and TEXT sections are hard-deleted:
 // the DB cascade (onDelete: Cascade) removes their ArchiveItemTextField/
-// ArchiveItemSpreadsheet/ArchiveItemTitle/ArchiveItemYoutubeEmbed rows —
+// ArchiveItemSpreadsheet/ArchiveItemTitle/ArchiveItemYoutubeEmbed/
+// ArchiveItemText rows —
 // real content loss, which is why the UI requires a two-step confirm
 // for a non-empty section, same pattern as BlogSectionCard's
 // isSectionNonEmpty/confirmingDelete. None has a restore path for its
@@ -161,7 +163,7 @@ export async function deleteContentSection(
   if (!section) return { ok: false, reason: "NOT_FOUND" };
 
   await prisma.$transaction(async (tx) => {
-    if (section.type === "TEXT_FIELDS" || section.type === "SPREADSHEET" || section.type === "TITLE" || section.type === "YOUTUBE") {
+    if (section.type === "TEXT_FIELDS" || section.type === "SPREADSHEET" || section.type === "TITLE" || section.type === "YOUTUBE" || section.type === "TEXT") {
       await tx.archiveItemContentSection.delete({ where: { id: sectionId } });
     } else {
       await tx.archiveItemContentSection.update({

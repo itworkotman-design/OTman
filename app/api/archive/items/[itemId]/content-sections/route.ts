@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
-import type { ArchiveContentSectionType } from "@prisma/client";
 import { buildArchiveContext } from "@/lib/docArchive/context";
 import { requireArchiveMembership } from "@/lib/docArchive/route";
 import { createContentSection, listContentSections } from "@/lib/docArchive/contentSections";
-
-const SECTION_TYPES: ArchiveContentSectionType[] = ["IMAGES", "FILES", "TEXT_FIELDS", "SPREADSHEET", "TITLE", "YOUTUBE"];
+import { isAddableContentSectionType } from "@/lib/docArchive/contentSectionTypes";
 
 export async function GET(
   req: Request,
@@ -31,7 +29,9 @@ export async function POST(
   const body = await req.json().catch(() => null);
   const type = body?.type;
 
-  if (!SECTION_TYPES.includes(type)) {
+  // Retired types (TITLE, TEXT_FIELDS) are refused here too, not just
+  // hidden in the picker — see contentSectionTypes.ts.
+  if (!isAddableContentSectionType(type)) {
     return NextResponse.json({ ok: false, reason: "INVALID_INPUT" }, { status: 400 });
   }
 

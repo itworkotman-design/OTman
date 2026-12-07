@@ -10,12 +10,14 @@ import TextAlign from "@tiptap/extension-text-align";
 import { TextStyle } from "@tiptap/extension-text-style";
 import Color from "@tiptap/extension-color";
 import Placeholder from "@tiptap/extension-placeholder";
+import { Fragment, Slice } from "@tiptap/pm/model";
 import { sanitizeBlogHtml } from "@/lib/blog/sanitizeRichText";
 import { StyledBulletList } from "@/lib/blog/tiptapListStyles";
 import { FontSize } from "@/lib/blog/tiptapFontSize";
 import { NonExtendingLink } from "@/lib/blog/tiptapLinkExtension";
 import { stripLinkMarks } from "@/lib/blog/stripPastedLinks";
 import { RICH_TEXT_FONT_SIZE_OPTIONS } from "@/lib/blog/richTextFontSizes";
+import { splitPastedTextLines } from "@/lib/docArchive/textSectionHtml";
 
 type ListMode = "none" | "bullet" | "full";
 
@@ -69,7 +71,17 @@ type Props = {
   // selection) nor link marks carried in pasted HTML (e.g. an email address
   // copied from Gmail arrives as <a href="mailto:…">).
   plainPaste?: boolean;
+  // Archive Text section: keep the layout exactly as typed — blank lines,
+  // line breaks and repeated spaces survive saving, reloading and pasting
+  // plain text, and the typing surface uses the same no-margin line spacing
+  // (`.archive-text-body` in globals.css) as the saved view, so what you see
+  // while writing is what gets shown. Also makes the box tall.
+  preserveLayout?: boolean;
 };
+
+// ProseMirror collapses runs of spaces when it reads HTML unless told not
+// to — this is what keeps "a   b" and leading spaces after a reload.
+const PRESERVE_WHITESPACE_PARSE_OPTIONS = { preserveWhitespace: true } as const;
 
 const FONT_SIZE_OPTIONS = RICH_TEXT_FONT_SIZE_OPTIONS;
 
@@ -280,6 +292,7 @@ export function RichTextEditorField({
   toolbarTarget,
   boxed = false,
   plainPaste = false,
+  preserveLayout = false,
 }: Props) {
   const nb = locale === "nb";
   const [linkPanel, setLinkPanel] = useState<LinkPanelState | null>(null);
@@ -383,12 +396,25 @@ export function RichTextEditorField({
       ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
     ],
     content: value,
+    ...(preserveLayout ? { parseOptions: PRESERVE_WHITESPACE_PARSE_OPTIONS } : {}),
     immediatelyRender: false,
     // Always an object — tiptap's EditorView setup reads properties off
     // `editorProps` unconditionally internally, so passing `undefined` here
     // (e.g. when `showLink` is false) crashes with "editorProps is
     // undefined" the moment the editor mounts.
     editorProps: {
+      // Pasted plain text: one paragraph per line, blank lines included
+      // (ProseMirror's default merges consecutive newlines into one).
+      clipboardTextParser: !preserveLayout
+        ? undefined
+        : (text, $context, _plain, view) => {
+            const { schema } = view.state;
+            const marks = $context.marks();
+            const paragraphs = splitPastedTextLines(text).map((line) =>
+              schema.nodes.paragraph.create(null, line ? schema.text(line, marks) : undefined),
+            );
+            return new Slice(Fragment.from(paragraphs), 1, 1);
+          },
       transformPasted: (slice, view) => {
         const linkType = view.state.schema.marks.link;
         return plainPaste && linkType ? stripLinkMarks(slice, linkType) : slice;
@@ -423,7 +449,10 @@ export function RichTextEditorField({
   useEffect(() => {
     if (!editor) return;
     if (value !== editor.getHTML()) {
-      editor.commands.setContent(value, { emitUpdate: false });
+      editor.commands.setContent(value, {
+        emitUpdate: false,
+        ...(preserveLayout ? { parseOptions: PRESERVE_WHITESPACE_PARSE_OPTIONS } : {}),
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
@@ -701,7 +730,7 @@ export function RichTextEditorField({
         <>
           <EditorContent
             editor={editor}
-            className={`${livePreview ? "" : "rich-text-editor-surface "}prose max-w-none cursor-text rounded-lg border border-lineSecondary bg-black/3 transition-colors [&_.ProseMirror]:px-3 [&_.ProseMirror]:py-2 [&_.ProseMirror]:outline-none hover:border-textColorThird/50 focus-within:border-logoblue focus-within:bg-white ${size === "lg" ? "text-xl font-semibold" : "text-sm"}`}
+            className={`${livePreview ? "" : "rich-text-editor-surface "}${preserveLayout ? "archive-text-body [&_.ProseMirror]:min-h-64 " : ""}prose max-w-none cursor-text rounded-lg border border-lineSecondary bg-black/3 transition-colors [&_.ProseMirror]:px-3 [&_.ProseMirror]:py-2 [&_.ProseMirror]:outline-none hover:border-textColorThird/50 focus-within:border-logoblue focus-within:bg-white ${size === "lg" ? "text-xl font-semibold" : "text-sm"}`}
           />
           <div className="px-1 pt-1 text-left text-xs text-textColorThird">
             {charCount} {nb ? "tegn" : "characters"}
@@ -711,7 +740,7 @@ export function RichTextEditorField({
         <>
           <EditorContent
             editor={editor}
-            className={`${livePreview ? "" : "rich-text-editor-surface "}prose max-w-none px-3 py-2 ${size === "lg" ? "text-xl font-semibold" : "text-sm"}`}
+            className={`${livePreview ? "" : "rich-text-editor-surface "}${preserveLayout ? "archive-text-body [&_.ProseMirror]:min-h-64 " : ""}prose max-w-none px-3 py-2 ${size === "lg" ? "text-xl font-semibold" : "text-sm"}`}
           />
 
           <div className="border-t border-linePrimary px-3 py-1 text-left text-xs text-textColorThird">

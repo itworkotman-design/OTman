@@ -4,6 +4,7 @@ import { ContentSectionTypeIcon } from "@/app/_components/Dahsboard/archive/Cont
 import { TextFieldsReadOnly } from "@/app/_components/Dahsboard/archive/TextFieldsReadOnly";
 import { SpreadsheetReadOnly } from "@/app/_components/Dahsboard/archive/SpreadsheetReadOnly";
 import { TitleReadOnly } from "@/app/_components/Dahsboard/archive/TitleReadOnly";
+import { TextReadOnly } from "@/app/_components/Dahsboard/archive/TextReadOnly";
 import { YoutubeEmbedReadOnly } from "@/app/_components/Dahsboard/archive/YoutubeEmbedReadOnly";
 import { getContentSectionLabel } from "@/lib/docArchive/contentSectionLabels";
 import {
@@ -110,6 +111,8 @@ export function ContentSectionReadOnly({
 
       {sectionId !== null && section.type === "TITLE" ? (
         <TitleReadOnly sectionId={sectionId} locale={locale} />
+      ) : sectionId !== null && section.type === "TEXT" ? (
+        <TextReadOnly sectionId={sectionId} locale={locale} />
       ) : sectionId !== null && section.type === "TEXT_FIELDS" ? (
         <TextFieldsReadOnly sectionId={sectionId} locale={locale} />
       ) : sectionId !== null && section.type === "SPREADSHEET" ? (

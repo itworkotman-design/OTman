@@ -1683,6 +1683,11 @@ enum ArchiveContentSectionType {
   SPREADSHEET
   TITLE
   YOUTUBE
+  // One big free-text area with font formatting (size/color/bold/align...)
+  // — replaced TITLE and TEXT_FIELDS in the "Add section" picker on
+  // 2026-12-07. Those two are no longer offered for NEW sections, but are
+  // kept here (and still render/edit) so existing items lose nothing.
+  TEXT
 }
 
 // An item's "Content" area (Images/Files/Text fields) is broken into
@@ -1722,6 +1727,7 @@ model ArchiveItemContentSection {
   spreadsheet  ArchiveItemSpreadsheet?
   title        ArchiveItemTitle?
   youtubeEmbed ArchiveItemYoutubeEmbed?
+  text         ArchiveItemText?
 
   @@unique([itemId, position])
   @@index([companyId, tenantId, itemId])
@@ -1828,6 +1834,28 @@ model ArchiveItemSpreadsheet {
 // instance (sectionId unique), cascade-deleted with its section, and
 // provisioned lazily on first read like ArchiveItemSpreadsheet.
 model ArchiveItemTitle {
+  id        String                    @id @default(cuid())
+  companyId String
+  tenantId  String
+  itemId    String
+  sectionId String                    @unique
+  section   ArchiveItemContentSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime                  @default(now())
+  updatedAt DateTime                  @updatedAt
+
+  @@index([companyId, tenantId, itemId])
+}
+
+// Host-side "text" item content for a TEXT section — one large rich-text
+// body (sanitized HTML from RichTextEditorField: bold/italic/underline/
+// color/font size/alignment/lists/links). Same storage shape as
+// ArchiveItemTitle, but without its short length cap, and blank lines,
+// line breaks and repeated spaces are kept exactly as typed (see
+// lib/docArchive/textSectionHtml.ts). One row per TEXT section instance
+// (sectionId unique), cascade-deleted with its section, provisioned lazily
+// on first read like ArchiveItemTitle.
+model ArchiveItemText {
   id        String                    @id @default(cuid())
   companyId String
   tenantId  String

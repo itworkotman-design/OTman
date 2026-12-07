@@ -186,6 +186,7 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
   const spreadsheetHandles = useRef(new Map<string, SpreadsheetPanelHandle>());
   const [spreadsheetDirty, setSpreadsheetDirty] = useState<Record<string, boolean>>({});
 
+  // Title AND Text sections — both panels expose the same handle shape.
   const titleHandles = useRef(new Map<string, TitlePanelHandle>());
   const [titleDirty, setTitleDirty] = useState<Record<string, boolean>>({});
 

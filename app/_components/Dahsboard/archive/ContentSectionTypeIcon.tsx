@@ -60,6 +60,17 @@ export function ContentSectionTypeIcon({ type, className }: Props) {
           <line x1="15" y1="4" x2="15" y2="20" />
         </svg>
       );
+    case "TEXT":
+      return (
+        <svg {...props}>
+          <polyline points="5 7 5 5 15 5 15 7" />
+          <line x1="10" y1="5" x2="10" y2="15" />
+          <line x1="8" y1="15" x2="12" y2="15" />
+          <line x1="4" y1="19" x2="20" y2="19" />
+          <line x1="17" y1="11" x2="20" y2="11" />
+          <line x1="17" y1="15" x2="20" y2="15" />
+        </svg>
+      );
     case "YOUTUBE":
       return (
         <svg {...props}>

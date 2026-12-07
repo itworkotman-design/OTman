@@ -9,6 +9,7 @@ import { ImagePreviewGrid } from "@/app/_components/Dahsboard/archive/ImagePrevi
 import { TextFieldsPanel, type TextFieldsPanelHandle } from "@/app/_components/Dahsboard/archive/TextFieldsPanel";
 import { SpreadsheetPanel, type SpreadsheetPanelHandle } from "@/app/_components/Dahsboard/archive/SpreadsheetPanel";
 import { TitlePanel, type TitlePanelHandle } from "@/app/_components/Dahsboard/archive/TitlePanel";
+import { TextPanel } from "@/app/_components/Dahsboard/archive/TextPanel";
 import { YoutubeEmbedPanel, type YoutubeEmbedPanelHandle } from "@/app/_components/Dahsboard/archive/YoutubeEmbedPanel";
 import { getContentSectionLabel } from "@/lib/docArchive/contentSectionLabels";
 import { takePickedFiles } from "@/app/_components/Dahsboard/archive/takePickedFiles";
@@ -79,6 +80,9 @@ type Props = {
   onTextFieldsDirtyChange?: (sectionKey: string, dirty: boolean) => void;
   spreadsheetHandleRef?: (sectionKey: string, handle: SpreadsheetPanelHandle | null) => void;
   onSpreadsheetDirtyChange?: (sectionKey: string, dirty: boolean) => void;
+  // Also used by TEXT sections — TextPanelHandle has the exact same shape
+  // (flushPendingChanges + hasContent), so both share one registry in
+  // ContentSectionList.
   titleHandleRef?: (sectionKey: string, handle: TitlePanelHandle | null) => void;
   onTitleDirtyChange?: (sectionKey: string, dirty: boolean) => void;
   youtubeEmbedHandleRef?: (sectionKey: string, handle: YoutubeEmbedPanelHandle | null) => void;
@@ -198,7 +202,7 @@ export function ContentSectionCard({
         </div>
 
         {/* Formatting toolbar slot, right of the section name — the Title
-            editor renders its toolbar here (RichTextEditorField's
+            and Text editors render their toolbar here (RichTextEditorField's
             toolbarTarget) instead of in its own row above the text. */}
         <div ref={setToolbarSlot} className="flex min-w-0 items-center empty:hidden" />
 
@@ -261,6 +265,15 @@ export function ContentSectionCard({
           <ContentSectionReadOnly section={section} files={files} pendingUploads={pendingUploads} locale={locale} />
         ) : section.type === "TITLE" ? (
           <TitlePanel
+            ref={(handle) => titleHandleRef?.(section.key, handle)}
+            sectionId={section.id}
+            locale={locale}
+            toolbarTarget={toolbarSlot}
+            previewing={previewing}
+            onDirtyChange={(dirty) => onTitleDirtyChange?.(section.key, dirty)}
+          />
+        ) : section.type === "TEXT" ? (
+          <TextPanel
             ref={(handle) => titleHandleRef?.(section.key, handle)}
             sectionId={section.id}
             locale={locale}

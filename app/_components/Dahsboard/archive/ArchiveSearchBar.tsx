@@ -18,6 +18,7 @@ type ArchiveContentMatch = {
 } & (
   | { kind: "textField"; label: string; value: string }
   | { kind: "title"; text: string }
+  | { kind: "text"; text: string }
   | { kind: "fileDescription"; fileName: string | null; description: string; isImage: boolean }
   | { kind: "fileName"; fileName: string; isImage: boolean }
   | { kind: "spreadsheetCell"; value: string; column: string; row: number }
@@ -26,6 +27,7 @@ type ArchiveContentMatch = {
 const MATCH_SECTION_TYPE: Record<ArchiveContentMatch["kind"], ArchiveContentSectionType> = {
   textField: "TEXT_FIELDS",
   title: "TITLE",
+  text: "TEXT",
   spreadsheetCell: "SPREADSHEET",
   fileDescription: "FILES",
   fileName: "FILES",
@@ -43,6 +45,7 @@ function matchSnippet(match: ArchiveContentMatch, locale: string): string {
     case "textField":
       return `${match.label}: ${match.value}`;
     case "title":
+    case "text":
       return match.text;
     case "fileDescription":
       return match.description;

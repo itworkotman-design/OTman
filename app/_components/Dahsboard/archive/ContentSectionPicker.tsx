@@ -1,10 +1,9 @@
 "use client";
 
 import type { ArchiveContentSectionType } from "@prisma/client";
+import { ADDABLE_CONTENT_SECTION_TYPES } from "@/lib/docArchive/contentSectionTypes";
 import { ContentSectionTypeIcon } from "@/app/_components/Dahsboard/archive/ContentSectionTypeIcon";
 import { getContentSectionLabel } from "@/lib/docArchive/contentSectionLabels";
-
-const SECTION_TYPES: ArchiveContentSectionType[] = ["TITLE", "IMAGES", "FILES", "TEXT_FIELDS", "SPREADSHEET", "YOUTUBE"];
 
 type Props = {
   locale: string;
@@ -13,8 +12,9 @@ type Props = {
 };
 
 // An item can hold any number of sections of the same type (e.g. two
-// separate Images galleries), so every type is always offered here — not
-// filtered down to "types not already present".
+// separate Images galleries), so every addable type is always offered here —
+// not filtered down to "types not already present". Title and Text fields
+// are no longer offered (replaced by Text); see contentSectionTypes.ts.
 export function ContentSectionPicker({ locale, onPick, onClose }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -26,7 +26,7 @@ export function ContentSectionPicker({ locale, onPick, onClose }: Props) {
           </button>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {SECTION_TYPES.map((type) => {
+          {ADDABLE_CONTENT_SECTION_TYPES.map((type) => {
             const label = getContentSectionLabel(type, locale);
             return (
               <button

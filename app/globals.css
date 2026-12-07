@@ -368,6 +368,20 @@ button {
   text-decoration: inherit !important;
 }
 
+/* Archive "Text" section (TextPanel editor + TextReadOnly view): layout is
+   kept exactly as typed. Each Enter is a new line directly below (no
+   paragraph gap), a blank line is an empty paragraph (given a <br> by
+   showBlankLines so it keeps its height), and repeated spaces stay. Beats
+   `prose`'s paragraph margins on specificity. */
+.archive-text-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.archive-text-body p {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
 /* @tiptap/extension-placeholder marks the empty paragraph with
    data-placeholder + is-editor-empty; this is the only place that turns it
    into visible text, so every RichTextEditorField gets one for free just by
