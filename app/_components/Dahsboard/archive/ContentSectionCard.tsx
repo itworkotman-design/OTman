@@ -12,8 +12,7 @@ import { TitlePanel, type TitlePanelHandle } from "@/app/_components/Dahsboard/a
 import { TextPanel } from "@/app/_components/Dahsboard/archive/TextPanel";
 import { YoutubeEmbedPanel, type YoutubeEmbedPanelHandle } from "@/app/_components/Dahsboard/archive/YoutubeEmbedPanel";
 import { getContentSectionLabel } from "@/lib/docArchive/contentSectionLabels";
-import { takePickedFiles } from "@/app/_components/Dahsboard/archive/takePickedFiles";
-import { AddFilesDropzone, FILE_ICON_BUTTON_CLASS, FileList, FileListRow } from "@/app/_components/Dahsboard/archive/FileListRow";
+import { FILE_ICON_BUTTON_CLASS, FileList, FileListRow, UploadButton } from "@/app/_components/Dahsboard/archive/FileListRow";
 import { ContentSectionReadOnly } from "@/app/_components/Dahsboard/archive/ItemContentSections";
 import type { SectionDisplayMode } from "@/app/_components/Dahsboard/archive/sectionEditMode";
 
@@ -330,8 +329,14 @@ export function ContentSectionCard({
             onDirtyChange={(dirty) => onYoutubeEmbedDirtyChange?.(section.key, dirty)}
           />
         ) : section.type === "IMAGES" ? (
-          <div>
+          <div className="flex flex-col gap-3">
+            <UploadButton
+              label={locale === "nb" ? "Last opp bilder" : "Upload images"}
+              accept="image/*"
+              onPick={(file) => onStageUpload(section.key, file)}
+            />
             <ImagePreviewGrid
+              tiles
               images={files.map((f) => ({
                 id: f.id,
                 src: `/api/archive/files/${f.id}/download`,
@@ -341,7 +346,6 @@ export function ContentSectionCard({
               downloadable={false}
               onDeleteImage={onDeleteFile}
               onDescriptionChange={onDescriptionChange}
-              leading={<AddImageTile locale={locale} onPick={(file) => onStageUpload(section.key, file)} />}
               trailing={pendingUploads.map((pending) => (
                 <PendingImageTile
                   key={pending.tempId}
@@ -355,6 +359,10 @@ export function ContentSectionCard({
           </div>
         ) : (
           <div className="flex flex-col gap-3">
+            <UploadButton
+              label={locale === "nb" ? "Last opp filer" : "Upload files"}
+              onPick={(file) => onStageUpload(section.key, file)}
+            />
             {(files.length > 0 || pendingUploads.length > 0) && (
               <FileList>
                 {files.map((file) => (
@@ -420,7 +428,6 @@ export function ContentSectionCard({
                 ))}
               </FileList>
             )}
-            <AddFilesDropzone locale={locale} onPick={(file) => onStageUpload(section.key, file)} />
           </div>
         )}
       </div>
@@ -428,8 +435,8 @@ export function ContentSectionCard({
   );
 }
 
-// Sits as one more cell in ImagePreviewGrid's own auto-fit grid, same as
-// AddImageTile — a locally-previewed image that hasn't been uploaded yet.
+// One more tile in ImagePreviewGrid's row, after the saved images — a
+// locally-previewed image that hasn't been uploaded yet.
 function PendingImageTile({
   locale,
   pending,
@@ -442,7 +449,7 @@ function PendingImageTile({
   onDescriptionChange: (value: string) => void;
 }) {
   return (
-    <div className="relative w-full max-w-56 self-start justify-self-start rounded-xl border-2 border-dashed border-logoblue/50 p-3">
+    <div className="relative w-56 rounded-xl border-2 border-dashed border-logoblue/50 p-3">
       <div className="aspect-square w-full overflow-hidden">
         {pending.previewUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -469,26 +476,6 @@ function PendingImageTile({
         ×
       </button>
     </div>
-  );
-}
-
-// Picks a file and stages it (via onPick) — no upload happens here anymore;
-// the actual XHR only runs during Save's upload phase (ContentSectionList).
-function AddImageTile({ locale, onPick }: { locale: string; onPick: (file: File) => void }) {
-  return (
-    <label className="flex aspect-square w-full max-w-56 cursor-pointer flex-col items-center justify-center gap-2 self-start justify-self-start rounded-xl border-2 border-dashed border-lineSecondary p-3 text-textColorThird transition-colors hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue">
-      <span className="text-4xl font-light leading-none">+</span>
-      <span className="text-sm font-medium">{locale === "nb" ? "Legg til bilde" : "Add image"}</span>
-      <input
-        type="file"
-        accept="image/*"
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          for (const file of takePickedFiles(e.target)) onPick(file);
-        }}
-      />
-    </label>
   );
 }
 

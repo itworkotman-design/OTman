@@ -12,12 +12,8 @@ export type PreviewableImage = {
 
 type ImagePreviewGridProps = {
   images: PreviewableImage[];
-  // Rendered as the grid's first cell (see ContentSectionCard's
-  // AddImageTile) — kept separate from `trailing` so it has a fixed
-  // position and doesn't shift around as images/pending uploads come and go.
-  leading?: ReactNode;
-  // Rendered as one more cell in the same auto-fit grid as the images
-  // themselves — e.g. pending (not-yet-uploaded) image tiles.
+  // Rendered after the images, in the same row — e.g. pending
+  // (not-yet-uploaded) image tiles, so new ones line up after the rest.
   trailing?: ReactNode;
   // Settings views only allow deleting an image (onDeleteImage); read-only
   // views only allow downloading it. Never both.
@@ -34,6 +30,11 @@ type ImagePreviewGridProps = {
   // line up predictably); read-only views can switch to a flex row of
   // fixed-height, natural-width thumbnails instead.
   uniformHeight?: boolean;
+  // Editing (item page editor): fixed-size square tiles (w-56) in a
+  // left-aligned, wrapping row, so the first image sits on the left and
+  // every added one lines up after it — instead of the auto-fit grid, whose
+  // stretched columns pushed a second image to the middle of the row.
+  tiles?: boolean;
 };
 
 // Editable caption for one image — fully controlled by the settings-context
@@ -124,13 +125,13 @@ function ImageCaption({ image, editing }: { image: PreviewableImage; editing: bo
 // tall so a single large image doesn't blow out the section's height.
 export function ImagePreviewGrid({
   images,
-  leading,
   trailing,
   downloadable = true,
   onDeleteImage,
   onDescriptionChange,
   gap = true,
   uniformHeight = false,
+  tiles = false,
 }: ImagePreviewGridProps) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const activeImage = activeIndex === null ? null : images[activeIndex];
@@ -139,7 +140,9 @@ export function ImagePreviewGrid({
     <>
       <div
         className={
-          uniformHeight
+          tiles
+            ? "flex flex-wrap items-start gap-3"
+            : uniformHeight
             ? // Phone: always a 2-column grid — each image half the width,
               // even a lone one.
               // sm and up: a row of fixed-height, natural-width tiles.
@@ -147,9 +150,8 @@ export function ImagePreviewGrid({
             : `grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] ${gap ? "gap-3" : "gap-0"}`
         }
       >
-        {leading}
         {images.map((image, index) => (
-          <div key={image.id} className="group relative">
+          <div key={image.id} className={`group relative ${tiles ? "w-56" : ""}`}>
             <button
               type="button"
               onClick={() => setActiveIndex(index)}
@@ -183,7 +185,11 @@ export function ImagePreviewGrid({
               ) : (
                 <>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={image.src} alt={image.alt} className="mx-auto max-h-100 w-full object-contain" />
+                  <img
+                    src={image.src}
+                    alt={image.alt}
+                    className={tiles ? "aspect-square w-full object-contain" : "mx-auto max-h-100 w-full object-contain"}
+                  />
                   <div className="mt-2">
                     <ImageCaption image={image} editing={Boolean(onDescriptionChange)} />
                   </div>

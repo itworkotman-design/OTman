@@ -27,6 +27,15 @@ Each section is in one of three modes (`sectionEditMode.ts`, tested):
 - **Touch screens and narrow screens**: touch screens can't hover, so there (and below `lg`) the controls stay visible in a bar above the section's top-right, with the "Unsaved" chip.
 - A dashed outline shows the section's edges on hover.
 
+### Images and Files section editors
+
+- A small upload button sits above the section's content: "Upload images" or "Upload files".
+  - It is the shared `UploadButton` in `FileListRow.tsx`. Click it to pick several files at once, or drop files onto it.
+  - It replaced the big square "+ Add image" tile and the dashed "+ Add files" box (`AddFilesDropzone`, removed).
+- Files: the list sits under the button. Saved files come first, then staged (unsaved) ones in the order they were added.
+- Images show as fixed-size square tiles (`ImagePreviewGrid`'s `tiles` prop) in a left-aligned, wrapping row. Saved images come first, then staged (unsaved) ones, so each newly added image lines up after the others.
+- The old auto-fit grid stretched its columns, which put a second image in the middle of the row.
+
 ### Adding and removing sections
 
 - The dashed "+ Add section" box at the bottom of the list opens `ContentSectionPicker`.

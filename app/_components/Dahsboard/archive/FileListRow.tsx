@@ -85,9 +85,20 @@ export function FileListRow({
 export const FILE_ICON_BUTTON_CLASS =
   "grid h-8 w-8 shrink-0 place-items-center rounded-full transition-colors disabled:opacity-40";
 
-// Dashed "+ Add files" box for the editor: click to pick (several at once)
-// or drop files onto it.
-export function AddFilesDropzone({ locale, onPick }: { locale: string; onPick: (file: File) => void }) {
+// Small, explicit "Upload …" button that sits above an Images/Files
+// section's content in the editor (replaced the big dashed "+ Add image"
+// tile and "+ Add files" box). Click to pick (several at once), or drop
+// files onto it. Picking only stages the files via onPick — the actual
+// upload runs during Save (ContentSectionList).
+export function UploadButton({
+  label,
+  accept,
+  onPick,
+}: {
+  label: string;
+  accept?: string;
+  onPick: (file: File) => void;
+}) {
   const [dragOver, setDragOver] = useState(false);
   return (
     <label
@@ -103,17 +114,21 @@ export function AddFilesDropzone({ locale, onPick }: { locale: string; onPick: (
         setDragOver(false);
         for (const file of Array.from(event.dataTransfer.files)) onPick(file);
       }}
-      className={`flex w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed py-5 transition-colors ${
-        dragOver ? "border-logoblue bg-logoblue/5 text-logoblue" : "border-lineSecondary text-textColorThird hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue"
+      className={`inline-flex w-fit cursor-pointer items-center gap-2 rounded-full border border-logoblue px-4 py-1.5 text-sm font-medium transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-logoblue ${
+        dragOver ? "bg-logoblue text-white" : "text-logoblue hover:bg-logoblue hover:text-white"
       }`}
     >
-      <span className="text-3xl font-light leading-none">+</span>
-      <span className="text-sm font-medium">{locale === "nb" ? "Legg til filer" : "Add files"}</span>
-      <span className="text-xs">{locale === "nb" ? "eller slipp dem her" : "or drop them here"}</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 16V4" />
+        <path d="m7 9 5-5 5 5" />
+        <path d="M5 20h14" />
+      </svg>
+      {label}
       <input
         type="file"
+        accept={accept}
         multiple
-        className="hidden"
+        className="sr-only"
         onChange={(event) => {
           for (const file of takePickedFiles(event.target)) onPick(file);
         }}
