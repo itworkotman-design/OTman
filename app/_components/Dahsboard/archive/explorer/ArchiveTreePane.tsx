@@ -9,7 +9,7 @@ import type { ArchiveFolderSummary, ArchiveItemSummary } from "@/app/_components
 import { ARCHIVE_CONTENTS_CHANGED_EVENT, ARCHIVE_PINS_CHANGED_EVENT, ROOT_FOLDER_KEY, useArchiveExplorer } from "./ArchiveExplorerContext";
 import { autoScrollOnDrag, useTreeDnd } from "./ArchiveTreeDnd";
 import { parentFolderKeyFromTreeKey, type DraggedEntry } from "./dragDrop";
-import { TreeRowMenu } from "./TreeRowMenu";
+import { TreeRootMenu, TreeRowMenu } from "./TreeRowMenu";
 import { ARCHIVE_BASE, treeExpansionKeys, type ArchiveLocation } from "./location";
 
 // Windows Explorer-style navigation pane for the archive: Quick access
@@ -276,6 +276,7 @@ export function ArchiveTreePane({
           expandable
           activeHref={activeHref}
           bold
+          menu={<TreeRootMenu locale={locale} treeKey="archive" />}
         >
           <FolderChildrenList
             folderKey={ROOT_FOLDER_KEY}
@@ -463,6 +464,7 @@ function FolderNode({
           isPinned={folder.isPinned}
           isShortcut={false}
           sharedMode={mode === "shared"}
+          treeKey={treeKey}
         />
       }
     >
@@ -523,6 +525,7 @@ function ItemNode({
           isShortcut={Boolean(item.isShortcut)}
           folderId={item.isShortcut ? undefined : item.folderId}
           sharedMode={mode === "shared"}
+          treeKey={treeKey}
         />
       }
     />

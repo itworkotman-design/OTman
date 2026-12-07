@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOrderSummaryText } from "./orderSummaryText";
+import { buildOrderSummaryLines, buildOrderSummaryText } from "./orderSummaryText";
 
 const order = {
   orderNumber: "11231157760",
@@ -70,5 +70,27 @@ describe("buildOrderSummaryText", () => {
         "nb",
       ),
     ).toBe("");
+  });
+});
+
+describe("buildOrderSummaryLines", () => {
+  it("lists every field in order, empty ones included", () => {
+    const lines = buildOrderSummaryLines({ ...order, email: "  ", timeWindow: null }, "en");
+    expect(lines.map((line) => [line.key, line.value])).toEqual([
+      ["displayId", ""],
+      ["orderNumber", "11231157760"],
+      ["deliveryDate", "07.12.2026"],
+      ["timeWindow", ""],
+      ["deliveryAddress", "Eilert Sundts gate 21, 0259 Oslo, Norge"],
+      ["phone", "91589704"],
+      ["email", ""],
+      ["description", "Hent gammel vaskemaskin\nRing 30 min før"],
+    ]);
+  });
+
+  it("marks only the order ID as auto-assigned", () => {
+    const lines = buildOrderSummaryLines(order, "nb");
+    expect(lines.filter((line) => line.autoAssigned).map((line) => line.key)).toEqual(["displayId"]);
+    expect(lines[0].label).toBe("Bestillings-ID");
   });
 });

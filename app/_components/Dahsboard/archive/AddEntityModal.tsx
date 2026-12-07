@@ -28,6 +28,9 @@ type AddEntityModalProps = {
   onCreateItem?: (name: string, description: string | null, sectionId: string | null) => Promise<CreateResult>;
   onCreateSection: (name: string) => Promise<CreateSectionResult>;
   onCreated: () => void;
+  // Skip the Folder/Item picker and open straight on that form (the tree's
+  // "New folder" / "New item" menu entries).
+  initialKind?: EntityKind;
 };
 
 type Person = { userId: string; label: string; sublabel?: string; imageUrl: string | null; isAdmin: boolean };
@@ -37,15 +40,15 @@ function tr(locale: string, en: string, nb: string) {
 }
 
 // Admin-only quick-add on the browsing views (FolderView and the archive
-// root page). Name, description and section up front; tags, status, owner
+// root page) and the explorer tree's ⋯ menu (TreeAddEntityModal). Name, description and section up front; tags, status, owner
 // and access (coworkers + groups) under "Advanced settings". After the
 // create call it runs the extra setup itself, against the same generic
 // endpoints the settings pages use (planned by newEntitySetup.ts — owner is
 // handed over last). Setup is best-effort: a failed step doesn't undo the
 // create, it's reported once the dialog closes.
-export function AddEntityModal({ locale, sections, onClose, onCreateFolder, onCreateItem, onCreateSection, onCreated }: AddEntityModalProps) {
+export function AddEntityModal({ locale, sections, onClose, onCreateFolder, onCreateItem, onCreateSection, onCreated, initialKind }: AddEntityModalProps) {
   const currentUser = useCurrentUser();
-  const [kind, setKind] = useState<EntityKind | null>(onCreateItem ? null : "folder");
+  const [kind, setKind] = useState<EntityKind | null>(initialKind ?? (onCreateItem ? null : "folder"));
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [sectionChoice, setSectionChoice] = useState("");

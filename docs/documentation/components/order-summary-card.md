@@ -6,10 +6,19 @@
 
 ## Responsibility
 
-Admin-only box rendered by `BookingCalculatorPanel` under the partner calculator (desktop sidebar and mobile drawer), so the key order details can be read without scrolling back up the order form. Shows the text from `buildOrderSummaryText` (live form values from `BookingEditor`) with line breaks preserved, plus a `CopyButton` that copies the whole text. Always rendered (on a new, still-empty order too, so it shows while creating as well as editing) — with a placeholder hint until there is text; the copy button only appears once there is something to copy.
+Admin-only box rendered by `BookingCalculatorPanel` under the partner calculator (desktop sidebar and mobile drawer), so the key order details can be read without scrolling back up the order form. Takes the live form values (`OrderSummaryFields` from `BookingEditor`).
+
+- Every summary field is always listed (`buildOrderSummaryLines`), as a checklist of the order's mandatory info:
+  - green check: filled in, with a copy button that copies just that value;
+  - red cross: missing (label greyed out);
+  - Order ID on an unsaved order: neutral dash + "Assigned when the order is saved", since the admin can't fill it in.
+- The marks are a reminder only — nothing is blocked.
+- The header copy button copies the whole text (`buildOrderSummaryText`, filled lines only, line breaks kept).
 
 ## Functions
 
 | Function | Description |
 | --- | --- |
-| `OrderSummaryCard` | Renders the titled summary box and its copy button for the given `text` and `locale`. |
+| `OrderSummaryCard` | Renders the titled checklist for the given `fields` and `locale`, with per-line and whole-summary copy buttons. |
+| `CheckIcon` / `CrossIcon` | Green check / red cross status marks (labelled for screen readers). |
+| `PendingIcon` | Neutral dash for the not-yet-assigned order ID. |

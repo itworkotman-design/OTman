@@ -6,10 +6,11 @@
 
 ## Responsibility
 
-Builds the plain-text order summary shown to admins under the partner calculator (`OrderSummaryCard`) and copied by its copy button. One `Label: value` line per filled-in field, in a fixed order — order ID (`displayId`, only once the order is saved), order number, delivery date (`dd.mm.yyyy`), time window, delivery address, customer phone, customer email — followed by `Description: <description>` inline, with the description's own line breaks kept (Windows `\r\n` normalized to `\n`). Empty fields are left out; labels follow the booking UI locale.
+Builds the admin order summary shown under the partner calculator (`OrderSummaryCard`). Fixed field order: order ID (`displayId`, only once the order is saved), order number, delivery date (`dd.mm.yyyy`), time window, delivery address, customer phone, customer email, description (own line breaks kept, Windows `\r\n` normalized to `\n`). Labels follow the booking UI locale.
 
 ## Functions
 
 | Function | Description |
 | --- | --- |
-| `buildOrderSummaryText` | Returns the summary text for the given order fields and locale, or `""` when nothing is filled in. |
+| `buildOrderSummaryLines` | Returns every field as `{ key, label, value, autoAssigned }`, empty ones included (`value: ""`). `autoAssigned` is true only for the order ID, which the system sets on save. |
+| `buildOrderSummaryText` | Returns the copyable text: one `Label: value` line per filled-in field (description last, inline), or `""` when nothing is filled in. |

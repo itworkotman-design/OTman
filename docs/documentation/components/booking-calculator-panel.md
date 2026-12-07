@@ -6,7 +6,7 @@
 
 ## Responsibility
 
-Wraps the booking calculator for desktop and mobile layouts and shows the price-update warning when a saved order has older prices than the current catalog. The warning shows stored and current-catalog totals, then each row whose price changed (`priceChangeRows`, from `diffCalculatorRows`): "Washing machine: Install – approved wet room 1220 NOK → 1230 NOK", plus the partner price change in the admin view. Non-admins only see rows whose customer price changed. It forwards native manual adjustments, including discounts, extras, subcontractor minus, and subcontractor plus. In the admin view it also renders `OrderSummaryCard` under the partner calculator with the `orderSummaryText` the editor builds (`buildOrderSummaryText`).
+Wraps the booking calculator for desktop and mobile layouts and shows the price-update warning when a saved order has older prices than the current catalog. The warning shows stored and current-catalog totals, then each row whose price changed (`priceChangeRows`, from `diffCalculatorRows`): "Washing machine: Install – approved wet room 1220 NOK → 1230 NOK", plus the partner price change in the admin view. Non-admins only see rows whose customer price changed. It forwards native manual adjustments, including discounts, extras, subcontractor minus, and subcontractor plus. In the admin view it also renders `OrderSummaryCard` under the partner calculator with the `orderSummaryFields` the editor passes (live form values); the card builds its checklist and copy text from them.
 
 ## Functions
 

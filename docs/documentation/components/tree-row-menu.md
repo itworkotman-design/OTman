@@ -49,3 +49,18 @@ The ⋯ menu on folder and item rows in the archive explorer tree. It appears on
 - It opens `MoveEntityModal` with `kind="shortcut"`, which calls `PATCH /api/archive/shortcuts/:id` with `{ folderId, sectionId }`. That moves only the shortcut, never its source item.
 - `moveItemShortcut` takes an optional `destinationSectionId`, validated with `sectionBelongsToScope` (`INVALID_SECTION` if it isn't in the destination). Drag and drop still uses Ungrouped.
 - This gives touch devices a way to move the shortcuts that the tree's Add shortcut creates.
+
+## New folder / New item
+
+- Folder rows in the real archive tree (Archive and Quick access) get **New folder** and **New item** at the top of the menu, above a divider. Archive admins only.
+- They never show on item or shortcut rows (items can't hold anything), or on rows under "Shared with me".
+- The **Archive** root row has its own ⋯ menu (`TreeRootMenu`) with just **New folder**, since the root holds no items of its own. Admins only; viewers see no ⋯ there.
+- Both open `TreeAddEntityModal` (see `tree-add-entity-modal.md`), which skips the Folder/Item picker and goes straight to that form.
+
+## Functions
+
+- `TreeRowMenu(props)`: builds the row's actions (`useEntityActions`) plus the add entries, and renders them in `TreeMenu`. Takes `treeKey` so the row can be expanded after a create.
+- `TreeRootMenu({ locale, treeKey })`: the Archive root row's menu ("New folder" at the root).
+- `useAddActions({ enabled, folderId, treeKey, locale })`: the "New folder" / "New item" entries and the modal they open. No "New item" when `folderId` is null (root).
+- `useIsArchiveAdmin()`: true when the current user is an archive admin.
+- `TreeMenu({ locale, groups, modals })`: the ⋯ button and portalled popup (placement, closing rules). Renders action groups with a divider between non-empty groups. Modals stay mounted even when there are no actions.

@@ -12,6 +12,7 @@ import { buildPriceLookup } from "@/lib/booking/pricing/priceLookup";
 import { bookingText, type BookingUiLocale } from "@/lib/booking/bookingUiText";
 import type { PriceChangeRow } from "@/lib/booking/pricing/priceChanges";
 import OrderSummaryCard from "@/app/_components/Dahsboard/booking/create/OrderSummaryCard";
+import type { OrderSummaryFields } from "@/lib/booking/orderSummaryText";
 
 type Props = {
   calcOpen: boolean;
@@ -37,7 +38,7 @@ type Props = {
   sidebarMode?: boolean;
   locale?: BookingUiLocale;
   // Admin-only order summary shown under the partner calculator.
-  orderSummaryText?: string;
+  orderSummaryFields?: OrderSummaryFields;
 };
 
 export default function BookingCalculatorPanel({
@@ -62,7 +63,7 @@ export default function BookingCalculatorPanel({
   onUseCurrentPrices,
   sidebarMode = false,
   locale = "en",
-  orderSummaryText = "",
+  orderSummaryFields,
 }: Props) {
   const t = (text: string) => bookingText(locale, text);
   const formatPrice = (value: number) => `${Math.round(value)} NOK`;
@@ -153,7 +154,7 @@ export default function BookingCalculatorPanel({
                   onToggleOrderExtraLineNulled={onToggleSubcontractorOrderExtraNulled}
                 />
               )}
-              {adminView && <OrderSummaryCard text={orderSummaryText} locale={locale} />}
+              {adminView && orderSummaryFields && <OrderSummaryCard fields={orderSummaryFields} locale={locale} />}
             </div>
           </div>
         )}
@@ -185,7 +186,7 @@ export default function BookingCalculatorPanel({
             onToggleOrderExtraLineNulled={onToggleSubcontractorOrderExtraNulled}
           />
         )}
-        {adminView && <OrderSummaryCard text={orderSummaryText} locale={locale} />}
+        {adminView && orderSummaryFields && <OrderSummaryCard fields={orderSummaryFields} locale={locale} />}
       </div>
     </>
   );

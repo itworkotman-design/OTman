@@ -5,7 +5,7 @@ The navigation pane (folder tree) of the archive explorer.
 - **Top:** a compact `ArchiveSearchBar`, scoped to the current folder (`location.folderId`) or the whole archive. Its dropdown is wider than the pane.
 - **Roots:**
   - **Quick access:** pinned folders and items from `/api/archive/pinned-folders` and `/pinned-items`. Reloads on `ARCHIVE_PINS_CHANGED_EVENT` and on refresh.
-  - **Archive:** root folders, then folders and items, one level loaded per expand.
+  - **Archive:** root folders, then folders and items, one level loaded per expand. Its row has a ⋯ menu (`TreeRootMenu`) with "New folder" for admins; folder rows offer "New folder" / "New item" (see `tree-row-menu.md`).
   - **Shared with me:** `/api/archive/shared-with-me`, loaded on first expand. Links stay id-based (`/shared/folder|item/:id`), the same as FolderView's `sharedId` mode.
   - **Recoverable:** a link, shown to archive admins only.
 - Node keys are the chain of folder ids under a root (`archive/f1/f2`), so the same folder can be expanded separately under each root. It auto-expands `location.expandFolderIds` under `archive`.
