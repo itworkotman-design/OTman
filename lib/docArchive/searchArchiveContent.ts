@@ -4,6 +4,7 @@ import { getFileSectionMap } from "@/lib/docArchive/contentSections";
 import { getViewableFolderIds } from "@/lib/docArchive/folderStats";
 import { getItemCodes } from "@/lib/docArchive/folderCodes";
 import { scopedFolderIdSet, escapeLikePattern } from "@/lib/docArchive/archiveTreeScope";
+import { searchLimitsFor, type ArchiveSearchMode } from "@/lib/docArchive/searchLimits";
 import type { SpreadsheetData } from "@/lib/docArchive/spreadsheetShared";
 import type { ArchiveContentSectionType } from "@prisma/client";
 
@@ -36,9 +37,7 @@ type ArchiveContentSourceClient = {
 
 const archiveDb = archivePrisma as unknown as ArchiveContentSourceClient;
 
-// Same "small dropdown, not a results page" reasoning as searchArchiveTree.ts.
-const CANDIDATE_LIMIT = 25;
-const MATCH_LIMIT = 20;
+// Result caps come from searchLimits.ts, same as searchArchiveTree.ts.
 
 type ArchiveContentMatchBase = {
   itemId: string;
@@ -81,6 +80,7 @@ async function findSpreadsheetCandidates(
   companyId: string,
   tenantId: string,
   likePattern: string,
+  limit: number,
 ): Promise<SpreadsheetRow[]> {
   return prisma.$queryRawUnsafe<SpreadsheetRow[]>(
     `SELECT "id" AS "id", "itemId" AS "itemId", "data" AS "data"
@@ -90,7 +90,7 @@ async function findSpreadsheetCandidates(
     companyId,
     tenantId,
     likePattern,
-    CANDIDATE_LIMIT,
+    limit,
   );
 }
 
@@ -145,9 +145,11 @@ export async function searchArchiveContent(
   userId: string,
   scopeFolderId: string | null,
   rawQuery: string,
+  mode: ArchiveSearchMode = "dropdown",
 ): Promise<ArchiveContentMatch[]> {
   const query = rawQuery.trim();
   if (!query) return [];
+  const { contentCandidates, contentMatches } = searchLimitsFor(mode);
 
   const containsFilter = { contains: query, mode: "insensitive" as const };
   const likePattern = `%${escapeLikePattern(query)}%`;
@@ -157,29 +159,29 @@ export async function searchArchiveContent(
     prisma.archiveItemTextField.findMany({
       where: { companyId, tenantId, OR: [{ label: containsFilter }, { value: containsFilter }] },
       select: { itemId: true, label: true, value: true },
-      take: CANDIDATE_LIMIT,
+      take: contentCandidates,
     }),
     prisma.archiveItemTitle.findMany({
       where: { companyId, tenantId, text: containsFilter },
       select: { itemId: true, text: true },
-      take: CANDIDATE_LIMIT,
+      take: contentCandidates,
     }),
     prisma.archiveItemText.findMany({
       where: { companyId, tenantId, text: containsFilter },
       select: { itemId: true, text: true },
-      take: CANDIDATE_LIMIT,
+      take: contentCandidates,
     }),
     prisma.archiveFileDescription.findMany({
       where: { companyId, tenantId, description: containsFilter },
       select: { fileId: true, description: true },
-      take: CANDIDATE_LIMIT,
+      take: contentCandidates,
     }),
     archiveDb.archiveFile.findMany({
       where: { companyId, tenantId, deletedAt: null, originalFileName: containsFilter },
       select: { id: true, archiveItemId: true, originalFileName: true, mimeType: true },
-      take: CANDIDATE_LIMIT,
+      take: contentCandidates,
     }),
-    findSpreadsheetCandidates(companyId, tenantId, likePattern),
+    findSpreadsheetCandidates(companyId, tenantId, likePattern, contentCandidates),
   ]);
 
   const spreadsheetMatches = spreadsheetCandidates
@@ -254,7 +256,7 @@ export async function searchArchiveContent(
     return item;
   }
 
-  const filtered = pending.filter((p) => resolveItem(p.itemId) !== null).slice(0, MATCH_LIMIT);
+  const filtered = pending.filter((p) => resolveItem(p.itemId) !== null).slice(0, contentMatches);
   if (filtered.length === 0) return [];
 
   // fileId -> sectionId (file/image matches don't carry a sectionId the way

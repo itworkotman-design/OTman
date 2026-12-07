@@ -1,6 +1,7 @@
 import { getFolderCodes, getItemCodes } from "@/lib/docArchive/folderCodes";
 import { getViewableFolderIds } from "@/lib/docArchive/folderStats";
 import { archiveTreeDb as db, DESCENDANTS_CTE, escapeLikePattern } from "@/lib/docArchive/archiveTreeScope";
+import { searchLimitsFor, type ArchiveSearchMode } from "@/lib/docArchive/searchLimits";
 
 export type ArchiveTreeSearchFolder = {
   type: "folder";
@@ -21,10 +22,9 @@ export type ArchiveTreeSearchItem = {
 
 export type ArchiveTreeSearchResult = ArchiveTreeSearchFolder | ArchiveTreeSearchItem;
 
-// Small dropdown, not a results page — enough to be useful without the
-// query ever needing to return "everything under root" in full.
-const TEXT_MATCH_LIMIT = 20;
-const RESULT_LIMIT = 30;
+// Result caps come from searchLimits.ts: small for the search box's
+// dropdown, larger for the search results page — never "everything under
+// root" in full either way.
 // Codes aren't a column (they're computed from ArchiveFolderCode/
 // ArchiveItemCode's localSeq), so matching one means fetching a batch of
 // candidate ids and computing their codes to check — only worth doing when
@@ -56,6 +56,7 @@ async function findFoldersByText(
   tenantId: string,
   scopeFolderId: string | null,
   likePattern: string,
+  limit: number,
 ): Promise<FolderRow[]> {
   return db.$queryRawUnsafe<FolderRow[]>(
     `${DESCENDANTS_CTE}
@@ -74,7 +75,7 @@ async function findFoldersByText(
     tenantId,
     scopeFolderId,
     likePattern,
-    TEXT_MATCH_LIMIT,
+    limit,
   );
 }
 
@@ -83,6 +84,7 @@ async function findItemsByText(
   tenantId: string,
   scopeFolderId: string | null,
   likePattern: string,
+  limit: number,
 ): Promise<ItemRow[]> {
   return db.$queryRawUnsafe<ItemRow[]>(
     `${DESCENDANTS_CTE},
@@ -106,7 +108,7 @@ async function findItemsByText(
     tenantId,
     scopeFolderId,
     likePattern,
-    TEXT_MATCH_LIMIT,
+    limit,
   );
 }
 
@@ -168,15 +170,17 @@ export async function searchArchiveTree(
   userId: string,
   scopeFolderId: string | null,
   rawQuery: string,
+  mode: ArchiveSearchMode = "dropdown",
 ): Promise<ArchiveTreeSearchResult[]> {
   const query = rawQuery.trim();
   if (!query) return [];
+  const limits = searchLimitsFor(mode);
 
   const likePattern = `%${escapeLikePattern(normalizeForMatch(query))}%`;
 
   const [textFolders, textItems] = await Promise.all([
-    findFoldersByText(companyId, tenantId, scopeFolderId, likePattern),
-    findItemsByText(companyId, tenantId, scopeFolderId, likePattern),
+    findFoldersByText(companyId, tenantId, scopeFolderId, likePattern, limits.treeTextMatch),
+    findItemsByText(companyId, tenantId, scopeFolderId, likePattern, limits.treeTextMatch),
   ]);
 
   const folderRows = new Map<string, FolderRow>(textFolders.map((row) => [row.id, row]));
@@ -250,5 +254,5 @@ export async function searchArchiveTree(
     code: resultItemCodes.get(row.id) ?? "?",
   }));
 
-  return [...folderResults, ...itemResults].slice(0, RESULT_LIMIT);
+  return [...folderResults, ...itemResults].slice(0, limits.treeResults);
 }

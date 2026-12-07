@@ -2,7 +2,7 @@
 
 The navigation pane (folder tree) of the archive explorer.
 
-- **Top:** a compact `ArchiveSearchBar`, scoped to the current folder (`location.folderId`) or the whole archive. Its dropdown is wider than the pane.
+- **Top:** a compact `ArchiveSearchBar`, scoped to the current folder (`location.folderId`) or the whole archive. Its dropdown is wider than the pane. Enter opens the search results page (see `archive-search.md`).
 - **Roots:**
   - **Quick access:** pinned folders and items from `/api/archive/pinned-folders` and `/pinned-items`. Reloads on `ARCHIVE_PINS_CHANGED_EVENT` and on refresh.
   - **Archive:** root folders, then folders and items, one level loaded per expand. Its row has a ⋯ menu (`TreeRootMenu`) with "New folder" for admins; folder rows offer "New folder" / "New item" (see `tree-row-menu.md`).

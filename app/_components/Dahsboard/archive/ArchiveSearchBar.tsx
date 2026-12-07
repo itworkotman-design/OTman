@@ -2,61 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { ArchiveContentSectionType } from "@prisma/client";
 import { codeToUrlPath } from "./types";
 import { ContentSectionTypeIcon } from "./ContentSectionTypeIcon";
-
-type ArchiveSearchResult =
-  | { type: "folder"; id: string; name: string; description: string | null; code: string }
-  | { type: "item"; id: string; folderId: string; name: string; description: string | null; code: string };
-
-type ArchiveContentMatch = {
-  itemId: string;
-  itemName: string;
-  itemCode: string;
-  folderId: string;
-} & (
-  | { kind: "textField"; label: string; value: string }
-  | { kind: "title"; text: string }
-  | { kind: "text"; text: string }
-  | { kind: "fileDescription"; fileName: string | null; description: string; isImage: boolean }
-  | { kind: "fileName"; fileName: string; isImage: boolean }
-  | { kind: "spreadsheetCell"; value: string; column: string; row: number }
-);
-
-const MATCH_SECTION_TYPE: Record<ArchiveContentMatch["kind"], ArchiveContentSectionType> = {
-  textField: "TEXT_FIELDS",
-  title: "TITLE",
-  text: "TEXT",
-  spreadsheetCell: "SPREADSHEET",
-  fileDescription: "FILES",
-  fileName: "FILES",
-};
-
-function matchSectionType(match: ArchiveContentMatch): ArchiveContentSectionType {
-  if (match.kind === "fileDescription" || match.kind === "fileName") {
-    return match.isImage ? "IMAGES" : "FILES";
-  }
-  return MATCH_SECTION_TYPE[match.kind];
-}
-
-function matchSnippet(match: ArchiveContentMatch, locale: string): string {
-  switch (match.kind) {
-    case "textField":
-      return `${match.label}: ${match.value}`;
-    case "title":
-    case "text":
-      return match.text;
-    case "fileDescription":
-      return match.description;
-    case "fileName":
-      return match.fileName;
-    case "spreadsheetCell":
-      return match.row === -1
-        ? `${locale === "nb" ? "Kolonne" : "Column"}: ${match.value}`
-        : `${match.column}${locale === "nb" ? ", rad" : ", row"} ${match.row}: ${match.value}`;
-  }
-}
+import {
+  archiveSearchHref,
+  matchSectionType,
+  matchSnippet,
+  type ArchiveContentMatch,
+  type ArchiveSearchResult,
+} from "./searchResults";
 
 type ArchiveSearchBarProps = {
   // Folder to search within (its whole subtree, not just direct children),
@@ -79,6 +33,9 @@ const DEBOUNCE_MS = 250;
 // place — it queries the folder's whole subtree (or the whole archive, from
 // the root page) by code/name/description and shows matches in a dropdown,
 // since the parent page's own loaded list is never more than one level deep.
+// Pressing Enter (or "See all results" at the bottom of the dropdown) opens
+// the search results page with the same query and scope, for when the
+// dropdown's short list isn't enough.
 export function ArchiveSearchBar({
   scopeFolderId,
   locale,
@@ -88,6 +45,7 @@ export function ArchiveSearchBar({
 }: ArchiveSearchBarProps) {
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestIdRef = useRef(0);
 
@@ -168,6 +126,16 @@ export function ArchiveSearchBar({
     router.push(`/dashboard/archive/${codeToUrlPath(match.itemCode)}`);
   }
 
+  function openResultsPage() {
+    const href = archiveSearchHref(query, scopeFolderId);
+    if (!href) return;
+    // Keeps the typed text (handy for tweaking it) but gets the dropdown out
+    // of the way of the page it just opened.
+    setOpen(false);
+    inputRef.current?.blur();
+    router.push(href);
+  }
+
   const showDropdown = open && query.trim().length > 0;
   const hasAnyResults = results.length > 0 || matches.length > 0;
 
@@ -182,13 +150,24 @@ export function ArchiveSearchBar({
         <path d="M21 21l-4.3-4.3" strokeWidth="2" strokeLinecap="round" />
       </svg>
       <input
+        ref={inputRef}
         type="text"
+        // Mobile keyboards show a "Search" key, which sends Enter.
+        enterKeyHint="search"
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            openResultsPage();
+          } else if (e.key === "Escape") {
+            setOpen(false);
+          }
+        }}
         placeholder={placeholder}
         // Font size below 16px makes iOS Safari/Chrome auto-zoom the page on
         // focus — text-base (16px) on mobile avoids that; sm: reverts to the
@@ -280,6 +259,18 @@ export function ArchiveSearchBar({
               )}
             </>
           )}
+          <button
+            type="button"
+            onClick={openResultsPage}
+            className="sticky bottom-0 flex w-full items-center justify-between gap-3 border-t border-lineSecondary bg-white px-4 py-2 text-left text-sm font-medium text-logoblue hover:bg-linePrimary"
+          >
+            <span className="min-w-0 truncate">
+              {locale === "nb" ? "Se alle resultater for" : "See all results for"} “{query.trim()}”
+            </span>
+            <kbd className="hidden shrink-0 rounded border border-lineSecondary px-1.5 py-0.5 font-sans text-[11px] text-textColorThird sm:inline">
+              Enter
+            </kbd>
+          </button>
         </div>
       )}
     </div>
