@@ -1,17 +1,16 @@
 import type { ArchiveContextInput, ArchiveItem } from "@customprojects/custom-archive";
 import { archive } from "@/lib/docArchive/client";
-import { getItemCodes, getItemSectionIds } from "@/lib/docArchive/folderCodes";
+import { getItemCodes } from "@/lib/docArchive/folderCodes";
 import { getItemViewerCounts } from "@/lib/docArchive/folderStats";
 
 export type ArchiveItemWithStats = ArchiveItem & {
   code: string;
-  sectionId: string | null;
   isPinned: boolean;
   viewerCount: number;
 };
 
 // Mirrors withFolderStats.ts — shared by every route that returns a list of
-// items so code/sectionId/isPinned/viewerCount are attached consistently.
+// items so code/isPinned/viewerCount are attached consistently.
 // isPinned comes from the package's own listPinnedItems (0.2.0 delivery), a
 // per-user preference, so this needs ctx (not just companyId/tenantId). A
 // failed pin lookup degrades to "nothing pinned" rather than failing the
@@ -24,10 +23,8 @@ export async function withItemStats(
   if (items.length === 0) return [];
 
   const { companyId, tenantId } = ctx;
-  const itemIds = items.map((item) => item.id);
-  const [codes, sectionIds, pinnedResult, viewerCounts] = await Promise.all([
+  const [codes, pinnedResult, viewerCounts] = await Promise.all([
     getItemCodes(companyId, tenantId, items.map((item) => ({ id: item.id, folderId: item.folderId }))),
-    getItemSectionIds(itemIds),
     archive.listPinnedItems(ctx),
     getItemViewerCounts(companyId, tenantId, items.map((item) => ({ id: item.id, folderId: item.folderId }))),
   ]);
@@ -36,7 +33,6 @@ export async function withItemStats(
   return items.map((item) => ({
     ...item,
     code: codes.get(item.id) ?? "?",
-    sectionId: sectionIds.get(item.id) ?? null,
     isPinned: pinnedIds.has(item.id),
     viewerCount: viewerCounts.get(item.id) ?? 0,
   }));

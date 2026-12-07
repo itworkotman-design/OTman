@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 
 // Host-side "text field" item content — see the ArchiveItemTextField model
-// comment in schema.prisma. Ordered like ArchiveSection.order (append-only
+// comment in schema.prisma. Ordered by `order` (append-only
 // by default, new fields go to the end). Scoped to a single Text-fields
 // ArchiveItemContentSection instance (sectionId), not the whole item — an
 // item can have multiple Text-fields sections, each with its own field list.

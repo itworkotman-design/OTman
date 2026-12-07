@@ -1460,31 +1460,25 @@ enum BlogSectionType {
 // renumbers the ones around it, since nothing here is derived from current
 // list position.
 model ArchiveFolderCode {
-  id        String          @id @default(cuid())
+  id        String   @id @default(cuid())
   companyId String
   tenantId  String
-  folderId  String          @unique
+  folderId  String   @unique
   localSeq  Int
-  sectionId String?
-  section   ArchiveSection? @relation(fields: [sectionId], references: [id])
-  createdAt DateTime        @default(now())
+  createdAt DateTime @default(now())
 
   @@index([companyId, tenantId])
-  @@index([sectionId])
 }
 
 model ArchiveItemCode {
-  id        String          @id @default(cuid())
+  id        String   @id @default(cuid())
   companyId String
   tenantId  String
-  itemId    String          @unique
+  itemId    String   @unique
   localSeq  Int
-  sectionId String?
-  section   ArchiveSection? @relation(fields: [sectionId], references: [id])
-  createdAt DateTime        @default(now())
+  createdAt DateTime @default(now())
 
   @@index([companyId, tenantId])
-  @@index([sectionId])
 }
 
 // A one-way pointer that makes a real ArchiveItem additionally *appear* in a
@@ -1505,15 +1499,13 @@ model ArchiveItemCode {
 // given viewer simply stops being injected at read time (see
 // listInjectedShortcuts) rather than being cleaned up by a job.
 model ArchiveItemShortcut {
-  id              String          @id @default(cuid())
+  id              String   @id @default(cuid())
   companyId       String
   tenantId        String
   itemId          String
   targetFolderId  String
-  sectionId       String?
-  section         ArchiveSection? @relation(fields: [sectionId], references: [id])
   createdByUserId String
-  createdAt       DateTime        @default(now())
+  createdAt       DateTime @default(now())
 
   @@unique([itemId, targetFolderId])
   @@index([companyId, tenantId, targetFolderId])
@@ -1575,34 +1567,6 @@ model ArchiveGroupLevelRole {
 
   @@unique([groupRoleId, level])
   @@index([companyId])
-}
-
-// Host-side grouping layer within a folder's settings (or the archive
-// root) — the @customprojects/custom-archive package's own folder/item
-// model has no concept of sections, so this lives in OTman's schema like
-// ArchiveFolderCode/ArchiveItemCode above. `parentFolderId` is the same
-// ROOT_SCOPE sentinel used by ArchiveSequenceCounter for root-level
-// sections, else the containing folder's id (opaque cross-database
-// reference, not a Prisma relation — see lib/docArchive/folderCodes.ts).
-// Folders/items reference their section via ArchiveFolderCode.sectionId /
-// ArchiveItemCode.sectionId, nullable so pre-existing rows created before
-// this feature can stay "ungrouped" rather than requiring a data backfill;
-// new subfolders/items are required (at the API layer) to specify one.
-model ArchiveSection {
-  id             String                @id @default(cuid())
-  companyId      String
-  tenantId       String
-  parentFolderId String
-  name           String
-  description    String?
-  order          Int                   @default(0)
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
-  folderCodes    ArchiveFolderCode[]
-  itemCodes      ArchiveItemCode[]
-  itemShortcuts  ArchiveItemShortcut[]
-
-  @@index([companyId, tenantId, parentFolderId])
 }
 
 enum ArchiveSequenceScope {
@@ -1770,7 +1734,7 @@ model ArchiveItemContentSection {
 // in OTman's schema, keyed by the package's opaque itemId (cross-database
 // reference, not a Prisma relation). Unlike ArchiveItemReminderNote, an item
 // can have any number of these (each a user-labelled field), so itemId is
-// not unique — order is assigned like ArchiveSection.order, append-only by
+// not unique — order is append-only by
 // default. sectionId scopes a field to one specific Text-fields section
 // instance (a real Prisma relation — both models live in this same schema);
 // deleting a section cascades to the fields inside it, same as deleting a

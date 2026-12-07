@@ -14,10 +14,9 @@ import { EntityCodeLine } from "@/app/_components/Dahsboard/archive/EntityCodeLi
 import {
   codeToUrlPath,
   formatLastModified,
-  groupMixedBySection,
   pillFieldLabel,
 } from "@/app/_components/Dahsboard/archive/types";
-import type { ArchiveFolderSummary, ArchiveItemSummary, ArchiveSectionSummary } from "@/app/_components/Dahsboard/archive/types";
+import type { ArchiveFolderSummary, ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
 
 // The raw GET /api/archive/folders/:id response spreads the package's full
 // ArchiveFolder (which includes parentFolderId), but ArchiveFolderSummary
@@ -76,7 +75,6 @@ export function FolderView({
   const [folder, setFolder] = useState<ArchiveFolderDetail | null>(null);
   const [items, setItems] = useState<ArchiveItemRow[]>([]);
   const [childFolders, setChildFolders] = useState<ArchiveChildFolderRow[]>([]);
-  const [sections, setSections] = useState<ArchiveSectionSummary[]>([]);
   const [folderPath, setFolderPath] = useState<ArchiveFolderPathEntry[]>([]);
   const [locatedInName, setLocatedInName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -115,19 +113,17 @@ export function FolderView({
       if (silent !== true) setLoading(true);
       setError("");
 
-      const [folderRes, itemsRes, childrenRes, pathRes, sectionsRes] = await Promise.all([
+      const [folderRes, itemsRes, childrenRes, pathRes] = await Promise.all([
         fetch(`/api/archive/folders/${folderId}`, { credentials: "include", cache: "no-store" }),
         fetch(`/api/archive/folders/${folderId}/items`, { credentials: "include", cache: "no-store" }),
         fetch(`/api/archive/folders/${folderId}/children`, { credentials: "include", cache: "no-store" }),
         fetch(`/api/archive/folders/${folderId}/path`, { credentials: "include", cache: "no-store" }),
-        fetch(`/api/archive/folders/${folderId}/sections`, { credentials: "include", cache: "no-store" }),
       ]);
 
       const folderData = await folderRes.json().catch(() => null);
       const itemsData = await itemsRes.json().catch(() => null);
       const childrenData = await childrenRes.json().catch(() => null);
       const pathData = await pathRes.json().catch(() => null);
-      const sectionsData = await sectionsRes.json().catch(() => null);
 
       if (!folderRes.ok || !folderData?.ok) {
         setError(folderData?.reason || "Failed to load folder");
@@ -166,10 +162,6 @@ export function FolderView({
       if (pathRes.ok && pathData?.ok) {
         setFolderPath(pathData.path ?? []);
       }
-
-      if (sectionsRes.ok && sectionsData?.ok) {
-        setSections(sectionsData.sections ?? []);
-      }
     } catch {
       setError("Failed to load folder");
     } finally {
@@ -200,7 +192,6 @@ export function FolderView({
   // the folder's settings page.
   const activeChildFolders = childFolders.filter((childFolder) => childFolder.status === "active");
   const activeItems = items.filter((item) => item.status === "active");
-  const sectionGroups = groupMixedBySection(activeChildFolders, activeItems, sections, locale);
 
   const settingsHref = linkMode.kind === "code" ? `/dashboard/archive/${codePath.join("/")}/settings` : null;
 
@@ -248,13 +239,13 @@ export function FolderView({
     return childHref("item", item.id, item.code);
   }
 
-  async function handleCreateFolder(name: string, description: string | null, sectionId: string | null) {
+  async function handleCreateFolder(name: string, description: string | null) {
     try {
       const res = await fetch("/api/archive/folders", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, parentFolderId: folderId, sectionId }),
+        body: JSON.stringify({ name, description, parentFolderId: folderId }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) return { ok: false, reason: data?.reason || "Failed to create subfolder" };
@@ -264,37 +255,19 @@ export function FolderView({
     }
   }
 
-  async function handleCreateItem(name: string, description: string | null, sectionId: string | null) {
+  async function handleCreateItem(name: string, description: string | null) {
     try {
       const res = await fetch(`/api/archive/folders/${folderId}/items`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, sectionId }),
+        body: JSON.stringify({ name, description }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) return { ok: false, reason: data?.reason || "Failed to create item" };
       return { ok: true, id: data.item?.id as string | undefined };
     } catch {
       return { ok: false, reason: "Failed to create item" };
-    }
-  }
-
-  async function handleCreateSection(name: string) {
-    try {
-      const res = await fetch(`/api/archive/folders/${folderId}/sections`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description: null }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok || !data.section?.id) {
-        return { ok: false, reason: data?.reason || "Failed to create section" };
-      }
-      return { ok: true, sectionId: data.section.id as string };
-    } catch {
-      return { ok: false, reason: "Failed to create section" };
     }
   }
 
@@ -335,88 +308,83 @@ export function FolderView({
         <div className="flex items-center justify-center py-10 text-sm text-textColorThird">
           {locale === "nb" ? "Laster..." : "Loading..."}
         </div>
-      ) : sectionGroups.length === 0 ? (
+      ) : activeChildFolders.length === 0 && activeItems.length === 0 ? (
         <div className="flex items-center justify-center py-10 text-sm text-textColorThird">
           {locale === "nb" ? "Ingen mapper eller elementer funnet" : "No folders or items found"}
         </div>
       ) : (
-        <div className="grid gap-8">
-          {sectionGroups.map((group) => (
-            <div key={group.id} className="min-w-0 w-full overflow-x-auto">
-              <PillFieldsHeader
-                kind="folder"
-                mode={pillMode}
-                locale={locale}
-                hasManageActions
-                hasPin={canPin}
-                fields={headerFields}
-                title={group.name}
-              />
-              <div className="divide-y divide-lineSecondary">
-                {group.folders.map((childFolder) => {
-                  const folderFields: PillField[] = [{ key: "entries", value: childFolder.entryCount }];
-                  if (canEdit) folderFields.push({ key: "users", value: childFolder.viewerCount });
-                  folderFields.push({ key: "updated", value: formatLastModified(childFolder.updatedAt) });
+        <div className="min-w-0 w-full overflow-x-auto">
+          <PillFieldsHeader
+            kind="folder"
+            mode={pillMode}
+            locale={locale}
+            hasManageActions
+            hasPin={canPin}
+            fields={headerFields}
+          />
+          <div className="divide-y divide-lineSecondary">
+            {activeChildFolders.map((childFolder) => {
+              const folderFields: PillField[] = [{ key: "entries", value: childFolder.entryCount }];
+              if (canEdit) folderFields.push({ key: "users", value: childFolder.viewerCount });
+              folderFields.push({ key: "updated", value: formatLastModified(childFolder.updatedAt) });
 
-                  return (
-                    <EntityPill
-                      key={childFolder.id}
-                      kind="folder"
-                      id={childFolder.id}
-                      name={childFolder.name}
-                      description={childFolder.description}
-                      status={childFolder.status}
-                      conditionFlags={childFolder}
-                      href={childHref("folder", childFolder.id, childFolder.code)}
-                      locale={locale}
-                      code={childFolder.code}
-                      mode={pillMode}
-                      fields={folderFields}
-                      onChanged={loadFolderAndItems}
-                      showFavorite={canPin}
-                      dragEntry={rowDragEntry("folder", childFolder.id, childFolder.name, false)}
-                      dropTarget={rowDropTarget(childFolder.id)}
-                      isPinned={childFolder.isPinned}
-                      onPinChanged={noopPinChanged}
-                    />
-                  );
-                })}
-                {group.items.map((item) => {
-                  // Items have no "entries" of their own (leaf nodes, nothing
-                  // under them to count) — kept as a blank placeholder rather
-                  // than omitted so the column still lines up with folder
-                  // rows sharing this same list.
-                  const itemFields: PillField[] = [{ key: "entries", value: "" }];
-                  if (canEdit) itemFields.push({ key: "users", value: item.viewerCount });
-                  itemFields.push({ key: "updated", value: formatLastModified(item.updatedAt) });
+              return (
+                <EntityPill
+                  key={childFolder.id}
+                  kind="folder"
+                  id={childFolder.id}
+                  name={childFolder.name}
+                  description={childFolder.description}
+                  status={childFolder.status}
+                  conditionFlags={childFolder}
+                  href={childHref("folder", childFolder.id, childFolder.code)}
+                  locale={locale}
+                  code={childFolder.code}
+                  mode={pillMode}
+                  fields={folderFields}
+                  onChanged={loadFolderAndItems}
+                  showFavorite={canPin}
+                  dragEntry={rowDragEntry("folder", childFolder.id, childFolder.name, false)}
+                  dropTarget={rowDropTarget(childFolder.id)}
+                  isPinned={childFolder.isPinned}
+                  onPinChanged={noopPinChanged}
+                />
+              );
+            })}
+            {activeItems.map((item) => {
+              // Items have no "entries" of their own (leaf nodes, nothing
+              // under them to count) — kept as a blank placeholder rather
+              // than omitted so the column still lines up with folder
+              // rows sharing this same list.
+              const itemFields: PillField[] = [{ key: "entries", value: "" }];
+              if (canEdit) itemFields.push({ key: "users", value: item.viewerCount });
+              itemFields.push({ key: "updated", value: formatLastModified(item.updatedAt) });
 
-                  return (
-                    <EntityPill
-                      key={item.id}
-                      kind="item"
-                      id={item.id}
-                      name={item.name}
-                      description={item.description}
-                      status={item.status}
-                      conditionFlags={item}
-                      href={itemHref(item)}
-                      locale={locale}
-                      code={item.code}
-                      mode={pillMode}
-                      fields={itemFields}
-                      onChanged={loadFolderAndItems}
-                      isShortcut={item.isShortcut}
-                      shortcutHere={{ folderId, sectionId: item.sectionId }}
-                      showFavorite={canPin}
-                      dragEntry={rowDragEntry("item", item.id, item.name, Boolean(item.isShortcut))}
-                      isPinned={item.isPinned}
-                      onPinChanged={noopPinChanged}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+              return (
+                <EntityPill
+                  key={item.id}
+                  kind="item"
+                  id={item.id}
+                  name={item.name}
+                  description={item.description}
+                  status={item.status}
+                  conditionFlags={item}
+                  href={itemHref(item)}
+                  locale={locale}
+                  code={item.code}
+                  mode={pillMode}
+                  fields={itemFields}
+                  onChanged={loadFolderAndItems}
+                  isShortcut={item.isShortcut}
+                  shortcutHere={{ folderId }}
+                  showFavorite={canPin}
+                  dragEntry={rowDragEntry("item", item.id, item.name, Boolean(item.isShortcut))}
+                  isPinned={item.isPinned}
+                  onPinChanged={noopPinChanged}
+                />
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -434,11 +402,9 @@ export function FolderView({
       {addModalOpen && (
         <AddEntityModal
           locale={locale}
-          sections={sections}
           onClose={() => setAddModalOpen(false)}
           onCreateFolder={handleCreateFolder}
           onCreateItem={handleCreateItem}
-          onCreateSection={handleCreateSection}
           onCreated={loadFolderAndItems}
         />
       )}

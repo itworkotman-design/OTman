@@ -4,7 +4,6 @@ import { prisma } from "@/lib/db";
 import { archive } from "@/lib/docArchive/client";
 import { getItemCodes, getFolderCodes } from "@/lib/docArchive/folderCodes";
 import { getItemViewerCounts } from "@/lib/docArchive/folderStats";
-import { sectionBelongsToScope } from "@/lib/docArchive/sections";
 import type { ArchiveItemWithStats } from "@/lib/docArchive/withItemStats";
 
 // A shortcut is a host-side pointer that makes a real item additionally
@@ -61,7 +60,6 @@ export async function listInjectedShortcuts(
     id: row.id, // the shortcut row's OWN id — distinct React key, and what Delete/PillActions target
     folderId: targetFolderId, // where this is being listed, not the item's real folder
     code: codes.get(item.id) ?? "?", // the SOURCE item's real dotted code
-    sectionId: row.sectionId, // this shortcut's own section placement in the target folder
     isPinned: false, // shortcuts are not independently pinnable
     viewerCount: viewerCounts.get(item.id) ?? 0,
     isShortcut: true as const,
@@ -70,7 +68,7 @@ export async function listInjectedShortcuts(
 
 export type CreateShortcutResult =
   | { ok: true; shortcutId: string }
-  | { ok: false; reason: "ITEM_NOT_FOUND" | "FOLDER_NOT_FOUND" | "DUPLICATE" | "INVALID_SECTION" };
+  | { ok: false; reason: "ITEM_NOT_FOUND" | "FOLDER_NOT_FOUND" | "DUPLICATE" };
 
 // The package has no native "create shortcut" primitive, so permission is
 // verified explicitly: `view` on the source item (via readItem — deliberately
@@ -81,7 +79,6 @@ export async function createItemShortcut(
   ctx: ArchiveContextInput,
   itemId: string,
   targetFolderId: string,
-  sectionId: string | null,
 ): Promise<CreateShortcutResult> {
   // The item's own folder is allowed (Windows-style "create shortcut here",
   // then drag it away) — see listInjectedShortcuts.
@@ -90,10 +87,6 @@ export async function createItemShortcut(
 
   const capsResult = await archive.getEffectiveCapabilities(ctx, { targetType: "folder", targetId: targetFolderId });
   if (!capsResult.ok || !capsResult.value.create.allowed) return { ok: false, reason: "FOLDER_NOT_FOUND" };
-
-  if (sectionId && !(await sectionBelongsToScope(ctx.companyId, ctx.tenantId, targetFolderId, sectionId))) {
-    return { ok: false, reason: "INVALID_SECTION" };
-  }
 
   const existing = await prisma.archiveItemShortcut.findUnique({
     where: { itemId_targetFolderId: { itemId, targetFolderId } },
@@ -113,7 +106,6 @@ export async function createItemShortcut(
         tenantId: ctx.tenantId,
         itemId,
         targetFolderId,
-        sectionId,
         createdByUserId: ctx.userId,
       },
     });
@@ -159,7 +151,6 @@ export async function getShortcutDetail(ctx: ArchiveContextInput, shortcutId: st
     item: {
       ...itemResult.value,
       code: itemCodes.get(itemResult.value.id) ?? "?",
-      sectionId: row.sectionId,
       isPinned: false,
       viewerCount: 0,
     },
@@ -168,20 +159,17 @@ export async function getShortcutDetail(ctx: ArchiveContextInput, shortcutId: st
 
 export type MoveShortcutResult =
   | { ok: true }
-  | { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "ITEM_NOT_FOUND" | "FOLDER_NOT_FOUND" | "SAME_FOLDER" | "DUPLICATE" | "INVALID_SECTION" };
+  | { ok: false; reason: "NOT_FOUND" | "FORBIDDEN" | "ITEM_NOT_FOUND" | "FOLDER_NOT_FOUND" | "SAME_FOLDER" | "DUPLICATE" };
 
 // Re-points a shortcut at another folder (drag & drop in the archive tree).
 // Permission-wise it's a delete from the old folder plus a create in the new
 // one, so it needs both: `create` @ the folder it leaves (deleteItemShortcut's
 // bar) and `create` @ the destination + `view` on the source item
-// (createItemShortcut's bar). Lands in `destinationSectionId` (validated like
-// createItemShortcut's) or, by default (drag & drop), the Ungrouped bucket —
-// sections are per-folder, so the old placement doesn't carry over.
+// (createItemShortcut's bar).
 export async function moveItemShortcut(
   ctx: ArchiveContextInput,
   shortcutId: string,
   destinationFolderId: string,
-  destinationSectionId: string | null = null,
 ): Promise<MoveShortcutResult> {
   const row = await prisma.archiveItemShortcut.findFirst({
     where: { id: shortcutId, companyId: ctx.companyId, tenantId: ctx.tenantId },
@@ -199,13 +187,6 @@ export async function moveItemShortcut(
   const destinationCaps = await archive.getEffectiveCapabilities(ctx, { targetType: "folder", targetId: destinationFolderId });
   if (!destinationCaps.ok || !destinationCaps.value.create.allowed) return { ok: false, reason: "FOLDER_NOT_FOUND" };
 
-  if (
-    destinationSectionId &&
-    !(await sectionBelongsToScope(ctx.companyId, ctx.tenantId, destinationFolderId, destinationSectionId))
-  ) {
-    return { ok: false, reason: "INVALID_SECTION" };
-  }
-
   const existing = await prisma.archiveItemShortcut.findUnique({
     where: { itemId_targetFolderId: { itemId: row.itemId, targetFolderId: destinationFolderId } },
     select: { id: true },
@@ -216,7 +197,7 @@ export async function moveItemShortcut(
   try {
     await prisma.archiveItemShortcut.update({
       where: { id: row.id },
-      data: { targetFolderId: destinationFolderId, sectionId: destinationSectionId },
+      data: { targetFolderId: destinationFolderId },
     });
     return { ok: true };
   } catch (error) {

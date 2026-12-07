@@ -20,8 +20,7 @@ import { ARCHIVE_BASE, ROOT_FOLDER_KEY } from "./location";
 // item onto a folder to move it there. Hovering a collapsed folder while
 // dragging opens it after HOVER_EXPAND_MS so you can keep going deeper, and
 // the pane auto-scrolls near its edges. Moves go through the same
-// admin-only endpoints as the "Move to folder" modal (landing in the
-// destination's Ungrouped bucket); a toast offers Undo when the move can be
+// admin-only endpoints as the "Move to folder" modal; a toast offers Undo when the move can be
 // reversed. Only rendered for archive admins in "code" (non-shared) mode.
 
 type Toast = { id: number; tone: "success" | "error"; message: string; undo?: () => void };

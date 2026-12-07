@@ -57,11 +57,11 @@ describe("canDropOn", () => {
 });
 
 describe("moveRequest", () => {
-  it("uses the same endpoints and bodies as the Move modal, landing in Ungrouped", () => {
-    expect(moveRequest("item", "i1", "f9")).toEqual({ url: "/api/archive/items/i1/folder", body: { folderId: "f9", sectionId: null } });
+  it("uses the same endpoints and bodies as the Move modal", () => {
+    expect(moveRequest("item", "i1", "f9")).toEqual({ url: "/api/archive/items/i1/folder", body: { folderId: "f9" } });
     expect(moveRequest("folder", "f2", "f9")).toEqual({
       url: "/api/archive/folders/f2/parent",
-      body: { parentFolderId: "f9", sectionId: null },
+      body: { parentFolderId: "f9" },
     });
   });
 

@@ -15,9 +15,6 @@ function errorMessage(locale: string, reason: string | undefined): string {
   if (reason === "DUPLICATE") {
     return locale === "nb" ? "Det finnes allerede en snarvei hit." : "A shortcut to this item already exists there.";
   }
-  if (reason === "INVALID_SECTION") {
-    return locale === "nb" ? "Ugyldig seksjon" : "Invalid section";
-  }
   return locale === "nb" ? "Kunne ikke legge til snarvei" : "Failed to add shortcut";
 }
 
@@ -38,15 +35,13 @@ export function ShortcutEntityModal({ itemId, itemName, locale, onClose, onShort
       locale={locale}
       title={locale === "nb" ? "Legg til snarvei" : "Add shortcut"}
       confirmHereLabel={locale === "nb" ? "Legg til snarvei her" : "Add shortcut here"}
-      createAndConfirmLabel={locale === "nb" ? "Opprett og legg til snarvei" : "Create & add shortcut here"}
-      creatingAndConfirmingLabel={locale === "nb" ? "Oppretter og legger til..." : "Creating & adding..."}
       onClose={onClose}
-      onSubmit={async (folderId, sectionId) => {
+      onSubmit={async (folderId) => {
         const res = await fetch(`/api/archive/items/${itemId}/shortcut`, {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ folderId, sectionId }),
+          body: JSON.stringify({ folderId }),
         });
         const data = await res.json().catch(() => null);
         return res.ok && data?.ok ? { ok: true } : { ok: false, reason: data?.reason };

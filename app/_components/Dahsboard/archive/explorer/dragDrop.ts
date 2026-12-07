@@ -41,13 +41,12 @@ export function canDropOn(dragged: DraggedEntry, target: DropTarget): boolean {
   return true;
 }
 
-// Same endpoints/bodies as MoveEntityModal; sectionId null = lands in the
-// destination's "Ungrouped" bucket.
+// Same endpoints/bodies as MoveEntityModal.
 export function moveRequest(kind: DraggedEntry["kind"], id: string, targetFolderId: string) {
   if (kind === "shortcut") return { url: `/api/archive/shortcuts/${id}`, body: { folderId: targetFolderId } };
   return kind === "item"
-    ? { url: `/api/archive/items/${id}/folder`, body: { folderId: targetFolderId, sectionId: null } }
-    : { url: `/api/archive/folders/${id}/parent`, body: { parentFolderId: targetFolderId, sectionId: null } };
+    ? { url: `/api/archive/items/${id}/folder`, body: { folderId: targetFolderId } }
+    : { url: `/api/archive/folders/${id}/parent`, body: { parentFolderId: targetFolderId } };
 }
 
 // Cached tree listings (folderId | ROOT_FOLDER_KEY) that currently show the

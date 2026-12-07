@@ -15,7 +15,7 @@ Explorer-style drag and drop in the archive tree pane. It is enabled only for ar
 
 ## Moving
 
-- Moves use the same endpoints as `MoveEntityModal` (`moveRequest`), with `sectionId: null`, so the entry lands in the destination's Ungrouped bucket.
+- Moves use the same endpoints as `MoveEntityModal` (`moveRequest`).
 - Moving a top-level folder asks for confirmation first, because folders can't be moved back to the root (see `moveFolder.ts`).
 
 ## After a move
@@ -32,7 +32,6 @@ Explorer-style drag and drop in the archive tree pane. It is enabled only for ar
 - **Refusals:**
   - `SOURCE_FOLDER`: the destination is the source item's own folder, where the shortcut would be hidden.
   - `DUPLICATE`: the destination already has a shortcut to that item.
-- The shortcut lands in the destination's Ungrouped bucket.
 
 ## Dragging from the main list
 

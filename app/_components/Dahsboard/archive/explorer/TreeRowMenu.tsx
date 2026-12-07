@@ -138,7 +138,7 @@ export function TreeRowMenu({
     only: isShortcut ? TREE_SHORTCUT_MENU_ACTIONS : TREE_MENU_ACTIONS,
     // Windows-style: create the shortcut right next to the item, then the
     // user drags it where it should go (tree or main list).
-    shortcutHere: folderId ? { folderId, sectionId: null } : undefined,
+    shortcutHere: folderId ? { folderId } : undefined,
   });
 
   // Only real folders — items and shortcuts can't hold anything, and

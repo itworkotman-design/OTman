@@ -16,20 +16,16 @@ export async function PATCH(
   // moveFolder.ts's file-top comment) — parentFolderId is required here,
   // not the nullable-for-root shape an earlier pass used.
   const parentFolderId = typeof body?.parentFolderId === "string" ? body.parentFolderId.trim() : "";
-  const sectionId = typeof body?.sectionId === "string" ? body.sectionId.trim() || null : null;
 
   if (!parentFolderId) {
     return NextResponse.json({ ok: false, reason: "FOLDER_REQUIRED" }, { status: 400 });
   }
 
   const ctx = buildArchiveContext(result.session, result.membership);
-  const moveResult = await moveFolderToFolder(ctx, folderId, parentFolderId, sectionId);
+  const moveResult = await moveFolderToFolder(ctx, folderId, parentFolderId);
 
   if (!moveResult.ok) {
-    const status =
-      moveResult.reason === "SAME_FOLDER" || moveResult.reason === "CYCLE" || moveResult.reason === "INVALID_SECTION"
-        ? 400
-        : 404;
+    const status = moveResult.reason === "SAME_FOLDER" || moveResult.reason === "CYCLE" ? 400 : 404;
     return NextResponse.json({ ok: false, reason: moveResult.reason }, { status });
   }
 

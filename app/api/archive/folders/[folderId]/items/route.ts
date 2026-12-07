@@ -4,7 +4,6 @@ import { buildArchiveContext } from "@/lib/docArchive/context";
 import { archiveErrorStatus, requireArchiveMembership } from "@/lib/docArchive/route";
 import { assignItemCode } from "@/lib/docArchive/folderCodes";
 import { withItemStats } from "@/lib/docArchive/withItemStats";
-import { sectionBelongsToScope } from "@/lib/docArchive/sections";
 import { listInjectedShortcuts } from "@/lib/docArchive/shortcuts";
 
 export async function GET(
@@ -53,18 +52,8 @@ export async function POST(
 
   const description =
     typeof body?.description === "string" ? body.description.trim() || null : null;
-  // Sections are optional — an item can be created with no section at all
-  // (renders in the "Ungrouped" bucket) and moved into a section later.
-  const sectionId = typeof body?.sectionId === "string" ? body.sectionId.trim() || null : null;
 
   const ctx = buildArchiveContext(session, membership);
-
-  if (sectionId && !(await sectionBelongsToScope(ctx.companyId, ctx.tenantId, folderId, sectionId))) {
-    return NextResponse.json(
-      { ok: false, reason: "INVALID_SECTION" },
-      { status: 400 },
-    );
-  }
 
   const createResult = await archive.createItem(ctx, { folderId, name, description });
 
@@ -75,7 +64,7 @@ export async function POST(
     );
   }
 
-  await assignItemCode(ctx.companyId, ctx.tenantId, createResult.value.id, folderId, sectionId);
+  await assignItemCode(ctx.companyId, ctx.tenantId, createResult.value.id, folderId);
 
-  return NextResponse.json({ ok: true, item: { ...createResult.value, sectionId } }, { status: 201 });
+  return NextResponse.json({ ok: true, item: createResult.value }, { status: 201 });
 }

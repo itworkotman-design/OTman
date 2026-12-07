@@ -46,7 +46,7 @@ export type EntityActionsOptions = {
   // Where the item itself lives. When given, Add shortcut creates the
   // shortcut right there (Windows-style) and the user drags or moves it
   // where it should go, instead of opening the destination dialog.
-  shortcutHere?: { folderId: string; sectionId: string | null };
+  shortcutHere?: { folderId: string };
 };
 
 export type PillAction = {
@@ -322,14 +322,14 @@ export function useEntityActions({
     else setShortcutModalOpen(true);
   }
 
-  async function createShortcutHere(target: { folderId: string; sectionId: string | null }) {
+  async function createShortcutHere(target: { folderId: string }) {
     let result: { ok: boolean; reason?: string } = { ok: false };
     try {
       const res = await fetch(`/api/archive/items/${id}/shortcut`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folderId: target.folderId, sectionId: target.sectionId }),
+        body: JSON.stringify({ folderId: target.folderId }),
       });
       const data = await res.json().catch(() => null);
       result = { ok: res.ok && Boolean(data?.ok), reason: data?.reason };

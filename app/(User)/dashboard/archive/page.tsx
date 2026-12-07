@@ -13,10 +13,9 @@ import { mainListDragEntry, mainListDropTarget } from "@/app/_components/Dahsboa
 import {
   codeToUrlPath,
   formatLastModified,
-  groupBySection,
   pillFieldLabel,
 } from "@/app/_components/Dahsboard/archive/types";
-import type { ArchiveFolderSummary, ArchiveSectionSummary } from "@/app/_components/Dahsboard/archive/types";
+import type { ArchiveFolderSummary } from "@/app/_components/Dahsboard/archive/types";
 
 type ArchiveFolderRow = ArchiveFolderSummary & {
   createdAt: string;
@@ -25,12 +24,6 @@ type ArchiveFolderRow = ArchiveFolderSummary & {
 type FoldersApiResponse = {
   ok?: boolean;
   folders?: ArchiveFolderRow[];
-  reason?: string;
-};
-
-type SectionsApiResponse = {
-  ok?: boolean;
-  sections?: ArchiveSectionSummary[];
   reason?: string;
 };
 
@@ -47,7 +40,6 @@ export default function ArchivePage() {
   const isArchiveAdmin = archiveAccess.level === "ADMIN";
 
   const [folders, setFolders] = useState<ArchiveFolderRow[]>([]);
-  const [sections, setSections] = useState<ArchiveSectionSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [runningReminders, setRunningReminders] = useState(false);
@@ -75,12 +67,8 @@ export default function ArchivePage() {
       if (silent !== true) setLoading(true);
       setError("");
 
-      const [res, sectionsRes] = await Promise.all([
-        fetch("/api/archive/folders", { method: "GET", credentials: "include", cache: "no-store" }),
-        fetch("/api/archive/sections", { method: "GET", credentials: "include", cache: "no-store" }),
-      ]);
+      const res = await fetch("/api/archive/folders", { method: "GET", credentials: "include", cache: "no-store" });
       const data = (await res.json().catch(() => null)) as FoldersApiResponse | null;
-      const sectionsData = (await sectionsRes.json().catch(() => null)) as SectionsApiResponse | null;
 
       if (!res.ok || !data?.ok) {
         setError(data?.reason || "Failed to load folders");
@@ -90,10 +78,6 @@ export default function ArchivePage() {
 
       setFolders(data.folders ?? []);
       seedArchiveTree?.(ROOT_FOLDER_KEY, data.folders ?? [], []);
-
-      if (sectionsRes.ok && sectionsData?.ok) {
-        setSections(sectionsData.sections ?? []);
-      }
     } catch {
       setError("Failed to load folders");
       setFolders([]);
@@ -109,12 +93,12 @@ export default function ArchivePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id, hasAccess]);
 
-  async function handleCreateFolder(sectionId: string | null, name: string, description: string | null) {
+  async function handleCreateFolder(name: string, description: string | null) {
     const res = await fetch("/api/archive/folders", {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, description, sectionId }),
+      body: JSON.stringify({ name, description }),
     });
 
     const data = await res.json().catch(() => null);
@@ -125,24 +109,6 @@ export default function ArchivePage() {
 
     await loadFolders();
     return { ok: true, id: data.folder?.id as string | undefined };
-  }
-
-  function handleCreateRootFolder(name: string, description: string | null, sectionId: string | null) {
-    return handleCreateFolder(sectionId, name, description);
-  }
-
-  async function handleCreateRootSection(name: string) {
-    const res = await fetch("/api/archive/sections", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, description: null }),
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.ok || !data.section?.id) {
-      return { ok: false, reason: data?.reason || "Failed to create section" };
-    }
-    return { ok: true, sectionId: data.section.id as string };
   }
 
   async function handleRunRemindersCron() {
@@ -166,10 +132,6 @@ export default function ArchivePage() {
   }
 
   const visibleFolders = useMemo(() => folders.filter((folder) => folder.status === "active"), [folders]);
-  const sectionGroups = useMemo(
-    () => groupBySection(visibleFolders, sections, locale),
-    [visibleFolders, sections, locale],
-  );
   const headerFields: PillHeaderField[] = [{ key: "entries", label: pillFieldLabel("entries", locale) }];
   if (isArchiveAdmin) headerFields.push({ key: "users", label: pillFieldLabel("users", locale) });
   headerFields.push({ key: "updated", label: pillFieldLabel("updated", locale) });
@@ -227,55 +189,50 @@ export default function ArchivePage() {
                 {locale === "nb" ? "Ingen mapper funnet" : "No folders found"}
               </div>
             ) : (
-              <div className="grid gap-8">
-                {sectionGroups.map((group) => (
-                  <div key={group.id} className="min-w-0">
-                    <PillFieldsHeader
-                      kind="folder"
-                      mode={isArchiveAdmin ? "admin" : "viewer"}
-                      locale={locale}
-                      hasManageActions
-                      hasPin
-                      fields={headerFields}
-                      title={group.name}
-                    />
-                    <div className="divide-y divide-lineSecondary border-y border-lineSecondary">
-                      {group.entries.map((folder) => {
-                        const fields: PillField[] = [{ key: "entries", value: folder.entryCount }];
-                        if (isArchiveAdmin) fields.push({ key: "users", value: folder.viewerCount });
-                        fields.push({ key: "updated", value: formatLastModified(folder.updatedAt) });
+              <div className="min-w-0">
+                <PillFieldsHeader
+                  kind="folder"
+                  mode={isArchiveAdmin ? "admin" : "viewer"}
+                  locale={locale}
+                  hasManageActions
+                  hasPin
+                  fields={headerFields}
+                />
+                <div className="divide-y divide-lineSecondary border-y border-lineSecondary">
+                  {visibleFolders.map((folder) => {
+                    const fields: PillField[] = [{ key: "entries", value: folder.entryCount }];
+                    if (isArchiveAdmin) fields.push({ key: "users", value: folder.viewerCount });
+                    fields.push({ key: "updated", value: formatLastModified(folder.updatedAt) });
 
-                        return (
-                          <EntityPill
-                            key={folder.id}
-                            kind="folder"
-                            id={folder.id}
-                            name={folder.name}
-                            description={folder.description}
-                            status={folder.status}
-                            conditionFlags={folder}
-                            href={`/dashboard/archive/${codeToUrlPath(folder.code)}`}
-                            locale={locale}
-                            code={folder.code}
-                            showDescription={false}
-                            mode={isArchiveAdmin ? "admin" : "viewer"}
-                            fields={fields}
-                            onChanged={loadFolders}
-                            showFavorite
-                            dragEntry={
-                              isArchiveAdmin
-                                ? mainListDragEntry({ kind: "folder", id: folder.id, name: folder.name, isShortcut: false, folderId: null, pathFolderIds: [] })
-                                : undefined
-                            }
-                            dropTarget={isArchiveAdmin ? mainListDropTarget({ id: folder.id, folderId: null, pathFolderIds: [] }) : undefined}
-                            isPinned={folder.isPinned}
-                            onPinChanged={handlePinChanged}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
+                    return (
+                      <EntityPill
+                        key={folder.id}
+                        kind="folder"
+                        id={folder.id}
+                        name={folder.name}
+                        description={folder.description}
+                        status={folder.status}
+                        conditionFlags={folder}
+                        href={`/dashboard/archive/${codeToUrlPath(folder.code)}`}
+                        locale={locale}
+                        code={folder.code}
+                        showDescription={false}
+                        mode={isArchiveAdmin ? "admin" : "viewer"}
+                        fields={fields}
+                        onChanged={loadFolders}
+                        showFavorite
+                        dragEntry={
+                          isArchiveAdmin
+                            ? mainListDragEntry({ kind: "folder", id: folder.id, name: folder.name, isShortcut: false, folderId: null, pathFolderIds: [] })
+                            : undefined
+                        }
+                        dropTarget={isArchiveAdmin ? mainListDropTarget({ id: folder.id, folderId: null, pathFolderIds: [] }) : undefined}
+                        isPinned={folder.isPinned}
+                        onPinChanged={handlePinChanged}
+                      />
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
@@ -296,10 +253,8 @@ export default function ArchivePage() {
       {addModalOpen && (
         <AddEntityModal
           locale={locale}
-          sections={sections}
           onClose={() => setAddModalOpen(false)}
-          onCreateFolder={handleCreateRootFolder}
-          onCreateSection={handleCreateRootSection}
+          onCreateFolder={handleCreateFolder}
           onCreated={loadFolders}
         />
       )}

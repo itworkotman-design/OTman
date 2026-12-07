@@ -16,9 +16,8 @@ import { getAncestorChains } from "@/lib/docArchive/folderStats";
 // — a real column value, not SQL NULL, because Postgres treats every NULL as
 // distinct and would silently defeat the one-row-per-scope @@unique
 // constraint. Archive folder ids are always UUIDs, so this plain string can
-// never collide with a real one. Exported for reuse by sections.ts, which
-// needs the same "root vs. a real folder id" scoping for ArchiveSection.
-export const ROOT_SCOPE = "root";
+// never collide with a real one.
+const ROOT_SCOPE = "root";
 
 export async function nextLocalSeq(
   scope: ArchiveSequenceScope,
@@ -45,10 +44,9 @@ export async function assignFolderCode(
   tenantId: string,
   folderId: string,
   parentFolderId: string | null,
-  sectionId: string | null,
 ): Promise<number> {
   const localSeq = await nextLocalSeq("FOLDER", companyId, tenantId, parentFolderId);
-  await prisma.archiveFolderCode.create({ data: { companyId, tenantId, folderId, localSeq, sectionId } });
+  await prisma.archiveFolderCode.create({ data: { companyId, tenantId, folderId, localSeq } });
   return localSeq;
 }
 
@@ -62,19 +60,14 @@ export async function assignFolderCode(
 // descendant folder/item keeps its own already-assigned localSeq untouched
 // and just inherits a different (correct) path automatically, since their
 // paths are also rebuilt from the live parent chain on every read.
-// newSectionId is the destination folder's section the mover picked
-// (validated by the caller via sectionBelongsToScope before this runs), or
-// null to leave the folder ungrouped in its new location — sections are
-// optional, same as at creation time.
 export async function reassignFolderCode(
   companyId: string,
   tenantId: string,
   folderId: string,
   newParentFolderId: string,
-  newSectionId: string | null,
 ): Promise<number> {
   const localSeq = await nextLocalSeq("FOLDER", companyId, tenantId, newParentFolderId);
-  await prisma.archiveFolderCode.update({ where: { folderId }, data: { localSeq, sectionId: newSectionId } });
+  await prisma.archiveFolderCode.update({ where: { folderId }, data: { localSeq } });
   return localSeq;
 }
 
@@ -83,10 +76,9 @@ export async function assignItemCode(
   tenantId: string,
   itemId: string,
   folderId: string,
-  sectionId: string | null,
 ): Promise<number> {
   const localSeq = await nextLocalSeq("ITEM", companyId, tenantId, folderId);
-  await prisma.archiveItemCode.create({ data: { companyId, tenantId, itemId, localSeq, sectionId } });
+  await prisma.archiveItemCode.create({ data: { companyId, tenantId, itemId, localSeq } });
   return localSeq;
 }
 
@@ -100,54 +92,16 @@ export async function assignItemCode(
 // colliding with an item already holding that same number in the
 // destination folder (each folder counts its own items 1, 2, 3... from
 // zero). Minting a fresh one here, scoped to the destination folder, avoids
-// that collision. newSectionId is the destination folder's section the
-// mover picked (validated by the caller via sectionBelongsToScope before
-// this runs), or null to leave the item ungrouped in its new folder —
-// sections are optional, same as at creation time.
+// that collision.
 export async function reassignItemCode(
   companyId: string,
   tenantId: string,
   itemId: string,
   newFolderId: string,
-  newSectionId: string | null,
 ): Promise<number> {
   const localSeq = await nextLocalSeq("ITEM", companyId, tenantId, newFolderId);
-  await prisma.archiveItemCode.update({ where: { itemId }, data: { localSeq, sectionId: newSectionId } });
+  await prisma.archiveItemCode.update({ where: { itemId }, data: { localSeq } });
   return localSeq;
-}
-
-// Batched sectionId lookups so list routes can group folders/items by
-// section without an extra query per row. Missing entries (not yet
-// assigned, or created before this feature existed) map to null, meaning
-// "ungrouped" in the UI rather than an error.
-export async function getFolderSectionIds(folderIds: string[]): Promise<Map<string, string | null>> {
-  const map = new Map<string, string | null>();
-  if (folderIds.length === 0) return map;
-
-  const rows = await prisma.archiveFolderCode.findMany({
-    where: { folderId: { in: folderIds } },
-    select: { folderId: true, sectionId: true },
-  });
-
-  for (const row of rows) {
-    map.set(row.folderId, row.sectionId);
-  }
-  return map;
-}
-
-export async function getItemSectionIds(itemIds: string[]): Promise<Map<string, string | null>> {
-  const map = new Map<string, string | null>();
-  if (itemIds.length === 0) return map;
-
-  const rows = await prisma.archiveItemCode.findMany({
-    where: { itemId: { in: itemIds } },
-    select: { itemId: true, sectionId: true },
-  });
-
-  for (const row of rows) {
-    map.set(row.itemId, row.sectionId);
-  }
-  return map;
 }
 
 async function getFolderLocalSeqs(folderIds: string[]): Promise<Map<string, number>> {

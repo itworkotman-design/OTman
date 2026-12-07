@@ -24,7 +24,6 @@ vi.mock("@/lib/docArchive/folderCodes", () => ({
   getFolderCodes: vi.fn(),
 }));
 vi.mock("@/lib/docArchive/folderStats", () => ({ getItemViewerCounts: vi.fn(async () => new Map()) }));
-vi.mock("@/lib/docArchive/sections", () => ({ sectionBelongsToScope: vi.fn() }));
 
 import { createItemShortcut, listInjectedShortcuts } from "./shortcuts";
 
@@ -40,11 +39,11 @@ describe("shortcuts in their source item's own folder", () => {
   });
 
   it("can be created", async () => {
-    await expect(createItemShortcut(ctx, "i1", "fHome", null)).resolves.toEqual({ ok: true, shortcutId: "s-new" });
+    await expect(createItemShortcut(ctx, "i1", "fHome")).resolves.toEqual({ ok: true, shortcutId: "s-new" });
   });
 
   it("is listed in that folder", async () => {
-    db.findMany.mockResolvedValue([{ id: "s1", itemId: "i1", targetFolderId: "fHome", sectionId: null }]);
+    db.findMany.mockResolvedValue([{ id: "s1", itemId: "i1", targetFolderId: "fHome" }]);
     const rows = await listInjectedShortcuts(ctx, "fHome");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: "s1", folderId: "fHome", isShortcut: true, code: "5.2" });

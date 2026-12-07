@@ -7,26 +7,19 @@ import { Avatar, SearchPicker, type ArchiveCoworker, type ArchiveRoleOption } fr
 import { STATUS_META, STATUS_OPTIONS } from "./EntitySettingsPanel";
 import { planNewEntitySetup } from "./newEntitySetup";
 import { TagPicker } from "./TagPicker";
-import type { ArchiveBusinessStatus, ArchiveSectionSummary, ArchiveTagSummary } from "./types";
+import type { ArchiveBusinessStatus, ArchiveTagSummary } from "./types";
 
 type CreateResult = { ok: boolean; reason?: string; id?: string };
-type CreateSectionResult = { ok: boolean; sectionId?: string; reason?: string };
 
 type EntityKind = "folder" | "item";
 
-// Sentinel <select> value for "create a new section instead of picking an
-// existing one" — never a real section id (those are cuids).
-const NEW_SECTION_VALUE = "__new__";
-
 type AddEntityModalProps = {
   locale: string;
-  sections: ArchiveSectionSummary[];
   onClose: () => void;
-  onCreateFolder: (name: string, description: string | null, sectionId: string | null) => Promise<CreateResult>;
+  onCreateFolder: (name: string, description: string | null) => Promise<CreateResult>;
   // Omitted at the archive root, which has no items of its own (items must
   // live in a folder) — the Folder/Item picker step is skipped there.
-  onCreateItem?: (name: string, description: string | null, sectionId: string | null) => Promise<CreateResult>;
-  onCreateSection: (name: string) => Promise<CreateSectionResult>;
+  onCreateItem?: (name: string, description: string | null) => Promise<CreateResult>;
   onCreated: () => void;
   // Skip the Folder/Item picker and open straight on that form (the tree's
   // "New folder" / "New item" menu entries).
@@ -40,19 +33,17 @@ function tr(locale: string, en: string, nb: string) {
 }
 
 // Admin-only quick-add on the browsing views (FolderView and the archive
-// root page) and the explorer tree's ⋯ menu (TreeAddEntityModal). Name, description and section up front; tags, status, owner
+// root page) and the explorer tree's ⋯ menu (TreeAddEntityModal). Name and description up front; tags, status, owner
 // and access (coworkers + groups) under "Advanced settings". After the
 // create call it runs the extra setup itself, against the same generic
 // endpoints the settings pages use (planned by newEntitySetup.ts — owner is
 // handed over last). Setup is best-effort: a failed step doesn't undo the
 // create, it's reported once the dialog closes.
-export function AddEntityModal({ locale, sections, onClose, onCreateFolder, onCreateItem, onCreateSection, onCreated, initialKind }: AddEntityModalProps) {
+export function AddEntityModal({ locale, onClose, onCreateFolder, onCreateItem, onCreated, initialKind }: AddEntityModalProps) {
   const currentUser = useCurrentUser();
   const [kind, setKind] = useState<EntityKind | null>(initialKind ?? (onCreateItem ? null : "folder"));
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [sectionChoice, setSectionChoice] = useState("");
-  const [newSectionName, setNewSectionName] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [status, setStatus] = useState<ArchiveBusinessStatus>("active");
@@ -168,28 +159,14 @@ export function AddEntityModal({ locale, sections, onClose, onCreateFolder, onCr
     const trimmedName = name.trim();
     if (!trimmedName) return;
 
-    const creatingNewSection = sectionChoice === NEW_SECTION_VALUE;
-    const trimmedSectionName = newSectionName.trim();
-    if (creatingNewSection && !trimmedSectionName) return;
-
     try {
       setSubmitting(true);
       setError("");
 
-      let sectionId: string | null = creatingNewSection ? null : sectionChoice || null;
-      if (creatingNewSection) {
-        const sectionResult = await onCreateSection(trimmedSectionName);
-        if (!sectionResult.ok || !sectionResult.sectionId) {
-          setError(sectionResult.reason || tr(locale, "Failed to create section", "Kunne ikke opprette seksjon"));
-          return;
-        }
-        sectionId = sectionResult.sectionId;
-      }
-
       const result =
         kind === "folder"
-          ? await onCreateFolder(trimmedName, description.trim() || null, sectionId)
-          : await onCreateItem!(trimmedName, description.trim() || null, sectionId);
+          ? await onCreateFolder(trimmedName, description.trim() || null)
+          : await onCreateItem!(trimmedName, description.trim() || null);
 
       if (!result.ok) {
         setError(result.reason || tr(locale, "Something went wrong", "Noe gikk galt"));
@@ -258,69 +235,6 @@ export function AddEntityModal({ locale, sections, onClose, onCreateFolder, onCr
               <label className={label}>{tr(locale, "Description", "Beskrivelse")}</label>
               <input className="customInput h-11 w-full" value={description} onChange={(e) => setDescription(e.target.value)} disabled={submitting} />
             </div>
-            {/* Section (optional): existing sections as tap-to-pick chips;
-                a new section is a button first, its name field only once
-                tapped. Without sections only that button shows. */}
-            <div>
-              <span className={label}>{tr(locale, "Section (optional)", "Seksjon (valgfritt)")}</span>
-              {sectionChoice === NEW_SECTION_VALUE ? (
-                <div className="flex items-center gap-2">
-                  <input
-                    className="customInput h-11 min-w-0 flex-1"
-                    placeholder={tr(locale, "New section name", "Navn på ny seksjon")}
-                    value={newSectionName}
-                    onChange={(e) => setNewSectionName(e.target.value)}
-                    disabled={submitting}
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    className="shrink-0 px-2 text-sm text-textColorThird hover:text-textcolor"
-                    onClick={() => {
-                      setSectionChoice("");
-                      setNewSectionName("");
-                    }}
-                    disabled={submitting}
-                  >
-                    {tr(locale, "Cancel", "Avbryt")}
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={tr(locale, "Section", "Seksjon")}>
-                  {sections.length > 0 &&
-                    [{ id: "", name: tr(locale, "No section", "Ingen seksjon") }, ...sections].map((section) => {
-                      const selected = sectionChoice === section.id;
-                      return (
-                        <button
-                          key={section.id || "none"}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          onClick={() => setSectionChoice(section.id)}
-                          disabled={submitting}
-                          className={`h-9 rounded-full border px-3.5 text-sm font-medium transition-colors ${
-                            selected
-                              ? "border-logoblue bg-logoblue text-white"
-                              : "border-lineSecondary bg-white text-textColorSecond hover:border-logoblue hover:text-logoblue"
-                          }`}
-                        >
-                          {section.name}
-                        </button>
-                      );
-                    })}
-                  <button
-                    type="button"
-                    onClick={() => setSectionChoice(NEW_SECTION_VALUE)}
-                    disabled={submitting}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-dashed border-lineSecondary px-3.5 text-sm font-medium text-textColorSecond transition-colors hover:border-logoblue hover:text-logoblue"
-                  >
-                    <span className="text-base leading-none">+</span>
-                    {tr(locale, "New section", "Ny seksjon")}
-                  </button>
-                </div>
-              )}
-            </div>
-
             <div className="border-t border-lineSecondary pt-3">
               <button
                 type="button"
@@ -491,7 +405,7 @@ export function AddEntityModal({ locale, sections, onClose, onCreateFolder, onCr
                 type="button"
                 className="customButtonEnabled h-10 px-5"
                 onClick={() => void handleCreate()}
-                disabled={submitting || !name.trim() || (sectionChoice === NEW_SECTION_VALUE && !newSectionName.trim())}
+                disabled={submitting || !name.trim()}
               >
                 {submitting ? tr(locale, "Creating...", "Oppretter...") : tr(locale, "Create", "Opprett")}
               </button>

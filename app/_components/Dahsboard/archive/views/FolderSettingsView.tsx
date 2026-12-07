@@ -30,7 +30,7 @@ type ArchiveFolderDetail = ArchiveFolderSummary & {
 };
 
 // This folder's own settings — permissions, details/status, reminders.
-// Creating/arranging content (subfolders, items, sections) is done from the
+// Creating/arranging content (subfolders, items) is done from the
 // folder page itself (FolderView's "Add new" and row actions), not here.
 // `codePath` is this folder's own code
 // split on "." — used to build the back link and this folder's own

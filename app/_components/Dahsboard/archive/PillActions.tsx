@@ -48,7 +48,7 @@ type PillActionsProps = {
   code?: string;
   // Where the item lives — Add shortcut then creates the shortcut right
   // there instead of asking for a destination (see useEntityActions).
-  shortcutHere?: { folderId: string; sectionId: string | null };
+  shortcutHere?: { folderId: string };
 };
 
 // Trailing action zone on a folder/item pill (see EntityPill) — everything

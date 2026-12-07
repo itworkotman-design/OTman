@@ -35,14 +35,11 @@ function errorMessage(kind: "item" | "folder" | "shortcut", locale: string, reas
   if (reason === "DUPLICATE") {
     return locale === "nb" ? "Den mappen har allerede en snarvei til dette." : "That folder already has a shortcut to this.";
   }
-  if (reason === "INVALID_SECTION") {
-    return locale === "nb" ? "Ugyldig seksjon" : "Invalid section";
-  }
   return locale === "nb" ? "Kunne ikke flytte" : "Failed to move";
 }
 
 // Destination picker for moving an item or folder — see DestinationPicker
-// for the shared browse/breadcrumb/section-pick UX (also reused by
+// for the shared browse/breadcrumb UX (also reused by
 // ShortcutEntityModal). This wrapper only owns move's own semantics: which
 // PATCH route to call and how to read its error reasons.
 export function MoveEntityModal({ kind, entityId, entityName, locale, onClose, onMoved }: MoveEntityModalProps) {
@@ -59,10 +56,8 @@ export function MoveEntityModal({ kind, entityId, entityName, locale, onClose, o
       locale={locale}
       title={locale === "nb" ? "Flytt" : "Move"}
       confirmHereLabel={locale === "nb" ? "Flytt hit" : "Move here"}
-      createAndConfirmLabel={locale === "nb" ? "Opprett og flytt hit" : "Create & move here"}
-      creatingAndConfirmingLabel={locale === "nb" ? "Oppretter og flytter..." : "Creating & moving..."}
       onClose={onClose}
-      onSubmit={async (folderId, sectionId) => {
+      onSubmit={async (folderId) => {
         movedTo.current = folderId;
         const res =
           kind === "shortcut"
@@ -70,20 +65,20 @@ export function MoveEntityModal({ kind, entityId, entityName, locale, onClose, o
                 method: "PATCH",
                 credentials: "include",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ folderId, sectionId }),
+                body: JSON.stringify({ folderId }),
               })
             : kind === "item"
               ? await fetch(`/api/archive/items/${entityId}/folder`, {
                   method: "PATCH",
                   credentials: "include",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ folderId, sectionId }),
+                  body: JSON.stringify({ folderId }),
                 })
               : await fetch(`/api/archive/folders/${entityId}/parent`, {
                   method: "PATCH",
                   credentials: "include",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ parentFolderId: folderId, sectionId }),
+                  body: JSON.stringify({ parentFolderId: folderId }),
                 });
 
         const data = await res.json().catch(() => null);
