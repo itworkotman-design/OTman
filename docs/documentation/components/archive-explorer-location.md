@@ -23,6 +23,7 @@ Pure logic behind the archive explorer chrome. Tested in `location.test.ts` and 
   - `/settings` adds a Settings crumb, and Up returns to the entity.
 - `parseAddressInput(text)`: turns typed input into an in-app archive href, or null. Only ever returns `/dashboard/archive/...`.
 - `treeExpansionKeys(rootKey, ids)`: builds the nested tree node keys.
+- `addTargetFor(pathname, location)`: where the toolbar's "+" New button adds. At the root (`/dashboard/archive`) it returns `{ folderId: null, kinds: ["folder"] }`; for a location with a `folderId` it returns that folder plus `["folder", "item"]`, with the folder's tree key (or `archive` when its tree path isn't known). It returns `null` under `/shared` and when there is no folder.
 
 ## history.ts
 

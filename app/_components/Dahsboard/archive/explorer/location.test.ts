@@ -6,6 +6,7 @@ import {
   fallbackLocation,
   parseAddressInput,
   treeExpansionKeys,
+  addTargetFor,
 } from "./location";
 
 const ARCHIVE = "/dashboard/archive";
@@ -187,5 +188,53 @@ describe("treeExpansionKeys", () => {
       "archive/f1/f2",
       "archive/f1/f2/f3",
     ]);
+  });
+});
+
+describe("addTargetFor", () => {
+  const folderLocation = (folderId: string | null, expandFolderIds: string[]) => ({
+    crumbs: [],
+    upHref: null,
+    folderId,
+    code: null,
+    expandFolderIds,
+  });
+
+  it("archive root: only a new folder, created at the root", () => {
+    expect(addTargetFor(ARCHIVE, folderLocation(null, []))).toEqual({
+      folderId: null,
+      treeKey: "archive",
+      kinds: ["folder"],
+    });
+  });
+
+  it("inside a folder: a new folder or item in that folder, expanding its tree row", () => {
+    expect(addTargetFor(`${ARCHIVE}/53/1F`, folderLocation("f2", ["f1", "f2"]))).toEqual({
+      folderId: "f2",
+      treeKey: "archive/f1/f2",
+      kinds: ["folder", "item"],
+    });
+  });
+
+  it("on an item: adds next to it, in the item's folder", () => {
+    expect(addTargetFor(`${ARCHIVE}/53/1F/2`, folderLocation("f2", ["f1", "f2"]))).toEqual({
+      folderId: "f2",
+      treeKey: "archive/f1/f2",
+      kinds: ["folder", "item"],
+    });
+  });
+
+  it("falls back to expanding the root row when the folder's tree path isn't known (hidden ancestors)", () => {
+    expect(addTargetFor(`${ARCHIVE}/53/1F`, folderLocation("f2", ["f9"]))?.treeKey).toBe("archive");
+  });
+
+  it("offers nothing under Shared with me", () => {
+    expect(addTargetFor(`${ARCHIVE}/shared/folder/f2`, folderLocation("f2", []))).toBeNull();
+  });
+
+  it("offers nothing where there's no folder to add to (search, recoverable, a page still loading)", () => {
+    expect(addTargetFor(`${ARCHIVE}/search`, folderLocation(null, []))).toBeNull();
+    expect(addTargetFor(`${ARCHIVE}/recoverable`, folderLocation(null, []))).toBeNull();
+    expect(addTargetFor(`${ARCHIVE}/53/1F`, folderLocation(null, []))).toBeNull();
   });
 });

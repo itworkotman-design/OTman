@@ -8,12 +8,14 @@ import { codeToUrlPath } from "@/app/_components/Dahsboard/archive/types";
 import { ROOT_FOLDER_KEY, useArchiveExplorer } from "./ArchiveExplorerContext";
 import { ARCHIVE_BASE, parseAddressInput, type AddressCrumb, type ArchiveLocation } from "./location";
 import { fitCrumbs } from "./fitCrumbs";
+import { ArchiveAddButton } from "./ArchiveAddButton";
 
 // The "…" crumb that stands in for path folders that don't fit.
 const ELLIPSIS_KEY = "__hidden-crumbs";
 const ELLIPSIS_WIDTH = 28;
 
-// Explorer-style command bar above archive content: nav-pane toggle,
+// Explorer-style command bar above archive content: "+" New (admins,
+// ArchiveAddButton), nav-pane toggle,
 // Back/Forward/Up/Refresh, and an address bar whose crumbs each have a ▸
 // dropdown of that folder's subfolders. Clicking the empty part of the
 // address bar switches it to a text box that takes a display code
@@ -43,6 +45,7 @@ export function ArchiveToolbar({
 
   return (
     <div className="flex h-[52px] items-center gap-1 px-3 lg:px-4">
+      <ArchiveAddButton locale={locale} location={location} />
       <ToolbarButton label={paneOpen ? t("Skjul navigasjonsrute", "Hide navigation pane") : t("Vis navigasjonsrute", "Show navigation pane")} onClick={onTogglePane} pressed={paneOpen}>
         <PaneIcon />
       </ToolbarButton>

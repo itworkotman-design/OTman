@@ -290,3 +290,32 @@ export function treeExpansionKeys(rootKey: string, folderIds: string[]): string[
   }
   return keys;
 }
+
+export type ArchiveAddTarget = {
+  // Folder the new entry goes in; null = the archive root.
+  folderId: string | null;
+  // Tree row to expand after a create, so the new entry shows in the tree.
+  treeKey: string;
+  // What can be added there: the root only takes folders.
+  kinds: Array<"folder" | "item">;
+};
+
+// Where the toolbar's "+ New" button adds, based on where you are: the
+// archive root takes a new folder; a folder (or an item, whose folder it
+// uses) takes a new folder or item. Nothing under "Shared with me", and
+// nothing on pages with no folder (search, recoverable, a page still
+// loading its location).
+export function addTargetFor(pathname: string, location: ArchiveLocation): ArchiveAddTarget | null {
+  const path = pathname.replace(/\/+$/, "");
+  if (path === ARCHIVE_BASE) {
+    return { folderId: null, treeKey: "archive", kinds: ["folder"] };
+  }
+  if (path.startsWith(`${ARCHIVE_BASE}/shared`) || !location.folderId) {
+    return null;
+  }
+
+  const expandIds = location.expandFolderIds;
+  const treeKey =
+    expandIds.at(-1) === location.folderId ? treeExpansionKeys("archive", expandIds).at(-1)! : "archive";
+  return { folderId: location.folderId, treeKey, kinds: ["folder", "item"] };
+}

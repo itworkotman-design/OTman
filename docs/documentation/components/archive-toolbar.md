@@ -2,6 +2,11 @@
 
 Command bar above archive content.
 
+- **Blue "+ New" button (`ArchiveAddButton.tsx`):** archive admins only, greyed out when disabled, left of the nav-pane toggle. It picks the target with `addTargetFor` (`location.ts`) from where you are:
+  - At the archive root, the menu offers only "New folder".
+  - Inside a folder, or on an item (which uses the item's folder), it offers "New folder" and "New item".
+  - It is disabled under Shared with me and on pages without a folder (search, recoverable, a location still loading).
+  - It opens the tree menu's `TreeAddEntityModal`, portalled to `<body>` because the toolbar's backdrop blur would otherwise contain the modal's fixed overlay. After a create, the tree row expands and the open page refreshes.
 - **Buttons:** nav-pane toggle, Back, Forward, Up (`location.upHref`) and Refresh. Up and Refresh are hidden below `sm`.
 - **Address bar:** a fixed "Archive" crumb followed by `location.crumbs`.
   - Each crumb with a `folderId` has a ▸ dropdown listing that folder's subfolders. It reads from the explorer children cache and loads on demand.
