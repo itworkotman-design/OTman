@@ -149,22 +149,35 @@ export function ContentSectionCard({
     <div
       ref={setNodeRef}
       style={style}
-      className={`${
+      className={`group/section relative ${
         editing
           ? "customContainer p-0!"
-          : "rounded-xl outline-1 outline-offset-4 outline-transparent transition-[outline-color] hover:outline-dashed hover:outline-lineSecondary"
+          : "rounded-xl outline-1 outline-offset-4 outline-transparent transition-[outline-color] hover:outline-dashed hover:outline-lineSecondary focus-within:outline-dashed focus-within:outline-lineSecondary"
       } ${isDragging ? "opacity-50" : ""}`}
     >
       {!editing ? (
-        // Preview bar: above the content (not over it) so it never covers
-        // anything, e.g. the spreadsheet's Export button.
-        <div className="mb-1.5 flex items-center justify-end gap-1.5">
-          {unsaved && unsavedChip}
+        // Move + edit controls at the section's top-right. With a mouse on a
+        // wide screen they float just ABOVE that corner, in the gap between
+        // sections (ContentSectionList's gap-8 leaves room for them), rather
+        // than over the content — e.g. the spreadsheet's Export button,
+        // also top-right, stays clickable — and only show while the section
+        // is hovered or a control has keyboard focus. Touch screens can't
+        // hover, so there (and on narrow screens) they stay visible in a
+        // bar above the section instead.
+        <>
+        <div
+          className={
+            "mb-1.5 flex items-center justify-end gap-1.5 transition-opacity " +
+            "lg:pointer-fine:absolute lg:pointer-fine:bottom-full lg:pointer-fine:right-0 lg:pointer-fine:z-10 lg:pointer-fine:mb-0 lg:pointer-fine:pb-1 lg:pointer-fine:gap-1 " +
+            "lg:pointer-fine:opacity-0 lg:pointer-fine:group-hover/section:opacity-100 lg:pointer-fine:focus-within:opacity-100"
+          }
+        >
+          {unsaved && <span className="lg:pointer-fine:hidden">{unsavedChip}</span>}
           <button
             type="button"
             aria-label={locale === "nb" ? "Dra for å endre rekkefølge" : "Drag to reorder"}
             title={locale === "nb" ? "Dra for å endre rekkefølge" : "Drag to reorder"}
-            className="grid h-8 w-8 cursor-grab touch-none place-items-center rounded-full text-textColorSecond hover:bg-black/5"
+            className="grid h-8 w-8 cursor-grab touch-none place-items-center rounded-full text-textColorSecond hover:bg-black/5 lg:pointer-fine:h-7 lg:pointer-fine:w-7"
             {...attributes}
             {...listeners}
           >
@@ -175,7 +188,7 @@ export function ContentSectionCard({
             onClick={() => onEdit(section.key)}
             aria-label={editLabel}
             title={editLabel}
-            className="grid h-8 w-8 place-items-center rounded-full border border-lineSecondary bg-white text-logoblue shadow-sm transition-colors hover:bg-logoblue hover:text-white"
+            className="grid h-8 w-8 place-items-center rounded-full border border-lineSecondary bg-white text-logoblue shadow-sm transition-colors hover:bg-logoblue hover:text-white lg:pointer-fine:h-7 lg:pointer-fine:w-7"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
               <path d="M4 20h4l10.5-10.5a2.12 2.12 0 0 0-3-3L5 17v3z" />
@@ -183,6 +196,17 @@ export function ContentSectionCard({
             </svg>
           </button>
         </div>
+        {/* Unsaved marker for the hover layout, where the chip above is
+            hidden: a dot in the controls' top-right spot, giving way to
+            them on hover. */}
+        {unsaved && (
+          <span
+            title={locale === "nb" ? "Ikke lagret" : "Unsaved"}
+            aria-label={locale === "nb" ? "Ikke lagret" : "Unsaved"}
+            className="absolute bottom-full right-2.5 mb-3 hidden h-2 w-2 rounded-full bg-logoblue transition-opacity lg:pointer-fine:block lg:pointer-fine:group-hover/section:opacity-0 lg:pointer-fine:group-focus-within/section:opacity-0"
+          />
+        )}
+        </>
       ) : (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-lineSecondary px-2 py-1.5">
         <button

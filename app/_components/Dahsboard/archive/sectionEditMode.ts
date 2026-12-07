@@ -1,4 +1,5 @@
-// How each section shows in the item's edit mode:
+// How each section shows on the item page for admins (always editable —
+// there's no separate edit mode to switch on):
 //   "readonly" — saved and never opened: exactly as on the item page (its
 //                editor isn't even mounted, so it has nothing to save).
 //   "editor"   — opened with its pencil (or just added).
@@ -6,7 +7,8 @@
 //                open): its editor stays mounted, so staged edits survive,
 //                but it draws the item-page look from that staged content.
 // `touched` = every section whose editor is mounted; it only grows until
-// Save/Cancel, since unmounting an editor would drop what it has staged.
+// a finished Save (closeAllAfterSave) or Cancel, since unmounting an editor
+// would drop what it has staged.
 export type SectionEditState = { open: ReadonlySet<string>; touched: ReadonlySet<string> };
 export type SectionDisplayMode = "readonly" | "preview" | "editor";
 
@@ -32,4 +34,11 @@ export function closeSection(state: SectionEditState, key: string): SectionEditS
 // (into its preview — nothing staged is lost).
 export function openNewSection(state: SectionEditState, key: string): SectionEditState {
   return { open: new Set([key]), touched: new Set(state.touched).add(key) };
+}
+
+// After a save has fully landed nothing is staged any more, so every section
+// goes back to its plain item-page look (its editor unmounts; the read-only
+// view loads the saved content).
+export function closeAllAfterSave(): SectionEditState {
+  return EMPTY_SECTION_EDIT_STATE;
 }

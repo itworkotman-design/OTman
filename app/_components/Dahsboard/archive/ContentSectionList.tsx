@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { emptyNewSectionKeys } from "@/app/_components/Dahsboard/archive/emptySections";
 import {
   EMPTY_SECTION_EDIT_STATE,
+  closeAllAfterSave,
   closeSection,
   openNewSection,
   openSection,
@@ -113,13 +114,11 @@ type Props = {
   // was involved, since it already shows its own "Item saved" confirmation
   // and a second toast on top of it would just be redundant.
   onSaved?: () => void;
-  // Inline editing on the item page (ItemView's edit mode):
-  // - initialAddSection: add a pending section of this type once loaded
-  //   (created on Save, like the "Add section" button here).
-  // - onCancel: shows a Cancel button next to Save (always visible).
+  // Inline editing on the item page (always on for admins — ItemView):
+  // - onCancel: shows a Cancel button next to Save while anything is
+  //   unsaved; the caller throws the staged changes away (remount).
   // - onDone: called once a save has fully finished — right away, or after
   //   the upload dialog is closed when files were uploaded.
-  initialAddSection?: ArchiveContentSectionType | null;
   onCancel?: () => void;
   onDone?: () => void;
 };
@@ -134,7 +133,7 @@ type Props = {
 // deferred all the way to actual bytes-over-the-wire: picking a file only
 // stores the File object locally (see StagedUpload) until Save's upload
 // phase runs it through ContentSaveUploadModal.
-export function ContentSectionList({ itemId, locale, onSaved, initialAddSection = null, onCancel, onDone }: Props) {
+export function ContentSectionList({ itemId, locale, onSaved, onCancel, onDone }: Props) {
   const [sections, setSections] = useState<ArchiveContentSectionRow[]>([]);
   const [savedOrder, setSavedOrder] = useState<string[]>([]);
   const [files, setFiles] = useState<ArchiveContentFileRow[]>([]);
@@ -283,26 +282,6 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId]);
-
-  // Opened from the item page's "+ Add section" (initialAddSection): once
-  // loaded, add that section as pending (Save creates it, as usual) and
-  // scroll to it. Runs once per mount.
-  const addSectionHandled = useRef(false);
-  const addButtonRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (initialLoading || addSectionHandled.current || !initialAddSection) return;
-    // Marked handled only when the add actually runs: in dev, StrictMode
-    // mounts effects twice and the first run's frame gets cancelled by its
-    // cleanup — marking it up front made the second run skip the add.
-    const frame = requestAnimationFrame(() => {
-      if (addSectionHandled.current) return;
-      addSectionHandled.current = true;
-      handleAddSection(initialAddSection);
-      requestAnimationFrame(() => addButtonRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
-    });
-    return () => cancelAnimationFrame(frame);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialLoading]);
 
   // A save with uploads finishes when its upload dialog is closed, not when
   // handleSave returns — remembered here so onDone fires at the right time.
@@ -857,12 +836,13 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
 
       await load();
       setSaving(false);
-      // Saved → straight back to the item's normal view (onDone). The upload
+      // Saved → every section closes back to its normal look (onDone). The upload
       // dialog closes by itself when every upload went through; it only
       // stays open (and onDone waits for it) when one failed, so the user
       // can see which.
       if (failedUploads === 0) {
         setUploadModalOpen(false);
+        setEditState(closeAllAfterSave());
         onSaved?.();
         onDone?.();
       } else {
@@ -880,6 +860,7 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
       setUploadModalOpen(false);
       if (doneAfterUploadModalRef.current) {
         doneAfterUploadModalRef.current = false;
+        setEditState(closeAllAfterSave());
         onDone?.();
       }
       return;
@@ -956,7 +937,9 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={sections.map((s) => s.key)} strategy={verticalListSortingStrategy}>
-          <div className="flex flex-col gap-4">
+          {/* gap-8: room for each section's hover controls, which float
+              just above its top-right corner (ContentSectionCard). */}
+          <div className="flex flex-col gap-8">
             {sections.map((section, index) => (
               <ContentSectionCard
                 key={section.key}
@@ -998,9 +981,8 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
       ) : null}
 
       <button
-        ref={addButtonRef}
         type="button"
-        className="flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-lineSecondary py-6 text-textColorThird transition-colors hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue"
+        className="mt-2 flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-logoblue/60 py-6 text-logoblue transition hover:border-logoblue hover:bg-logoblue/5"
         onClick={() => setPickerOpen(true)}
       >
         <span className="text-3xl font-light leading-none">+</span>
@@ -1087,7 +1069,9 @@ export function ContentSectionList({ itemId, locale, onSaved, initialAddSection 
           covers the dashboard sidebar or the explorer's navigation tree. The
           negative margins span the content column's padding (px-6 / lg:px-10
           in ArchiveExplorerShell). Kept last so it rests at the very bottom. */}
-      {(dirty || onCancel) && (
+      {/* Only while something is unsaved — the page is always editable, so
+          an idle Save/Cancel bar would just sit there. */}
+      {dirty && (
         <div className="sticky bottom-0 z-20 -mx-6 mt-2 border-t border-lineSecondary bg-white/95 px-6 py-3 backdrop-blur lg:-mx-10 lg:px-10">
           <div className="flex items-center justify-end gap-2">
             {onCancel && (

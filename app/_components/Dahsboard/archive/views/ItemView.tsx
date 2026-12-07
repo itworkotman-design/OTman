@@ -11,9 +11,7 @@ import { EntityCodeLine } from "@/app/_components/Dahsboard/archive/EntityCodeLi
 import { ItemContentSections } from "@/app/_components/Dahsboard/archive/ItemContentSections";
 import type { ArchiveContentSectionRow, ArchiveFileRow } from "@/app/_components/Dahsboard/archive/ItemContentSections";
 import type { ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
-import { ContentSectionPicker } from "@/app/_components/Dahsboard/archive/ContentSectionPicker";
 import { ContentSectionList } from "@/app/_components/Dahsboard/archive/ContentSectionList";
-import type { ArchiveContentSectionType } from "@prisma/client";
 
 type ArchiveItemDetail = ArchiveItemSummary;
 
@@ -26,10 +24,11 @@ type ArchiveFolderPathEntry =
 // its breadcrumb/settings links can't be code-path-based.
 type ArchiveLinkMode = { kind: "code" } | { kind: "sharedId" };
 
-// Browsing view of a single item — read-only, except that admins can add a
-// section via "+ Add section", which switches the content to the same editor
-// the settings page uses (Save / Cancel return here). Upload/delete/restore/
-// status-and-date editing all live on this item's settings page instead.
+// A single item's page. Admins always get the editable content list
+// (ContentSectionList) — no separate edit mode to switch on: each section
+// shows as normal, with move/edit controls on hover, and Save / Cancel
+// appear once something is changed. Everyone else gets the read-only
+// ItemContentSections. Status/date editing etc. live on the settings page.
 // `codePath` is this item's own code (e.g. "1.2F.3F.5") split on "." — its
 // last segment is the item's own number, every segment before that is its
 // containing folder's path, one-to-one with `folderPath`'s entries.
@@ -49,9 +48,9 @@ export function ItemView({
   const archiveAccess = currentUser ? getModuleAccess(currentUser, "ARCHIVE") : null;
   const hasAccess = !currentUser || archiveAccess!.enabled;
   const canEdit = archiveAccess?.level === "ADMIN";
-  const [sectionPickerOpen, setSectionPickerOpen] = useState(false);
-  // Inline edit mode — see the ContentSectionList render below.
-  const [editing, setEditing] = useState<{ addSection: ArchiveContentSectionType | null } | null>(null);
+  // Bumped by Cancel to remount ContentSectionList, which throws away
+  // everything it has staged.
+  const [contentEditorKey, setContentEditorKey] = useState(0);
 
   const [item, setItem] = useState<ArchiveItemDetail | null>(null);
   const [sections, setSections] = useState<ArchiveContentSectionRow[]>([]);
@@ -150,13 +149,16 @@ export function ItemView({
   }
 
   const settingsHref = linkMode.kind === "code" ? `/dashboard/archive/${codePath.join("/")}/settings` : null;
+  // Same condition the old edit-mode button had: admin, reached by code path
+  // (not via "Shared with me").
+  const canEditContent = canEdit && settingsHref !== null;
 
   return (
     <div className="w-full">
       {/* Breadcrumb + copy-link now live in the explorer's address bar. */}
       <div className="mb-8 flex w-full flex-col items-center gap-3 text-center">
-        {/* Title centred on the page; the edit/settings buttons sit at the
-            right edge (the empty first column balances them). */}
+        {/* Title centred on the page; the settings button sits at the right
+            edge (the empty first column balances it). */}
         <div className="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-2">
           <span aria-hidden="true" />
           <h1 className="flex items-center gap-3 text-2xl font-semibold text-logoblue lg:text-4xl">
@@ -164,29 +166,6 @@ export function ItemView({
             {item && <ConditionBadge flags={item} locale={locale} />}
           </h1>
           <div className="flex items-center justify-self-end gap-2">
-          {canEdit && settingsHref && !editing && !loading && !error && (
-            <button
-              type="button"
-              onClick={() => setEditing({ addSection: null })}
-              aria-label={locale === "nb" ? "Rediger innhold" : "Edit content"}
-              title={locale === "nb" ? "Rediger innhold" : "Edit content"}
-              className={settingsIconButtonClass}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-                className="h-5 w-5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M4 20h4l10.5-10.5a2.12 2.12 0 0 0-3-3L5 17v3z" />
-                <path d="m13.5 7.5 3 3" />
-              </svg>
-            </button>
-          )}
           {canEdit && settingsHref && (
             <Link
               href={settingsHref}
@@ -209,42 +188,16 @@ export function ItemView({
         </div>
       )}
 
-      {/* Edit mode (admins): adding a section swaps the read-only view for
-          the same editor the settings page uses, with the new section added
-          at the bottom. Save or Cancel returns to the read view. */}
-      {!loading && !error && editing ? (
+      {!loading && !error && canEditContent ? (
         <ContentSectionList
+          key={contentEditorKey}
           itemId={itemId}
           locale={locale}
-          initialAddSection={editing.addSection}
-          onCancel={() => setEditing(null)}
-          onDone={() => {
-            setEditing(null);
-            void loadItem(true);
-          }}
+          onCancel={() => setContentEditorKey((k) => k + 1)}
+          onDone={() => void loadItem(true)}
         />
       ) : (
         !loading && !error && <ItemContentSections sections={sections} files={files} locale={locale} />
-      )}
-
-      {/* Admin quick-add, like FolderView's "+ Add new". */}
-      {!loading && !error && canEdit && settingsHref && !editing && (
-        <button
-          type="button"
-          className="mt-6 flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-logoblue/60 py-6 text-logoblue transition hover:border-logoblue hover:bg-logoblue/5"
-          onClick={() => setSectionPickerOpen(true)}
-        >
-          <span className="text-3xl font-light leading-none">+</span>
-          <span className="text-sm font-medium">{locale === "nb" ? "Legg til seksjon" : "Add section"}</span>
-        </button>
-      )}
-
-      {sectionPickerOpen && (
-        <ContentSectionPicker
-          locale={locale}
-          onPick={(type) => setEditing({ addSection: type })}
-          onClose={() => setSectionPickerOpen(false)}
-        />
       )}
     </div>
   );
