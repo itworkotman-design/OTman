@@ -23,3 +23,7 @@ Polls Gmail for recent inbound reply-alias messages and sent admin messages, wit
 | `ensureGmailOrderLabels` | Lists existing Gmail labels, creates missing Otman labels once per sync, and returns their ids for later message labeling. |
 | `applyGmailOrderLabels` | Applies order/customer/admin/attention labels to synced Gmail messages and removes the attention label from resolved outbound threads when appropriate. |
 | `syncGmailOrderConversations` | Searches Gmail inbox-style reply messages and sent messages using the authenticated account, logs OAuth/send-as startup details, skips duplicates by Gmail id or RFC message id, stores matched inbound and outbound order messages, labels Gmail messages best-effort, and updates order email attention only for inbound customer replies. |
+
+## Order history
+
+Every imported message is also written to the order history via `logOrderEmailHistory` (`lib/orders/orderEmailHistory.ts`): customer replies as "Email received", replies staff sent straight from Gmail as "Email sent from Gmail". Messages skipped as duplicates (e.g. already stored by the app or the inbound route) get no second entry.

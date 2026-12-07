@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { canViewDashboardSection } from "@/lib/users/access";
 
 // Shared auth check for every Dashboard Home data endpoint (Reviews, People
-// online, GDPR, and the Booking-overview/Quick-tasks fields of
+// online, GDPR, Conversations, and the Booking-overview/Quick-tasks fields of
 // /api/dashboard/home) — call at the top of the handler; on success it
 // returns nothing further needed, on failure it returns the NextResponse to
 // return directly from the route.
@@ -33,6 +33,7 @@ export async function requireDashboardSection(
       status: "ACTIVE",
     },
     select: {
+      role: true,
       appAccess: {
         where: { module: { in: ["DASHBOARD", "BOOKING"] } },
         select: { module: true, enabled: true, level: true },

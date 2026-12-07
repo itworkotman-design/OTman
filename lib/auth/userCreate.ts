@@ -8,7 +8,12 @@ import {
   derivePermissionsFromAppAccess,
   isAppAccessGrantAllowedForNonOwner,
 } from "@/lib/users/appAccessDefaults";
-import { normalizeDashboardSectionsInput } from "@/lib/users/dashboardSections";
+import { grantOwnerFullAccess } from "@/lib/users/ownerAccess";
+import {
+  normalizeDashboardSectionsInput,
+  sectionsForcedOffWithoutBooking,
+  turnOffUnavailableSections,
+} from "@/lib/users/dashboardSections";
 import { normalizeAccountingSectionsInput } from "@/lib/users/accountingSections";
 import { isUserManagementAdmin } from "@/lib/users/access";
 import { syncArchiveRoleAssignment } from "@/lib/docArchive/roleSync";
@@ -170,6 +175,17 @@ export async function createUserWithPassword(params: {
     }
   }
 
+  // Booking-dependent sections (Conversations) start off without Booking —
+  // see the same rule in the app-access route.
+  const sectionContext = {
+    role: nextRole,
+    bookingEnabled: appAccessToWrite.find((row) => row.module === "BOOKING")?.enabled ?? false,
+  };
+  const dashboardSectionsToWrite =
+    dashboardSections && actorMembership.role === "OWNER"
+      ? turnOffUnavailableSections(dashboardSections, sectionContext)
+      : sectionsForcedOffWithoutBooking(sectionContext.bookingEnabled);
+
   const passwordHash = await hashPassword(password);
 
   const result = await prisma.$transaction(async (tx) => {
@@ -259,9 +275,9 @@ export async function createUserWithPassword(params: {
       })),
     });
 
-    if (dashboardSections && actorMembership.role === "OWNER") {
+    if (dashboardSectionsToWrite.length > 0) {
       await tx.membershipDashboardSection.createMany({
-        data: dashboardSections.map((row) => ({
+        data: dashboardSectionsToWrite.map((row) => ({
           membershipId: membership.id,
           ...row,
         })),
@@ -275,6 +291,11 @@ export async function createUserWithPassword(params: {
           ...row,
         })),
       });
+    }
+
+    // Owners always have every app and section, whatever was submitted.
+    if (nextRole === "OWNER") {
+      await grantOwnerFullAccess(tx, membership.id);
     }
 
     return {

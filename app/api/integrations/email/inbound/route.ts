@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getGmailSendAsEmail } from "@/lib/email/gmailAccounts";
+import { logOrderEmailHistory } from "@/lib/orders/orderEmailHistory";
 import { extractThreadTokenFromRecipients, extractThreadTokenFromSubject, parseEmailAddress } from "@/lib/orders/orderEmail";
 
 type InboundEmailBody = {
@@ -169,6 +170,18 @@ export async function POST(req: Request) {
       unreadInboundEmailCount: {
         increment: 1,
       },
+    },
+  });
+
+  await logOrderEmailHistory(prisma, {
+    orderId: order.id,
+    companyId: order.companyId,
+    createdAt: receivedAt,
+    event: {
+      kind: "received",
+      from: { email: sender.email, name: sender.name ?? null },
+      subject: subject || "Inbound email",
+      body: { bodyText: bodyText || null, bodyHtml: bodyHtml || null },
     },
   });
 

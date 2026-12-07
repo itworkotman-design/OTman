@@ -18,4 +18,6 @@ Owns `smsModalOpen` and renders `SendSelectedSmsModal` for the selected order id
 
 For admins, a row click opens `OrderEmailModal` on its "Edit order" tab (`initialTab="edit"`, with `edit` callbacks that reload orders and driver options), and the alert button opens it on the usual default tab. `OrderModal` is only used when the order is not in the loaded rows (the single-order copy flow). Non-admins keep `ReadOnlyOrderModal` and the contact modal.
 
+`?conversation=<orderId>` (from the Dashboard Conversations card) opens that order's `OrderEmailModal` on the Conversation tab for admins, via `useConversationDeepLink`.
+
 Before sending selected orders to GSM it asks for confirmation when any homepage order isn't confirmed and paid (`gsmNotReadyWarning`, `lib/orders/manualPayments.ts`); staff can still send them.

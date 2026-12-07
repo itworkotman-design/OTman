@@ -6,10 +6,17 @@ const rows = (overrides: Partial<Record<AppAccessRow["module"], Omit<AppAccessRo
   ALL_MODULES.map((module) => ({ module, enabled: false, level: "VIEWER", ...overrides[module] }));
 
 describe("Accounting access", () => {
-  it("is a module, off by default even for owners", () => {
+  it("is a module, off by default for admins; owners always have it (owners have every app)", () => {
     expect(ALL_MODULES).toContain("ACCOUNTING");
-    expect(computeDefaultAppAccess("OWNER", []).ACCOUNTING.enabled).toBe(false);
+    expect(computeDefaultAppAccess("OWNER", []).ACCOUNTING).toEqual({ enabled: true, level: "ADMIN" });
     expect(computeDefaultAppAccess("ADMIN", []).ACCOUNTING.enabled).toBe(false);
+  });
+
+  it("owners default to every app at Admin level", () => {
+    const owner = computeDefaultAppAccess("OWNER", []);
+    for (const module of ALL_MODULES) {
+      expect(owner[module]).toEqual({ enabled: true, level: "ADMIN" });
+    }
   });
 
   it("can only be granted or taken away by an owner", () => {

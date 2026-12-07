@@ -10,10 +10,12 @@ import {
 
 import {
   UserModalProps,
+  applyRoleChange,
   buildInitialForm,
   formSourceOf,
   getPermissions,
   getSaveButtonLabel,
+  isFormDashboardSectionAvailable,
   makeFieldUpdater,
   makeSelectUpdater,
   togglePriceListId,
@@ -23,13 +25,12 @@ import {
 } from "@/lib/users/userModal";
 import {
   BINARY_ADMIN_ONLY_MODULES,
-  defaultAppAccessRows,
   MODULE_COLORS,
   MODULE_LABELS,
 } from "@/lib/users/appAccessDefaults";
 import { ALL_DASHBOARD_SECTIONS, DASHBOARD_SECTION_LABELS } from "@/lib/users/dashboardSections";
 import { ACCOUNTING_SECTION_LABELS, ALL_ACCOUNTING_SECTIONS } from "@/lib/users/accountingSections";
-import type { AppModule, Role } from "@/lib/users/types";
+import type { AppModule } from "@/lib/users/types";
 
 const AVATAR_COLOR_SWATCHES = ["#273097", "#7a5cc7", "#2e9e6b", "#f96700", "#c0507a", "#3a8fb7"];
 
@@ -174,15 +175,7 @@ export default function UserModal(props: UserModalProps) {
   const updateRole = (e: ChangeEvent<HTMLSelectElement>) => {
     const nextRole = e.target.value;
 
-    setForm((prev) => ({
-      ...prev,
-      role: nextRole,
-      // Access is independent of company Role once a person exists — changing
-      // Role never silently overwrites their per-app grants. For a brand new
-      // user there's nothing to preserve yet, so default the access matrix
-      // from the newly selected Role instead.
-      appAccess: isCreateMode ? defaultAppAccessRows(nextRole as Role, []) : prev.appAccess,
-    }));
+    setForm((prev) => applyRoleChange(prev, nextRole, { isCreateMode }));
   };
 
   const shouldShowProvisionSelector = isCreateMode;
@@ -535,6 +528,12 @@ export default function UserModal(props: UserModalProps) {
               <option value="USER">User</option>
             </select>
 
+            {form.role === "OWNER" ? (
+              <div className="rounded-2xl border border-lineSecondary bg-neutral-50 px-4 py-4 text-sm text-textColorSecond">
+                Owners always have full access to every app and every dashboard and accounting section. Nothing here
+                can be switched off for an owner.
+              </div>
+            ) : (
             <div className="grid gap-3.5 sm:grid-cols-2">
               {form.appAccess.map((row) => {
                 const levelLabels = getLevelOptionLabels(row.module, form.role);
@@ -669,7 +668,7 @@ export default function UserModal(props: UserModalProps) {
                               Visible sections
                             </div>
                             <div className="flex flex-wrap gap-2">
-                              {ALL_DASHBOARD_SECTIONS.map((section) => {
+                              {ALL_DASHBOARD_SECTIONS.filter((section) => isFormDashboardSectionAvailable(form, section)).map((section) => {
                                 const sectionRow = form.dashboardSections.find((s) => s.section === section);
                                 const checked = sectionRow?.enabled ?? true;
                                 return (
@@ -741,6 +740,7 @@ export default function UserModal(props: UserModalProps) {
                 );
               })}
             </div>
+            )}
           </div>
         )}
 

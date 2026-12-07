@@ -17,8 +17,13 @@ const mocks = vi.hoisted(() => {
     hashPasswordMock: vi.fn(),
     createSessionMock: vi.fn(),
     logAuthEventMock: vi.fn(),
+    grantOwnerFullAccessMock: vi.fn(),
   };
 });
+
+vi.mock("@/lib/users/ownerAccess", () => ({
+  grantOwnerFullAccess: mocks.grantOwnerFullAccessMock,
+}));
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -378,6 +383,37 @@ describe("acceptInvite", () => {
         permissions: [],
       },
     });
+  });
+
+  it("an owner invite ends with every app and section on, whatever the invite stored", async () => {
+    mocks.findUniqueInviteMock.mockResolvedValue({
+      id: "invite-1",
+      companyId: "company-1",
+      email: "InvitedUser@Example.com",
+      role: "OWNER",
+      status: "PENDING",
+      expiresAt: new Date("2030-01-01T00:00:00.000Z"),
+      username: null,
+      phoneNumber: null,
+      address: null,
+      description: null,
+      logoPath: null,
+      usernameDisplayColor: null,
+      priceListId: null,
+      permissions: [],
+      appAccess: [{ module: "ARCHIVE", enabled: false, level: "VIEWER" }],
+    });
+
+    const result = await acceptInvite({ token: "t", password: "valid-pass-123", ip: "127.0.0.1", userAgent: "vitest" });
+
+    expect(result.ok).toBe(true);
+    expect(mocks.grantOwnerFullAccessMock).toHaveBeenCalledWith(expect.anything(), "membership-1");
+  });
+
+  it("a non-owner invite doesn't get owner access", async () => {
+    await acceptInvite({ token: "t", password: "valid-pass-123", ip: "127.0.0.1", userAgent: "vitest" });
+
+    expect(mocks.grantOwnerFullAccessMock).not.toHaveBeenCalled();
   });
 
   it("creates a membershipPriceList row when the invite has a price list", async () => {

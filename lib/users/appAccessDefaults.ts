@@ -80,9 +80,9 @@ export function computeDefaultAppAccess(
   for (const appModule of BINARY_ADMIN_ONLY_MODULES) {
     result[appModule] = { enabled: fullAccess, level: "ADMIN" };
   }
-  // The OtmanAccounting app (pay, statements, company money): never on by default, not even for owners; an owner
-  // grants it per person.
-  result.ACCOUNTING = { enabled: false, level: "ADMIN" };
+  // The OtmanAccounting app (pay, statements, company money): an owner grants it per person, so it's off by default
+  // for everyone else. Owners themselves always have every app (lib/users/ownerAccess.ts).
+  result.ACCOUNTING = { enabled: role === "OWNER", level: "ADMIN" };
 
   return result;
 }

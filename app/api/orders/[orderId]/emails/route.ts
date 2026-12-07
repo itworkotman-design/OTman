@@ -14,6 +14,7 @@ import {
   getInitialAppMessageQuoteContext,
   stripThreadTokenMarkers,
 } from "@/lib/orders/orderEmail";
+import { logOrderEmailHistory } from "@/lib/orders/orderEmailHistory";
 
 type OrderEmailRouteParams = {
   params: Promise<{
@@ -118,6 +119,15 @@ async function getEditMembership(req: Request) {
     session,
     membership,
     response: null,
+  };
+}
+
+function membershipActor(membership: { id: string; user: { username: string | null; email: string } }) {
+  return {
+    membershipId: membership.id,
+    name: membership.user.username ?? null,
+    email: membership.user.email,
+    source: "USER",
   };
 }
 
@@ -599,6 +609,19 @@ export async function POST(req: Request, { params }: OrderEmailRouteParams) {
       },
     });
 
+    await logOrderEmailHistory(prisma, {
+      orderId: order.id,
+      companyId: order.companyId,
+      createdAt: failedAt,
+      event: {
+        kind: "failed",
+        actor: membershipActor(auth.membership),
+        to: { email: storedToEmail, name: storedToName || null },
+        subject: finalSubject,
+        reason,
+      },
+    });
+
     return NextResponse.json(
       {
         ok: false,
@@ -681,6 +704,20 @@ export async function POST(req: Request, { params }: OrderEmailRouteParams) {
     throw error;
   }
 
+  await logOrderEmailHistory(prisma, {
+    orderId: order.id,
+    companyId: order.companyId,
+    createdAt: sentAt,
+    event: {
+      kind: "sent",
+      via: "app",
+      actor: membershipActor(auth.membership),
+      to: { email: storedToEmail, name: storedToName || null },
+      subject: finalSubject,
+      message,
+    },
+  });
+
   console.log("ORDER EMAIL BEFORE returning response", {
     orderId: order.id,
     messageId: savedMessage.id,
@@ -720,6 +757,9 @@ export async function PATCH(req: Request, { params }: OrderEmailRouteParams) {
     },
     select: {
       id: true,
+      companyId: true,
+      needsEmailAttention: true,
+      unreadInboundEmailCount: true,
     },
   });
 
@@ -736,6 +776,25 @@ export async function PATCH(req: Request, { params }: OrderEmailRouteParams) {
       unreadInboundEmailCount: 0,
     },
   });
+
+  // Order history: who closed the conversation. Only when something was
+  // actually waiting, so repeated clicks don't add empty entries.
+  if (order.needsEmailAttention || order.unreadInboundEmailCount > 0) {
+    const membership = await prisma.membership.findFirst({
+      where: { userId: auth.session.userId, companyId, status: "ACTIVE" },
+      select: { id: true, user: { select: { username: true, email: true } } },
+    });
+
+    await logOrderEmailHistory(prisma, {
+      orderId: order.id,
+      companyId: order.companyId,
+      event: {
+        kind: "completed",
+        actor: membership ? membershipActor(membership) : { source: "USER" },
+        unreadCount: order.unreadInboundEmailCount,
+      },
+    });
+  }
 
   return NextResponse.json({
     ok: true,

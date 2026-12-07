@@ -10,8 +10,21 @@ const mocks = vi.hoisted(() => {
     updateManyMock: vi.fn(),
     revokeAllUserSessionsMock: vi.fn(),
     logAuthEventMock: vi.fn(),
+    transactionMock: vi.fn(),
+    grantOwnerFullAccessMock: vi.fn(),
+    syncArchiveRoleAssignmentMock: vi.fn(),
   };
 });
+
+vi.mock("@/lib/users/ownerAccess", () => ({
+  grantOwnerFullAccess: mocks.grantOwnerFullAccessMock,
+}));
+
+// The real module opens the archive DB client at import time, which throws
+// without ARCHIVE_DATABASE_URL (Vitest doesn't load .env files).
+vi.mock("@/lib/docArchive/roleSync", () => ({
+  syncArchiveRoleAssignment: mocks.syncArchiveRoleAssignmentMock,
+}));
 
 vi.mock("@/lib/auth/session", () => ({
   getAuthenticatedSession: mocks.getAuthenticatedSessionMock,
@@ -29,6 +42,7 @@ vi.mock("@/lib/db", () => ({
       count: mocks.countMock,
       updateMany: mocks.updateManyMock,
     },
+    $transaction: mocks.transactionMock,
   },
 }));
 
@@ -45,6 +59,9 @@ describe("POST /api/auth/memberships/[membershipId]/role", () => {
     mocks.countMock.mockResolvedValue(2);
     mocks.logAuthEventMock.mockResolvedValue(undefined);
     mocks.revokeAllUserSessionsMock.mockResolvedValue(undefined);
+    mocks.transactionMock.mockImplementation(async (callback) =>
+      callback({ membership: { updateMany: mocks.updateManyMock } }),
+    );
   });
 
   it("returns 401 and UNAUTHORIZED when no session exists", async () => {
@@ -480,6 +497,48 @@ describe("POST /api/auth/memberships/[membershipId]/role", () => {
         actorUserId: "u1",
       },
     });
+  });
+
+  it("promoting to OWNER turns on every app and section (owners can't have anything off) and re-syncs their archive role", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({ sessionId: "s1", userId: "u1", userStatus: "ACTIVE" });
+    mocks.findUniqueMock.mockResolvedValue({ id: "m2", userId: "u2", companyId: "c1", role: "ADMIN", status: "ACTIVE" });
+    mocks.getActiveMembershipMock.mockResolvedValue({
+      userId: "u1",
+      companyId: "c1",
+      role: "OWNER",
+      status: "ACTIVE",
+      appAccess: [{ module: "USER_MANAGEMENT", enabled: true, level: "ADMIN" }],
+    });
+
+    const res = await POST(
+      new Request("http://localhost/api/auth/memberships/m2/role", { method: "POST", body: JSON.stringify({ role: "OWNER" }) }),
+      { params: Promise.resolve({ membershipId: "m2" }) },
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.updateManyMock).toHaveBeenCalledWith({ where: { id: "m2", status: "ACTIVE" }, data: { role: "OWNER" } });
+    expect(mocks.grantOwnerFullAccessMock).toHaveBeenCalledWith(expect.anything(), "m2");
+    expect(mocks.syncArchiveRoleAssignmentMock).toHaveBeenCalledWith("c1", "c1", "u2");
+  });
+
+  it("a change to ADMIN/USER leaves app access alone", async () => {
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({ sessionId: "s1", userId: "u1", userStatus: "ACTIVE" });
+    mocks.findUniqueMock.mockResolvedValue({ id: "m2", userId: "u2", companyId: "c1", role: "USER", status: "ACTIVE" });
+    mocks.getActiveMembershipMock.mockResolvedValue({
+      userId: "u1",
+      companyId: "c1",
+      role: "OWNER",
+      status: "ACTIVE",
+      appAccess: [{ module: "USER_MANAGEMENT", enabled: true, level: "ADMIN" }],
+    });
+
+    await POST(
+      new Request("http://localhost/api/auth/memberships/m2/role", { method: "POST", body: JSON.stringify({ role: "ADMIN" }) }),
+      { params: Promise.resolve({ membershipId: "m2" }) },
+    );
+
+    expect(mocks.grantOwnerFullAccessMock).not.toHaveBeenCalled();
+    expect(mocks.syncArchiveRoleAssignmentMock).not.toHaveBeenCalled();
   });
 
   // Tier model: only an Owner may promote someone off USER. A non-owner with

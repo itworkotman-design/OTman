@@ -25,3 +25,7 @@ The inbound route supports the Mailgun form fields `recipient`, `sender`, `From`
 | `extractThreadTokenFromBody` | Finds `[OTMAN:<threadToken>]` markers in message text or HTML. |
 | `parseInboundEmailBody` | Converts JSON, form-data, or form-urlencoded inbound provider payloads into the route's common shape. |
 | `POST` | Logs that the inbound route was hit, validates the inbound secret, extracts the conversation token, finds the order by `emailThreadToken`, stores an `INBOUND` message, and increments unread mail attention fields. |
+
+## Order history
+
+Each stored inbound email also writes an "Email received" entry (sender, subject, preview without the quoted thread) via `logOrderEmailHistory` (`lib/orders/orderEmailHistory.ts`).

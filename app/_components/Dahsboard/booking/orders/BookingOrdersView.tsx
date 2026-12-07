@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import DashboardOrderModal from "@/app/_components/Dahsboard/booking/DashboardOrderModal";
 import ReadOnlyOrderModal from "@/app/_components/Dahsboard/booking/orders/ReadOnlyOrderModal";
@@ -9,6 +9,7 @@ import BookingArchiveTable from "@/app/_components/Dahsboard/booking/archive/Boo
 import OrderEmailModal, { type AlertCenterTab } from "@/app/_components/Dahsboard/booking/archive/OrderEmailModal";
 import SendSelectedSmsModal from "@/app/_components/Dahsboard/booking/archive/SendSelectedSmsModal";
 import OrderCreatorContactModal from "@/app/_components/Dahsboard/booking/orders/OrderCreatorContactModal";
+import { useConversationDeepLink } from "@/app/_components/Dahsboard/booking/orders/useConversationDeepLink";
 import type {
   BookingArchiveFilters,
   BookingArchiveOption,
@@ -94,6 +95,15 @@ export default function BookingOrdersView({ insuranceCases }: Props) {
   const [contactOrder, setContactOrder] = useState<OrderRow | null>(null);
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [columnModalOpen, setColumnModalOpen] = useState(false);
+
+  // Dashboard Conversations widget → ?conversation=<orderId>: open that
+  // order's Alert Center on the Conversation tab (admins only).
+  const openConversation = useCallback((order: OrderRow) => {
+    setEmailOrder(order);
+    setEmailInitialTab("conversation");
+    setEmailModalOpen(true);
+  }, []);
+  useConversationDeepLink(Boolean(currentUser) && access.viewMode === "ADMIN", openConversation);
 
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const selectedOrders = useMemo(() => {

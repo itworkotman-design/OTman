@@ -2,6 +2,7 @@ import { google, type gmail_v1 } from "googleapis";
 import { prisma } from "@/lib/db";
 import { getAdminEmails, getGmailAccountEmail, getGmailSendAsEmail, normalizeEmail } from "@/lib/email/gmailAccounts";
 import { extractThreadTokenFromRecipients, parseEmailAddress } from "@/lib/orders/orderEmail";
+import { logOrderEmailHistory } from "@/lib/orders/orderEmailHistory";
 
 const OTMAN_THREAD_TOKEN_REGEX = /\[OTMAN:([a-zA-Z0-9_-]+)\]/;
 const DEFAULT_INBOUND_SEARCH_QUERY = 'newer_than:30d (to:reply.otman.no OR cc:reply.otman.no OR "[OTMAN:")';
@@ -505,6 +506,24 @@ export async function syncGmailOrderConversations(options?: {
           },
         });
       }
+
+      const body = { bodyText: parsed.bodyText || null, bodyHtml: parsed.bodyHtml || null };
+      await logOrderEmailHistory(prisma, {
+        orderId: order.id,
+        companyId: order.companyId,
+        createdAt: timestamp,
+        event:
+          direction === "INBOUND"
+            ? { kind: "received", from: { email: parsed.fromEmail, name: parsed.fromName }, subject: parsed.subject, body }
+            : {
+                kind: "sent",
+                via: "gmail",
+                actor: { source: "SYSTEM", name: parsed.fromName || parsed.fromEmail, email: parsed.fromEmail },
+                to: { email: parsed.toEmail, name: parsed.toName },
+                subject: parsed.subject,
+                body,
+              },
+      });
 
       console.log("GMAIL SYNC IMPORTED", {
         gmailMessageId: parsed.gmailMessageId,

@@ -7,6 +7,7 @@ import { canCreateOrders } from "@/lib/users/orderAccess";
 import type { AppPermission } from "@/lib/users/types";
 import { sendGmailEmail } from "@/lib/email/sendGmailEmail";
 import { ORDER_NOTIFICATION_EMAIL } from "@/lib/orders/orderNotificationEmail";
+import { logOrderEmailHistory } from "@/lib/orders/orderEmailHistory";
 
 type RouteContext = {
   params: Promise<{
@@ -397,6 +398,18 @@ export async function POST(req: Request, { params }: RouteContext) {
         lastInboundEmailAt: now,
       },
     });
+  });
+
+  await logOrderEmailHistory(prisma, {
+    orderId: order.id,
+    companyId: order.companyId,
+    createdAt: now,
+    event: {
+      kind: "store_message",
+      actor: { membershipId: membership.id, name: membership.user.username ?? null, email: membership.user.email, source: "USER" },
+      subject,
+      message,
+    },
   });
 
   if (isFirstConversationMessage) {

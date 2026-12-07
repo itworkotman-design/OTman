@@ -1,8 +1,14 @@
 import React from "react";
 import type { AccountingSection, AppModule, DashboardSection, Role } from "@/lib/users/types";
 import { ALL_MODULES, defaultAppAccessRows } from "@/lib/users/appAccessDefaults";
-import { ALL_DASHBOARD_SECTIONS } from "@/lib/users/dashboardSections";
+import {
+  ALL_DASHBOARD_SECTIONS,
+  isDashboardSectionAvailable,
+  turnOffUnavailableSections,
+  type DashboardSectionContext,
+} from "@/lib/users/dashboardSections";
 import { ALL_ACCOUNTING_SECTIONS } from "@/lib/users/accountingSections";
+import { OWNER_ACCOUNTING_SECTIONS, OWNER_APP_ACCESS, OWNER_DASHBOARD_SECTIONS } from "@/lib/users/ownerAccess";
 
 export type { Role };
 
@@ -129,10 +135,22 @@ export function formSourceOf(props: UserModalProps): UserFormSource {
   } satisfies Record<keyof UserFormSource, unknown>;
 }
 
+// Owners always have every app and section (lib/users/ownerAccess.ts), so an
+// owner's form is always the full set, whatever was saved.
+function withOwnerAccess(form: UserFormData): UserFormData {
+  if (form.role !== "OWNER") return form;
+  return {
+    ...form,
+    appAccess: OWNER_APP_ACCESS.map((row) => ({ ...row })),
+    dashboardSections: OWNER_DASHBOARD_SECTIONS.map((row) => ({ ...row })),
+    accountingSections: OWNER_ACCOUNTING_SECTIONS.map((row) => ({ ...row })),
+  };
+}
+
 export function buildInitialForm(source: UserFormSource): UserFormData {
   const role = (source.initialValueRole || "USER") as Role;
 
-  return {
+  return withOwnerAccess({
     username: source.initialValueUsername ?? "",
     email: source.initialValueEmail ?? "",
     warehouseEmail: source.initialValueWarehouseEmail ?? "",
@@ -165,7 +183,7 @@ export function buildInitialForm(source: UserFormSource): UserFormData {
     provisionMode: "DIRECT_PASSWORD",
     password: "",
     confirmPassword: "",
-  };
+  });
 }
 
 // `isUmAdmin` is inclusive of Owner (an Owner always has full USER_MANAGEMENT
@@ -249,17 +267,62 @@ export function togglePriceListId(
   }));
 }
 
+function sectionContextOf(form: Pick<UserFormData, "role" | "appAccess">): DashboardSectionContext {
+  return {
+    role: form.role as Role,
+    bookingEnabled: form.appAccess.find((row) => row.module === "BOOKING")?.enabled ?? false,
+  };
+}
+
+// Whether a Dashboard "Visible sections" switch is offered at all for the
+// person being edited — Conversations only with Booking on and an
+// owner/admin role (lib/users/dashboardSections.ts).
+export function isFormDashboardSectionAvailable(
+  form: Pick<UserFormData, "role" | "appAccess">,
+  section: DashboardSection,
+): boolean {
+  return isDashboardSectionAvailable(section, sectionContextOf(form));
+}
+
+// A module change; switching Booking off also switches Booking-dependent
+// sections off, and they stay off when Booking is switched back on.
+export function applyAppAccessChange(
+  prev: UserFormData,
+  module: AppModule,
+  patch: Partial<Pick<AppAccessFormRow, "enabled" | "level">>,
+): UserFormData {
+  const next = {
+    ...prev,
+    appAccess: prev.appAccess.map((row) => (row.module === module ? { ...row, ...patch } : row)),
+  };
+  return withOwnerAccess({
+    ...next,
+    dashboardSections: turnOffUnavailableSections(next.dashboardSections, sectionContextOf(next)),
+  });
+}
+
+// A company-role change. Access is independent of Role once a person exists —
+// changing Role never silently overwrites their per-app grants. For a brand
+// new user there's nothing to preserve yet, so the access matrix defaults
+// from the new Role. Sections the new role can't have are switched off.
+export function applyRoleChange(prev: UserFormData, nextRole: string, options: { isCreateMode: boolean }): UserFormData {
+  const next = {
+    ...prev,
+    role: nextRole,
+    appAccess: options.isCreateMode ? defaultAppAccessRows(nextRole as Role, []) : prev.appAccess,
+  };
+  return withOwnerAccess({
+    ...next,
+    dashboardSections: turnOffUnavailableSections(next.dashboardSections, sectionContextOf(next)),
+  });
+}
+
 export function updateAppAccessModule(
   module: AppModule,
   patch: Partial<Pick<AppAccessFormRow, "enabled" | "level">>,
   setForm: React.Dispatch<React.SetStateAction<UserFormData>>,
 ) {
-  setForm((prev) => ({
-    ...prev,
-    appAccess: prev.appAccess.map((row) =>
-      row.module === module ? { ...row, ...patch } : row,
-    ),
-  }));
+  setForm((prev) => applyAppAccessChange(prev, module, patch));
 }
 
 export function toggleDashboardSection(

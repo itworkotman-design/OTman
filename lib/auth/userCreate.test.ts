@@ -14,8 +14,13 @@ const mocks = vi.hoisted(() => {
     membershipPriceListCreateManyMock: vi.fn(),
     membershipPermissionCreateManyMock: vi.fn(),
     membershipAppAccessCreateManyMock: vi.fn(),
+    grantOwnerFullAccessMock: vi.fn(),
   };
 });
+
+vi.mock("@/lib/users/ownerAccess", () => ({
+  grantOwnerFullAccess: mocks.grantOwnerFullAccessMock,
+}));
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -160,6 +165,19 @@ describe("createUserWithPassword", () => {
 
     expect(result).toEqual({ ok: false, reason: "EMAIL_ALREADY_MEMBER" });
     expect(mocks.userCreateMock).not.toHaveBeenCalled();
+  });
+
+  it("a new owner gets every app and section on, whatever was submitted", async () => {
+    const result = await createUserWithPassword({
+      actorUserId: "actor-1",
+      companyId: "company-1",
+      email: "new-owner@example.com",
+      role: "OWNER",
+      password: "password123",
+    } as Parameters<typeof createUserWithPassword>[0]);
+
+    expect(result).toEqual(expect.objectContaining({ ok: true, membershipId: "membership-1" }));
+    expect(mocks.grantOwnerFullAccessMock).toHaveBeenCalledWith(expect.anything(), "membership-1");
   });
 
   it("creates the user, revokes pending invites, and stores permissions", async () => {

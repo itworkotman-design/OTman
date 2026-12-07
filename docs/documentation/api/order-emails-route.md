@@ -19,3 +19,7 @@ Loads one order's email conversation, returns the latest successfully sent outbo
 | `GET` | Returns the stored email conversation, thread metadata, and default recipient for one order, preferring the latest successful outbound recipient and otherwise the linked store/profile account. |
 | `POST` | Sends an admin email reply from the Gmail send-as alias to the customer, keeps backup copies in BCC only, filters admin/system mailboxes out of primary recipients, includes quoted app-created context only on the first admin response, uses the reply-token address as `Reply-To`, passes the original stored Gmail thread id plus Otman order metadata headers to `messages.send`, preserves that stored thread id when Gmail returns a different thread, stores `GMAIL` outbound metadata after `messages.send`, and stores `SENT_WITH_SYNC_WARNING` when Gmail sends but post-send metadata lookup warns. |
 | `PATCH` | Marks the conversation as complete by clearing email-attention flags on the order. |
+
+## Order history
+
+`POST` writes an "Email sent" entry (to, subject, message preview) after a successful send, or "Email failed to send" with the reason. `PATCH` (the Alert Center's "Conversation complete" button) writes "Conversation marked complete" with the acting user and how many unread messages it cleared, only when the conversation was actually waiting (`needsEmailAttention` or unread > 0). All via `logOrderEmailHistory` (`lib/orders/orderEmailHistory.ts`).

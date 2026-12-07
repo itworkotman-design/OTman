@@ -19,3 +19,11 @@ Defines the user-modal prop and form shape plus the small helper functions that 
 | `makeSelectUpdater` | Builds select change handlers for role, price list, and create-mode setup fields. |
 | `getAccessTypeFromPermissions` | Maps granular booking permissions into the simplified access dropdown value. |
 | `getPermissionsFromAccessType` | Expands the simplified access dropdown value back into concrete permission flags. |
+
+## Booking-dependent dashboard sections
+
+`applyAppAccessChange` (behind `updateAppAccessModule`) and `applyRoleChange` switch off dashboard sections the person can no longer have: Conversations goes off when Booking is disabled or the role becomes User, and stays off when Booking is enabled again. `isFormDashboardSectionAvailable` decides whether a section's switch is shown at all.
+
+## Owners
+
+`buildInitialForm`, `applyRoleChange` and `applyAppAccessChange` always give an owner the full set (`withOwnerAccess`, `lib/users/ownerAccess.ts`), so switching a role to Owner turns everything on.

@@ -23,3 +23,7 @@ Provides the order-creator contact conversation API for reading messages, sendin
 | `GET` | Returns the visible order conversation and role-appropriate unread state. |
 | `POST` | Stores an order-creator message as an inbound admin-facing message, raises admin mail attention, and sends the first app-created conversation message through Gmail to the notification inbox without blocking the app save if that backup send fails. |
 | `PATCH` | Marks admin replies as read for the order creator by updating `orderCreatorEmailReadAt`. |
+
+## Order history
+
+`POST` (a store/subcontractor message from its order view) also writes a "Message received" entry with that person as the actor, via `logOrderEmailHistory` (`lib/orders/orderEmailHistory.ts`).

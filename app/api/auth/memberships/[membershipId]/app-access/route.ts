@@ -7,10 +7,15 @@ import {
   derivePermissionsFromAppAccess,
   isAppAccessGrantAllowedForNonOwner,
 } from "@/lib/users/appAccessDefaults";
-import { normalizeDashboardSectionsInput } from "@/lib/users/dashboardSections";
+import {
+  normalizeDashboardSectionsInput,
+  sectionsForcedOffWithoutBooking,
+  turnOffUnavailableSections,
+} from "@/lib/users/dashboardSections";
 import { normalizeAccountingSectionsInput } from "@/lib/users/accountingSections";
 import { prisma } from "@/lib/db";
 import { syncArchiveRoleAssignment } from "@/lib/docArchive/roleSync";
+import { grantOwnerFullAccess } from "@/lib/users/ownerAccess";
 
 export async function PATCH(
   req: Request,
@@ -101,7 +106,16 @@ export async function PATCH(
     return NextResponse.json({ ok: false, reason: "FORBIDDEN" }, { status: 403 });
   }
 
-  // Since a module can now be disabled even for OWNER/ADMIN, nothing else
+  // A company owner always has everything (lib/users/ownerAccess.ts): the
+  // submitted matrix is ignored and the full set written, so saving an
+  // owner's profile can never switch anything off.
+  if (targetMembership.role === "OWNER") {
+    await prisma.$transaction((tx) => grantOwnerFullAccess(tx, targetMembership.id));
+    await syncArchiveRoleAssignment(targetMembership.companyId, targetMembership.companyId, targetMembership.userId);
+    return NextResponse.json({ ok: true }, { status: 200 });
+  }
+
+  // Since a module can now be disabled for ADMINs, nothing else
   // stops a company from locking itself out of ever re-enabling anything —
   // block the change if it would leave zero people with USER_MANAGEMENT
   // admin access, mirroring the existing last-owner protections on the
@@ -134,6 +148,19 @@ export async function PATCH(
 
   const permissions = derivePermissionsFromAppAccess(appAccess);
 
+  // Booking-dependent sections (Conversations) can't be on without Booking:
+  // an Owner's submitted set gets them switched off, and turning Booking off
+  // writes them off even when no set is submitted (non-owner actor), so they
+  // stay off when Booking is enabled again.
+  const sectionContext = {
+    role: targetMembership.role,
+    bookingEnabled: appAccess.find((row) => row.module === "BOOKING")?.enabled ?? false,
+  };
+  const dashboardSectionsToWrite =
+    dashboardSections && isOwner
+      ? turnOffUnavailableSections(dashboardSections, sectionContext)
+      : sectionsForcedOffWithoutBooking(sectionContext.bookingEnabled);
+
   await prisma.$transaction(async (tx) => {
     for (const row of appAccess) {
       await tx.membershipAppAccess.upsert({
@@ -143,8 +170,8 @@ export async function PATCH(
       });
     }
 
-    if (dashboardSections && isOwner) {
-      for (const row of dashboardSections) {
+    if (dashboardSectionsToWrite.length > 0) {
+      for (const row of dashboardSectionsToWrite) {
         await tx.membershipDashboardSection.upsert({
           where: { membershipId_section: { membershipId: targetMembership.id, section: row.section } },
           create: { membershipId: targetMembership.id, section: row.section, enabled: row.enabled },

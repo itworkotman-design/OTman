@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCurrentUser } from "@/lib/users/useCurrentUser";
 import { useUserLanguage } from "@/lib/users/language";
 import { getModuleAccess } from "@/lib/users/access";
@@ -24,6 +24,7 @@ import BookingColumnVisibilityModal from "@/app/_components/Dahsboard/booking/ar
 import DashboardOrderModal from "@/app/_components/Dahsboard/booking/DashboardOrderModal";
 import OrderEmailModal, { type AlertCenterTab } from "@/app/_components/Dahsboard/booking/archive/OrderEmailModal";
 import ShiftLeaderBanner from "@/app/_components/Dahsboard/booking/ShiftLeaderBanner";
+import { useConversationDeepLink } from "@/app/_components/Dahsboard/booking/orders/useConversationDeepLink";
 import type { BookingArchiveFilters, BookingArchiveOption, OrderRow } from "@/app/_components/Dahsboard/booking/archive/types";
 import { describeGsmSendReason, formatGsmSendFailures } from "@/lib/integrations/gsm/sendErrors";
 
@@ -63,6 +64,15 @@ export default function WebsiteOrdersPage() {
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [emailInitialTab, setEmailInitialTab] = useState<AlertCenterTab | undefined>(undefined);
   const [columnModalOpen, setColumnModalOpen] = useState(false);
+
+  // Dashboard Conversations widget → ?conversation=<orderId>: open that
+  // order's Alert Center on the Conversation tab.
+  const openConversation = useCallback((order: OrderRow) => {
+    setEmailOrder(order);
+    setEmailInitialTab("conversation");
+    setEmailModalOpen(true);
+  }, []);
+  useConversationDeepLink(hasWebsiteOrdersAccess, openConversation);
   const [visibleColumnIds, setVisibleColumnIds] = useState<BookingArchiveColumnId[]>(() => getWebsiteOrdersVisibleColumns());
 
   const [bulkLoading, setBulkLoading] = useState(false);

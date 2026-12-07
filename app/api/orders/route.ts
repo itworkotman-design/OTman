@@ -1010,6 +1010,13 @@ export async function GET(req: Request) {
     companyId: session.activeCompanyId,
   };
 
+  // One order, for deep links (dashboard Conversations → ?conversation=<id>).
+  // Every scoping rule below still applies on top of it.
+  const orderId = optionalString(searchParams.get("orderId"));
+  if (orderId) {
+    where.id = orderId;
+  }
+
   if (isAdminOrOwner) {
     if (subcontractorId) {
       where.subcontractorMembershipId =

@@ -6,6 +6,7 @@ import { hashPassword } from "@/lib/auth/password";
 import { createSession } from "@/lib/auth/createSession";
 import { logAuthEvent } from "@/lib/auth/authEvent";
 import { defaultAppAccessRows } from "@/lib/users/appAccessDefaults";
+import { grantOwnerFullAccess } from "@/lib/users/ownerAccess";
 import { syncArchiveRoleAssignment } from "@/lib/docArchive/roleSync";
 
 type AcceptInviteResult =
@@ -238,6 +239,11 @@ export async function acceptInvite(params: {
         ...row,
       })),
     });
+
+    // Owners always have every app and section, whatever the invite stored.
+    if (invite.role === "OWNER") {
+      await grantOwnerFullAccess(tx, membership.id);
+    }
 
     await tx.invite.update({
       where: {

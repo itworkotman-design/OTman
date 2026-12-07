@@ -4,6 +4,11 @@ const mocks = vi.hoisted(() => ({
   orderFindFirstMock: vi.fn(),
   orderEmailMessageCreateMock: vi.fn(),
   orderUpdateMock: vi.fn(),
+  logOrderEmailHistoryMock: vi.fn(),
+}));
+
+vi.mock("@/lib/orders/orderEmailHistory", () => ({
+  logOrderEmailHistory: mocks.logOrderEmailHistoryMock,
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -185,6 +190,19 @@ describe("POST /api/integrations/email/inbound", () => {
         unreadInboundEmailCount: {
           increment: 1,
         },
+      },
+    });
+
+    // Shows up in the order history too.
+    expect(mocks.logOrderEmailHistoryMock).toHaveBeenCalledWith(expect.anything(), {
+      orderId: "order-1",
+      companyId: "company-1",
+      createdAt: expect.any(Date),
+      event: {
+        kind: "received",
+        from: { email: "customer@example.com", name: "Customer Name" },
+        subject: "Re: Order 20001 [OTMAN:thread123]",
+        body: { bodyText: "Inbound email body", bodyHtml: "<p>Inbound email body</p>" },
       },
     });
   });

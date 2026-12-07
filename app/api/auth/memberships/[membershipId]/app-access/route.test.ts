@@ -60,6 +60,7 @@ const FULL_DASHBOARD_SECTIONS = [
   { section: "REVIEWS", enabled: true },
   { section: "GDPR", enabled: false },
   { section: "QUICK_TASKS", enabled: true },
+  { section: "CONVERSATIONS", enabled: true },
 ];
 
 function buildRequest(body: unknown) {
@@ -309,7 +310,7 @@ describe("PATCH /api/auth/memberships/[membershipId]/app-access", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(mocks.dashboardSectionUpsertMock).toHaveBeenCalledTimes(5);
+    expect(mocks.dashboardSectionUpsertMock).toHaveBeenCalledTimes(6);
     expect(mocks.dashboardSectionUpsertMock).toHaveBeenCalledWith({
       where: { membershipId_section: { membershipId: "m2", section: "GDPR" } },
       create: { membershipId: "m2", section: "GDPR", enabled: false },
@@ -350,6 +351,63 @@ describe("PATCH /api/auth/memberships/[membershipId]/app-access", () => {
 
     expect(res.status).toBe(200);
     expect(mocks.dashboardSectionUpsertMock).not.toHaveBeenCalled();
+  });
+
+  it("an Owner can't save Conversations on for someone without the Booking app", async () => {
+    mocks.findUniqueMock.mockResolvedValue({ id: "m2", role: "ADMIN", status: "ACTIVE", companyId: "c1", userId: "u2" });
+    const noBooking = FULL_ACCESS.map((row) => (row.module === "BOOKING" ? { ...row, enabled: false } : row));
+
+    const res = await PATCH(buildRequest({ appAccess: noBooking, dashboardSections: FULL_DASHBOARD_SECTIONS }), {
+      params: Promise.resolve({ membershipId: "m2" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(mocks.dashboardSectionUpsertMock).toHaveBeenCalledWith({
+      where: { membershipId_section: { membershipId: "m2", section: "CONVERSATIONS" } },
+      create: { membershipId: "m2", section: "CONVERSATIONS", enabled: false },
+      update: { enabled: false },
+    });
+  });
+
+  it("an owner's access is always everything on, whatever was submitted", async () => {
+    mocks.findUniqueMock.mockResolvedValue({ id: "m2", role: "OWNER", status: "ACTIVE", companyId: "c1", userId: "u2" });
+    const allOff = FULL_ACCESS.map((row) => ({ ...row, enabled: false, level: "VIEWER" }));
+    const sectionsOff = FULL_DASHBOARD_SECTIONS.map((row) => ({ ...row, enabled: false }));
+
+    const res = await PATCH(buildRequest({ appAccess: allOff, dashboardSections: sectionsOff }), {
+      params: Promise.resolve({ membershipId: "m2" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(mocks.upsertMock).toHaveBeenCalledTimes(FULL_ACCESS.length);
+    for (const row of FULL_ACCESS) {
+      expect(mocks.upsertMock).toHaveBeenCalledWith({
+        where: { membershipId_module: { membershipId: "m2", module: row.module } },
+        create: { membershipId: "m2", module: row.module, enabled: true, level: "ADMIN" },
+        update: { enabled: true, level: "ADMIN" },
+      });
+    }
+    expect(mocks.dashboardSectionUpsertMock).toHaveBeenCalledTimes(FULL_DASHBOARD_SECTIONS.length);
+    expect(mocks.dashboardSectionUpsertMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ update: { enabled: false } }),
+    );
+    // Not the "last user-management admin" lock-out: the owner keeps it.
+    expect(mocks.countMock).not.toHaveBeenCalled();
+  });
+
+  it("disabling Booking turns Conversations off even when no dashboardSections are sent", async () => {
+    mocks.findUniqueMock.mockResolvedValue({ id: "m2", role: "ADMIN", status: "ACTIVE", companyId: "c1", userId: "u2" });
+    const noBooking = FULL_ACCESS.map((row) => (row.module === "BOOKING" ? { ...row, enabled: false } : row));
+
+    const res = await PATCH(buildRequest({ appAccess: noBooking }), { params: Promise.resolve({ membershipId: "m2" }) });
+
+    expect(res.status).toBe(200);
+    expect(mocks.dashboardSectionUpsertMock).toHaveBeenCalledTimes(1);
+    expect(mocks.dashboardSectionUpsertMock).toHaveBeenCalledWith({
+      where: { membershipId_section: { membershipId: "m2", section: "CONVERSATIONS" } },
+      create: { membershipId: "m2", section: "CONVERSATIONS", enabled: false },
+      update: { enabled: false },
+    });
   });
 
   it("omitting dashboardSections entirely leaves it untouched (not an error)", async () => {

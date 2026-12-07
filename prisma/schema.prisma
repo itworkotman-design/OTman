@@ -1205,6 +1205,9 @@ enum DashboardSection {
   REVIEWS
   GDPR
   QUICK_TASKS
+  // Orders with pending messages. Needs the Booking app (and an owner/admin
+  // role) — see lib/users/dashboardSections.ts.
+  CONVERSATIONS
 }
 
 enum AccountingSection {

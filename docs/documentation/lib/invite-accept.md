@@ -14,3 +14,7 @@ Accepts invite tokens, creates or updates the target user, creates the company m
 | --- | --- |
 | `preferInviteValue` | Prefers a non-empty invite seed value over the existing stored user value. |
 | `acceptInvite` | Validates the invite token, creates or updates the user profile, copies the optional address and sidebar appearance fields from the invite when present, creates the membership, accepts the invite, starts the session, and logs `INVITE_ACCEPTED`. |
+
+## Owners
+
+An `OWNER` invite gets `grantOwnerFullAccess` in the accept transaction, overriding the access stored on the invite (`lib/users/ownerAccess.ts`).

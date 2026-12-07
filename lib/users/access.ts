@@ -1,7 +1,7 @@
 import type { AppModule, DashboardSection } from "@prisma/client";
 import type { MembershipAppAccess } from "@/lib/auth/membership";
 import type { AppPermission, Role } from "@/lib/users/types";
-import { ALL_DASHBOARD_SECTIONS, SECTIONS_REQUIRING_BOOKING_ADMIN } from "@/lib/users/dashboardSections";
+import { ALL_DASHBOARD_SECTIONS, SECTIONS_REQUIRING_BOOKING_ADMIN, isDashboardSectionAvailable } from "@/lib/users/dashboardSections";
 
 export type UserAccessType = "SUBCONTRACTOR" | "ORDER_CREATOR" | "FULL_ACCESS";
 
@@ -96,6 +96,7 @@ export function hasAnyAppAccess(membership: { appAccess: MembershipAppAccess[] }
 }
 
 type DashboardSectionMembership = {
+  role: Role;
   appAccess: MembershipAppAccess[];
   dashboardSections: { section: DashboardSection; enabled: boolean }[];
 };
@@ -120,15 +121,19 @@ function getDashboardSectionAccess(membership: DashboardSectionMembership, secti
 // (GDPR, Reviews, People online) deliberately do NOT require Booking access,
 // so an Owner can grant e.g. GDPR visibility without booking data visibility.
 export function canViewDashboardSection(membership: DashboardSectionMembership, section: DashboardSection): boolean {
+  // Owners always have every app and section (lib/users/ownerAccess.ts) —
+  // also true from their rows, but this holds even before a stale row is fixed.
+  if (membership.role === "OWNER") return true;
   if (!getModuleAccess(membership, "DASHBOARD").enabled) return false;
   if (!getDashboardSectionAccess(membership, section)) return false;
 
+  const booking = getModuleAccess(membership, "BOOKING");
   if (SECTIONS_REQUIRING_BOOKING_ADMIN.includes(section)) {
-    const booking = getModuleAccess(membership, "BOOKING");
     if (!booking.enabled || booking.level !== "ADMIN") return false;
   }
 
-  return true;
+  // Conversations: Booking app on and an owner/admin role (dashboardSections.ts).
+  return isDashboardSectionAvailable(section, { role: membership.role, bookingEnabled: booking.enabled });
 }
 
 // Whether landing on bare /dashboard shows anything at all for this person —

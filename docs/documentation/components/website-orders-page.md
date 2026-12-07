@@ -10,3 +10,5 @@ Dashboard page listing homepage (public customer) orders (`/api/orders?isWebsite
 - **Columns**: `getWebsiteOrdersColumns()` (admin columns without store/cashier/DNB). The visible set is saved to localStorage under its own key (`getWebsiteOrdersVisibilityStorageKey()`).
 - Shows the selected price total, a Refresh button and a 60s heartbeat (`websiteOrdersOnly: true`), so only website-order changes turn Refresh red.
 - The order modal opens with `canDelete={false}`, so website orders are cancelled or rejected rather than deleted.
+
+`?conversation=<orderId>` (from the Dashboard Conversations card) opens that order's `OrderEmailModal` on the Conversation tab, via `useConversationDeepLink`.

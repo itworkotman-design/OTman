@@ -8,6 +8,8 @@ import { getActiveMembership } from "@/lib/auth/membership";
 import { isUserManagementAdmin } from "@/lib/users/access";
 import { logAuthEvent } from "@/lib/auth/authEvent";
 import { prisma } from "@/lib/db";
+import { grantOwnerFullAccess } from "@/lib/users/ownerAccess";
+import { syncArchiveRoleAssignment } from "@/lib/docArchive/roleSync";
 
 const ALLOWED_ROLES = new Set(["OWNER", "ADMIN", "USER"]);
 
@@ -108,15 +110,29 @@ export async function POST(
     }
   }
 
-  await prisma.membership.updateMany({
-    where: {
-      id: targetMembership.id,
-      status: "ACTIVE",
-    },
-    data: {
-      role: nextRole,
-    },
+  // A new owner gets every app and section, in the same transaction as the
+  // role (lib/users/ownerAccess.ts). Leaving the owner role keeps the rows;
+  // an owner can then narrow them in Edit user.
+  const becomesOwner = nextRole === "OWNER";
+  await prisma.$transaction(async (tx) => {
+    await tx.membership.updateMany({
+      where: {
+        id: targetMembership.id,
+        status: "ACTIVE",
+      },
+      data: {
+        role: nextRole,
+      },
+    });
+
+    if (becomesOwner) {
+      await grantOwnerFullAccess(tx, targetMembership.id);
+    }
   });
+
+  if (becomesOwner) {
+    await syncArchiveRoleAssignment(targetMembership.companyId, targetMembership.companyId, targetMembership.userId);
+  }
 
   await revokeAllUserSessions(targetMembership.userId);
 

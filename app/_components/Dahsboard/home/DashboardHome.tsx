@@ -9,6 +9,7 @@ import GdprSection from "./GdprSection";
 import WebSalesReportSection from "./WebSalesReportSection";
 import ReviewsSection from "./ReviewsSection";
 import { RemindersSection } from "./RemindersSection";
+import { ConversationsSection } from "./ConversationsSection";
 
 type DashboardStats = {
   totalIncome: number;
@@ -780,6 +781,8 @@ export default function DashboardHome() {
         )}
 
         <RemindersSection />
+
+        <ConversationsSection />
 
         {canSeeBookingOverview && (
           <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">

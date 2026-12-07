@@ -790,6 +790,16 @@ describe("routes in /api/orders", () => {
       expect(json.orders[0].lastEditedBy).toBe("editor");
     });
 
+    it("GET narrows to one order with ?orderId= (dashboard Conversations deep link), keeping company scoping", async () => {
+      mocks.orderFindManyMock.mockResolvedValue([pageOrder()]);
+
+      await GET(new Request("http://localhost/api/orders?orderId=order-1"));
+
+      const candidateWhere = (mocks.orderFindManyMock.mock.calls[0][0] as { where: Record<string, unknown> }).where;
+      expect(candidateWhere.id).toBe("order-1");
+      expect(candidateWhere.companyId).toBe("company-1");
+    });
+
     it("GET skips the event query when the page is empty", async () => {
       mocks.orderFindManyMock.mockResolvedValue([]);
 

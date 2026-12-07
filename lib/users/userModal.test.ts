@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ALL_MODULES } from "./appAccessDefaults";
-import { buildInitialForm, formSourceOf, type UserModalProps } from "./userModal";
+import { applyAppAccessChange, applyRoleChange, buildInitialForm, formSourceOf, type UserModalProps } from "./userModal";
 
 const source = (appAccess: { module: string; enabled: boolean; level: "VIEWER" | "ADMIN" }[]) =>
   ({ initialValueRole: "ADMIN", initialValueActive: true, initialValueAppAccess: appAccess }) as Parameters<typeof buildInitialForm>[0];
@@ -55,6 +55,69 @@ describe("buildInitialForm dashboard sections", () => {
       { section: "REVIEWS", enabled: true },
       { section: "GDPR", enabled: false },
       { section: "QUICK_TASKS", enabled: true },
+      { section: "CONVERSATIONS", enabled: true },
     ]);
+  });
+});
+
+describe("Conversations switch follows Booking", () => {
+  const form = () =>
+    buildInitialForm({
+      initialValueRole: "ADMIN",
+      initialValueActive: true,
+      initialValueAppAccess: [{ module: "BOOKING", enabled: true, level: "ADMIN" }],
+    } as Parameters<typeof buildInitialForm>[0]);
+  const conversations = (f: ReturnType<typeof form>) => f.dashboardSections.find((r) => r.section === "CONVERSATIONS")?.enabled;
+
+  it("turns Conversations off when Booking is disabled, and leaves it off when Booking comes back", () => {
+    const off = applyAppAccessChange(form(), "BOOKING", { enabled: false });
+    expect(off.appAccess.find((r) => r.module === "BOOKING")?.enabled).toBe(false);
+    expect(conversations(off)).toBe(false);
+
+    const backOn = applyAppAccessChange(off, "BOOKING", { enabled: true });
+    expect(conversations(backOn)).toBe(false);
+  });
+
+  it("leaves Conversations alone for other modules and for a Booking level change", () => {
+    expect(conversations(applyAppAccessChange(form(), "ARCHIVE", { enabled: false }))).toBe(true);
+    expect(conversations(applyAppAccessChange(form(), "BOOKING", { level: "VIEWER" }))).toBe(true);
+  });
+
+  it("turns Conversations off when the role becomes User", () => {
+    const user = applyRoleChange(form(), "USER", { isCreateMode: false });
+    expect(user.role).toBe("USER");
+    expect(conversations(user)).toBe(false);
+    expect(conversations(applyRoleChange(form(), "OWNER", { isCreateMode: false }))).toBe(true);
+  });
+});
+
+describe("owners: everything on, nothing to switch", () => {
+  it("an owner's form starts with every app, dashboard and accounting section on, whatever was saved", () => {
+    const form = buildInitialForm({
+      initialValueRole: "OWNER",
+      initialValueActive: true,
+      initialValueAppAccess: [{ module: "ARCHIVE", enabled: false, level: "VIEWER" }],
+      initialValueDashboardSections: [{ section: "GDPR", enabled: false }],
+      initialValueAccountingSections: [{ section: "FINANCE", enabled: false }],
+    } as Parameters<typeof buildInitialForm>[0]);
+
+    expect(form.appAccess.every((row) => row.enabled && row.level === "ADMIN")).toBe(true);
+    expect(form.dashboardSections.every((row) => row.enabled)).toBe(true);
+    expect(form.accountingSections.every((row) => row.enabled)).toBe(true);
+  });
+
+  it("switching an existing person's role to Owner turns everything on", () => {
+    const user = buildInitialForm({
+      initialValueRole: "USER",
+      initialValueActive: true,
+      initialValueAppAccess: [{ module: "BOOKING", enabled: true, level: "VIEWER" }],
+      initialValueDashboardSections: [{ section: "GDPR", enabled: false }],
+    } as Parameters<typeof buildInitialForm>[0]);
+
+    const owner = applyRoleChange(user, "OWNER", { isCreateMode: false });
+
+    expect(owner.appAccess.every((row) => row.enabled && row.level === "ADMIN")).toBe(true);
+    expect(owner.dashboardSections.every((row) => row.enabled)).toBe(true);
+    expect(owner.accountingSections.every((row) => row.enabled)).toBe(true);
   });
 });

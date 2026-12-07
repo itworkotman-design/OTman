@@ -18,6 +18,12 @@ const prismaMock = vi.hoisted(() => ({
   orderEmailMessageCreate: vi.fn(),
 }));
 
+const historyMock = vi.hoisted(() => ({ logOrderEmailHistory: vi.fn() }));
+
+vi.mock("@/lib/orders/orderEmailHistory", () => ({
+  logOrderEmailHistory: historyMock.logOrderEmailHistory,
+}));
+
 vi.mock("googleapis", () => ({
   google: {
     auth: {
@@ -240,6 +246,20 @@ describe("syncGmailOrderConversations", () => {
         lastOutboundEmailAt: expect.any(Date),
       },
     });
+    // A reply sent straight from Gmail is in the order history too.
+    expect(historyMock.logOrderEmailHistory).toHaveBeenCalledWith(expect.anything(), {
+      orderId: "order-id",
+      companyId: "company-id",
+      createdAt: expect.any(Date),
+      event: {
+        kind: "sent",
+        via: "gmail",
+        actor: { source: "SYSTEM", name: "Otman AS", email: "bestilling@otman.no" },
+        to: { email: "customer@example.com", name: "Customer" },
+        subject: "Re: Order 21236 | TEST",
+        body: { bodyText: "Manual Gmail reply", bodyHtml: null },
+      },
+    });
     expect(gmailMock.messagesModify).toHaveBeenCalledWith({
       userId: "bestilling@otman.no",
       id: "gmail-sent-id",
@@ -308,6 +328,17 @@ describe("syncGmailOrderConversations", () => {
           increment: 1,
         },
         lastInboundEmailAt: expect.any(Date),
+      },
+    });
+    expect(historyMock.logOrderEmailHistory).toHaveBeenCalledWith(expect.anything(), {
+      orderId: "order-id",
+      companyId: "company-id",
+      createdAt: expect.any(Date),
+      event: {
+        kind: "received",
+        from: { email: "customer@example.com", name: "Customer" },
+        subject: "Re: Order 21236 | TEST",
+        body: { bodyText: "Customer reply", bodyHtml: null },
       },
     });
     expect(gmailMock.messagesModify).toHaveBeenCalledWith({
