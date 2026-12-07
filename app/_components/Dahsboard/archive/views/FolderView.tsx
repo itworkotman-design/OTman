@@ -423,7 +423,7 @@ export function FolderView({
       {!loading && pillMode === "admin" && (
         <button
           type="button"
-          className="mt-6 flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-lineSecondary py-6 text-textColorThird opacity-20 transition hover:border-logoblue hover:bg-linePrimary/40 hover:text-logoblue hover:opacity-100"
+          className="mt-6 flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-logoblue/60 py-6 text-logoblue transition hover:border-logoblue hover:bg-logoblue/5"
           onClick={() => setAddModalOpen(true)}
         >
           <span className="text-3xl font-light leading-none">+</span>
