@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import OrderFieldsForm from "@/app/_components/Dahsboard/booking/create/OrderFieldsForm";
 import { loadUserOptions } from "@/lib/users/loadUserOptions";
 import { resolveDefaultReturnAddress } from "@/lib/booking/defaultReturnAddress";
+import { buildOrderSummaryText } from "@/lib/booking/orderSummaryText";
 import { getCreateOrderViewConfig } from "@/lib/booking/createOrderView";
 import { SavedProductCard, createEmptyProductCard, normalizeSavedProductCard } from "@/app/_components/Dahsboard/booking/create/_types/productCard";
 import type { CatalogProduct, CatalogSpecialOption } from "@/app/_components/Dahsboard/booking/create/_types/productCard";
@@ -1549,6 +1550,19 @@ export default function BookingEditor({
     [catalogSpecialOptions, productCards, selectedCustomerAddress, selectedCustomerOption],
   );
   const finalTimeWindow = timeWindow === "custom" ? `${customTimeFrom}-${customTimeTo}` : timeWindow;
+  const orderSummaryText = buildOrderSummaryText(
+    {
+      displayId: initialValues?.displayId,
+      orderNumber,
+      deliveryDate,
+      timeWindow: finalTimeWindow,
+      deliveryAddress,
+      phone,
+      email,
+      description,
+    },
+    locale,
+  );
   useEffect(() => {
     const normalizedDeliveryDate = deliveryDate.trim();
     const normalizedTimeWindow = finalTimeWindow.trim();
@@ -2560,6 +2574,7 @@ export default function BookingEditor({
               locale={locale}
               forcedTotalExVat={initialValues?.id ? priceExVat : undefined}
               forcedSubcontractorTotal={initialValues?.id ? priceSubcontractor : undefined}
+              orderSummaryText={orderSummaryText}
             />
           </div>
         </div>
@@ -2586,6 +2601,7 @@ export default function BookingEditor({
             locale={locale}
             forcedTotalExVat={initialValues?.id ? priceExVat : undefined}
             forcedSubcontractorTotal={initialValues?.id ? priceSubcontractor : undefined}
+            orderSummaryText={orderSummaryText}
           />
         </div>
       </div>
