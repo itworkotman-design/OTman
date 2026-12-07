@@ -974,6 +974,134 @@ describe("buildOrderPayload", () => {
     ]);
   });
 
+  it("sends the recycling return task for a return-only order (pickup at the customer, drop-off at the return point)", () => {
+    process.env.GSM_ACCOUNT_URL = "https://gsm.example/accounts/1/";
+
+    const payload = buildOrderPayload({
+      ...buildOrder({
+        pickupAddress: "No shop pickup address",
+        deliveryAddress: "Customer 1",
+        returnAddress: "Store return point 1",
+      }),
+      items: [
+        buildOrderItem({
+          deliveryType: "Kun retur",
+          rawData: { deliveryType: "RETURN_ONLY" },
+        }),
+        buildOrderItem({
+          id: "item-2",
+          deliveryType: "Kun retur",
+          itemType: "RETURN_OPTION",
+          optionCode: "RETURNREC",
+        }),
+      ],
+    });
+
+    expect(payload.tasks_data.map((task) => [task.category, task.address.raw_address])).toEqual([
+      ["pick_up", "Customer 1"],
+      ["drop_off", "Store return point 1"],
+    ]);
+  });
+
+  it("sends the recycling return task when one product is innbaering and another is return-only", () => {
+    process.env.GSM_ACCOUNT_URL = "https://gsm.example/accounts/1/";
+
+    const payload = buildOrderPayload({
+      ...buildOrder({
+        pickupAddress: "Pickup 1",
+        deliveryAddress: "Delivery 1",
+        returnAddress: "Store return point 1",
+      }),
+      items: [
+        buildOrderItem({ cardId: 0, deliveryType: "Innbæring" }),
+        buildOrderItem({
+          id: "item-2",
+          cardId: 0,
+          deliveryType: "Innbæring",
+          itemType: "RETURN_OPTION",
+          optionCode: "RETURNREC",
+        }),
+        buildOrderItem({
+          id: "item-3",
+          cardId: 1,
+          deliveryType: "Kun retur",
+          rawData: { deliveryType: "RETURN_ONLY" },
+        }),
+        buildOrderItem({
+          id: "item-4",
+          cardId: 1,
+          deliveryType: "Kun retur",
+          itemType: "RETURN_OPTION",
+          optionCode: "RETURNREC",
+        }),
+      ],
+    });
+
+    expect(payload.tasks_data.map((task) => [task.category, task.address.raw_address])).toEqual([
+      ["pick_up", "Pickup 1"],
+      ["drop_off", "Delivery 1"],
+      ["pick_up", "Delivery 1"],
+      ["drop_off", "Store return point 1"],
+    ]);
+  });
+
+  it("splits the customer address into an assignment and a pick-up when an install product is mixed with a return-only one", () => {
+    process.env.GSM_ACCOUNT_URL = "https://gsm.example/accounts/1/";
+
+    const payload = buildOrderPayload({
+      ...buildOrder({
+        pickupAddress: "",
+        deliveryAddress: "Delivery 1",
+        returnAddress: null,
+      }),
+      items: [
+        buildOrderItem({ cardId: 0, deliveryType: "Kun Installasjon/Montering" }),
+        buildOrderItem({
+          id: "item-2",
+          cardId: 1,
+          deliveryType: "Kun retur",
+          rawData: { deliveryType: "RETURN_ONLY" },
+        }),
+      ],
+    });
+
+    expect(payload.tasks_data.map((task) => [task.category, task.address.raw_address])).toEqual([
+      ["assignment", "Delivery 1"],
+      ["pick_up", "Delivery 1"],
+    ]);
+  });
+
+  it("puts the Google review QR only on the delivery leg of a mixed delivery + return-only order", () => {
+    process.env.GSM_ACCOUNT_URL = "https://gsm.example/accounts/1/";
+    process.env.GOOGLE_REVIEW_QR_URL = "https://g.page/r/review";
+
+    try {
+      const payload = buildOrderPayload({
+        ...buildOrder({
+          pickupAddress: "",
+          deliveryAddress: "Delivery 1",
+          returnAddress: null,
+        }),
+        items: [
+          buildOrderItem({ cardId: 0, deliveryType: "Innbæring" }),
+          buildOrderItem({
+            id: "item-2",
+            cardId: 1,
+            deliveryType: "Kun retur",
+            rawData: { deliveryType: "RETURN_ONLY" },
+          }),
+        ],
+      });
+
+      expect(payload.tasks_data.map((task) => [task.category, task.metafields?.["app:qr_link"]])).toEqual([
+        ["drop_off", "https://g.page/r/review"],
+        ["pick_up", undefined],
+      ]);
+    } finally {
+      delete process.env.GOOGLE_REVIEW_QR_URL;
+    }
+  });
+
   it("keeps the recycling return task when it would otherwise be the only task", () => {
     process.env.GSM_ACCOUNT_URL = "https://gsm.example/accounts/1/";
 

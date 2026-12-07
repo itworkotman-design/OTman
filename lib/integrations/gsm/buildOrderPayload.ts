@@ -442,56 +442,56 @@ function hasMontering(order: GsmOrderInput) {
   );
 }
 
-function getDeliveryTaskCategory(order: GsmOrderInput): GsmTask["category"] {
+const RETURN_ONLY_DELIVERY_TYPES = ["returnin", "return_only", "kun retur", "return only"];
+
+// A "Kun retur" product card: the driver collects the item at the customer,
+// so the return point is where the trip actually ends.
+function hasReturnOnlyCard(order: GsmOrderInput) {
+  return (
+    order.items?.some(
+      (item) =>
+        item.itemType === "PRODUCT_CARD" &&
+        itemMatchesDeliveryType(item, RETURN_ONLY_DELIVERY_TYPES),
+    ) ?? false
+  );
+}
+
+// The GSM tasks at the customer's (delivery) address. Delivery products
+// (innbæring, first step, …) are a drop-off, or an assignment when something
+// is installed; a "Kun retur" product is a pick-up. An order mixing the two
+// gets both tasks at that address: drop the new item off, pick the old one up.
+function getDeliveryTaskCategories(order: GsmOrderInput): GsmTask["category"][] {
   const productCardItems = order.items?.filter(
     (item) => item.itemType === "PRODUCT_CARD",
   ) ?? [];
 
-  if (hasMontering(order)) {
-    return "assignment";
-  }
-
-  if (
+  const installs =
+    hasMontering(order) ||
     productCardItems.some((item) =>
       itemMatchesDeliveryType(item, [
         "install_only",
         "kun installasjon/montering",
       ]),
-    )
-  ) {
-    return "assignment";
+    );
+  const deliveryLeg: GsmTask["category"] = installs ? "assignment" : "drop_off";
+
+  if (!hasReturnOnlyCard(order)) {
+    return [deliveryLeg];
   }
 
-  if (
-    productCardItems.some((item) =>
-      itemMatchesDeliveryType(item, [
-        "returnin",
-        "return_only",
-        "kun retur",
-        "return only",
-      ]),
-    )
-  ) {
-    return "pick_up";
+  // Only cards with a known delivery type count as a delivery, so a card
+  // missing one (e.g. a legacy import) doesn't invent an extra drop-off.
+  const hasDeliveryCard = productCardItems.some(
+    (item) =>
+      Boolean(item.deliveryType?.trim() || getRawProductCardDeliveryType(item)?.trim()) &&
+      !itemMatchesDeliveryType(item, RETURN_ONLY_DELIVERY_TYPES),
+  );
+
+  if (!hasDeliveryCard) {
+    return [installs ? "assignment" : "pick_up"];
   }
 
-  if (
-    productCardItems.some((item) =>
-      itemMatchesDeliveryType(item, [
-        "first_step",
-        "første",
-        "fÃ¸rste",
-        "forste",
-        "first step",
-        "indoor",
-        "innb",
-      ]),
-    )
-  ) {
-    return "drop_off";
-  }
-
-  return "drop_off";
+  return [deliveryLeg, "pick_up"];
 }
 
 // The pickup stops that get a GSM pick-up task, with the exact raw_address
@@ -596,29 +596,36 @@ export function buildOrderPayload(order: GsmOrderInput): GsmOrderPayload {
   }
 
   if (order.deliveryAddress?.trim()) {
-    const deliveryCategory = getDeliveryTaskCategory(order);
     const googleReviewQrUrl = process.env.GOOGLE_REVIEW_QR_URL?.trim();
-    const deliveryMetafields =
-      googleReviewQrUrl && deliveryCategory !== "pick_up"
-        ? { ...metafields, "app:qr_link": googleReviewQrUrl }
-        : metafields;
 
-    tasks.push(
-      makeTask(deliveryCategory, order.deliveryAddress.trim(), {
-        contact: customerContact,
-        metafields: deliveryMetafields,
-        location: toGsmLocation(order.deliveryLatitude, order.deliveryLongitude),
-        description: deliveryTaskDescription,
-      }),
-    );
+    for (const deliveryCategory of getDeliveryTaskCategories(order)) {
+      const deliveryMetafields =
+        googleReviewQrUrl && deliveryCategory !== "pick_up"
+          ? { ...metafields, "app:qr_link": googleReviewQrUrl }
+          : metafields;
+
+      tasks.push(
+        makeTask(deliveryCategory, order.deliveryAddress.trim(), {
+          contact: customerContact,
+          metafields: deliveryMetafields,
+          location: toGsmLocation(order.deliveryLatitude, order.deliveryLongitude),
+          description: deliveryTaskDescription,
+        }),
+      );
+    }
   }
 
   // A return to a recycling station is handled by the driver without a
   // separate GSM stop (the description still says "Retur til
   // gjenvinningsstasjon"), unless it is the order's only task. The order has
-  // a single return address, so any return-to-store product keeps the task.
+  // a single return address, so any return-to-store product keeps the task,
+  // and so does any "Kun retur" product: that trip exists to bring the item
+  // to the return point, even when other products on the order are innbæring.
   const skipRecyclingReturnTask =
-    hasReturnToRecycling(order) && !hasReturnToStore(order) && tasks.length > 0;
+    hasReturnToRecycling(order) &&
+    !hasReturnToStore(order) &&
+    !hasReturnOnlyCard(order) &&
+    tasks.length > 0;
 
   if (order.returnAddress?.trim() && !skipRecyclingReturnTask) {
     tasks.push(
