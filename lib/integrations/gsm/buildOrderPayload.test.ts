@@ -490,6 +490,58 @@ describe("buildOrderPayload", () => {
     expect(description).not.toContain("Unpack x2 (DISCOUNTED)");
   });
 
+  it("marks a checked-off XTRA delivery line and custom-section line as (DISCOUNTED) even though their stored items carry an option id", () => {
+    process.env.GSM_ACCOUNT_URL = "https://gsm.example/accounts/1/";
+
+    const baseItem = {
+      createdAt: new Date("2026-04-20T09:00:00.000Z"),
+      orderId: "order-1",
+      cardId: 1,
+      productId: "product-1",
+      productCode: "OVEN",
+      productName: "Ovn",
+      deliveryType: "Innbæring",
+      quantity: 1,
+      customerPriceCents: 0,
+      subcontractorPriceCents: 0,
+    };
+
+    const payload = buildOrderPayload({
+      ...buildOrder({
+        // What the calculator saves: the delivery line is code:XTRA and the
+        // custom-section line is keyed by its code, never by option id.
+        productCardsSnapshot: [
+          { cardId: 1, nulledLineKeysForCustomer: ["code:XTRA", "code:GLASS"] },
+        ],
+      }),
+      items: [
+        { ...baseItem, id: "item-1", itemType: "PRODUCT_CARD", optionId: null, optionCode: null, optionLabel: null, rawData: null },
+        {
+          ...baseItem,
+          id: "item-2",
+          itemType: "EXTRA_OPTION",
+          optionId: "xtra-option-1",
+          optionCode: "XTRA_INDOOR",
+          optionLabel: "Innbæring",
+          rawData: { source: "delivery_type_price" },
+        },
+        {
+          ...baseItem,
+          id: "item-3",
+          itemType: "EXTRA_OPTION",
+          optionId: "section-option-1",
+          optionCode: "GLASS",
+          optionLabel: "Glassplate",
+          rawData: { source: "custom_section", code: "GLASS", label: "Glassplate", description: "Tillegg: Glassplate" },
+        },
+      ],
+    });
+
+    const description = payload.tasks_data[0]?.description;
+    expect(description).toContain("Innbæring (DISCOUNTED)");
+    expect(description).toContain("Glassplate (DISCOUNTED)");
+  });
+
   it("adds lift and floor details to the GSM description", () => {
     process.env.GSM_ACCOUNT_URL = "https://gsm.example/accounts/1/";
 

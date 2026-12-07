@@ -24,4 +24,5 @@ Converts saved product cards into persisted order item rows, including option me
 
 ## Notes
 
-- A card whose delivery is charged at the extra-unit rate stores its delivery line under the `XTRA` code (or the XTRA special option's code), the same code the calculator uses. A "Set to 0" on that line (`code:XTRA`) therefore also zeroes the stored line, and the stored lines add up to the order total.
+- A card whose delivery is charged at the extra-unit rate stores its delivery line under the `XTRA` code, or under the XTRA special option's id and code when the catalog has one. The calculator always keys that line `code:XTRA`, so `applyNulledLineKeys` matches stored lines with `computeOrderItemLineKey` (`lib/booking/pricing/lineKey.ts`): a "Set to 0" on it zeroes the stored line either way, and the stored lines add up to the order total.
+- Custom-section lines are tagged `rawData.source: "custom_section"`. The calculator keys them by code (option code or section title), not by option id, and `computeOrderItemLineKey` does the same for the stored line.

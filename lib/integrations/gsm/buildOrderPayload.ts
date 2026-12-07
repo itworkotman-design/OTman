@@ -3,7 +3,7 @@ import type { Order, OrderItem } from "@prisma/client";
 import { buildLegacyOrderSummaryGroups, buildOrderSummaryGroups, formatOrderSummaryText } from "@/lib/orders/orderSummary";
 import { filterImpreciseAddressNotesForTask } from "@/lib/orders/addressPrecision";
 import { osloWallClockToDate } from "@/lib/dates/isoDate";
-import { computeLineKey } from "@/lib/booking/pricing/lineKey";
+import { computeOrderItemLineKey } from "@/lib/booking/pricing/lineKey";
 import { GsmOrderValidationError } from "@/lib/integrations/gsm/sendErrors";
 
 type GsmContact = {
@@ -253,7 +253,7 @@ function getGsmSummaryItems(items: OrderItem[], productCardsSnapshot: unknown) {
 
   const summaryItems = items.map((item) => {
     const returnLabel = RETURN_LABELS_BY_CODE[getItemOptionCode(item)];
-    const lineKey = computeLineKey({ optionId: item.optionId, code: item.optionCode });
+    const lineKey = computeOrderItemLineKey(item);
     const detailSuffix =
       lineKey !== null && nulledLineKeysByCardId.get(item.cardId)?.has(lineKey) ? DISCOUNTED_SUFFIX : undefined;
 

@@ -5,7 +5,7 @@ import type {
   SavedProductCard,
 } from "@/app/_components/Dahsboard/booking/create/_types/productCard";
 import { DELIVERY_TYPES } from "@/lib/booking/constants";
-import { buildOrderItemsFromCards } from "./buildOrderItemsFromCards";
+import { applyNulledLineKeys, buildOrderItemsFromCards } from "./buildOrderItemsFromCards";
 
 function buildProduct(): CatalogProduct {
   return {
@@ -398,6 +398,68 @@ describe("buildOrderItemsFromCards", () => {
           optionId: "install-1",
           customerPriceCents: 35000,
           subcontractorPriceCents: 0,
+        }),
+      ]),
+    );
+  });
+
+  it("zeroes a stored XTRA delivery line (catalog XTRA option id) when the calculator nulled code:XTRA", () => {
+    const [item] = applyNulledLineKeys(
+      [
+        {
+          cardId: 0,
+          productId: "product-1",
+          productCode: "PROD-1",
+          productName: "Washer",
+          deliveryType: "Innbæring",
+          itemType: "EXTRA_OPTION",
+          optionId: "xtra-option-1",
+          optionCode: "XTRA_INDOOR",
+          optionLabel: "Innbæring",
+          quantity: 1,
+          customerPriceCents: 49900,
+          subcontractorPriceCents: 20000,
+          rawData: { source: "delivery_type_price" },
+        },
+      ],
+      [{ ...buildCard(), nulledLineKeysForCustomer: ["code:XTRA"] }],
+    );
+
+    expect(item).toMatchObject({ customerPriceCents: 0, subcontractorPriceCents: 20000 });
+  });
+
+  it("tags custom-section lines and zeroes one whose code the calculator nulled", () => {
+    const product: CatalogProduct = {
+      ...buildProduct(),
+      customSections: [
+        {
+          id: "section-1",
+          title: "Tillegg",
+          usePrices: true,
+          options: [{ id: "section-option-1", code: "GLASS", label: "Glassplate", price: "300", subcontractorPrice: "100" }],
+        },
+      ] as unknown as CatalogProduct["customSections"],
+    };
+    const items = buildOrderItemsFromCards(
+      [
+        {
+          ...buildCard(),
+          selectedInstallOptionIds: [],
+          customSectionSelections: [{ sectionId: "section-1", optionIds: ["section-option-1"] }],
+          nulledLineKeysForCustomer: ["code:GLASS"],
+        } as SavedProductCard,
+      ],
+      [product],
+      [],
+    );
+
+    expect(items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          optionId: "section-option-1",
+          customerPriceCents: 0,
+          subcontractorPriceCents: 10000,
+          rawData: expect.objectContaining({ source: "custom_section" }),
         }),
       ]),
     );

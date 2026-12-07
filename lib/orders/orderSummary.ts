@@ -88,6 +88,13 @@ function isDeliveryPriceLine(item: OrderSummaryItem) {
   return typeof source === "string" && DELIVERY_PRICE_SOURCES.has(source);
 }
 
+// The card's full-price delivery line (not the white-goods extra units).
+function isMainDeliveryPriceLine(item: OrderSummaryItem) {
+  const raw = item.rawData;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  return (raw as { source?: unknown }).source === "delivery_type_price";
+}
+
 function getModelNumber(rawData: unknown): string | null {
   if (!rawData || typeof rawData !== "object" || Array.isArray(rawData)) {
     return null;
@@ -134,8 +141,12 @@ export function buildOrderSummaryGroups(
     const details: string[] = [];
 
     if (productItem?.deliveryType?.trim()) {
+      // The priced delivery line itself is hidden below, so its marker
+      // (e.g. " (DISCOUNTED)" in GSM) goes on the card's delivery line.
+      const deliverySuffix =
+        cardItems.find((item) => isMainDeliveryPriceLine(item) && item.detailSuffix)?.detailSuffix ?? "";
       details.push(
-        `${productItem.deliveryType.trim()}${formatQuantity(productItem.quantity)}`,
+        `${productItem.deliveryType.trim()}${formatQuantity(productItem.quantity)}${deliverySuffix}`,
       );
     }
 

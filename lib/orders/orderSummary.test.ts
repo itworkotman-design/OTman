@@ -88,6 +88,16 @@ describe("orderSummary", () => {
     expect(groups).toEqual([{ title: "Boxes x3", details: ["Delivery with carry-in x3", "Utpakking x3"] }]);
   });
 
+  it("carries a hidden delivery price line's detail suffix (e.g. DISCOUNTED) onto the card's delivery line", () => {
+    const base = { cardId: 10, productName: "Ovn", deliveryType: "Innbæring" };
+    const groups = buildOrderSummaryGroups([
+      { ...base, itemType: "PRODUCT_CARD", optionCode: null, optionLabel: null, quantity: 1, rawData: { amount: 1 } },
+      { ...base, itemType: "EXTRA_OPTION", optionCode: "XTRA", optionLabel: "Innbæring", quantity: 1, rawData: { source: "delivery_type_price" }, detailSuffix: " (DISCOUNTED)" },
+    ]);
+
+    expect(groups).toEqual([{ title: "Ovn", details: ["Innbæring (DISCOUNTED)"] }]);
+  });
+
   it("builds a legacy fallback group when order items are missing", () => {
     expect(
       buildLegacyOrderSummaryGroups({

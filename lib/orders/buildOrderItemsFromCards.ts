@@ -26,7 +26,11 @@ import {
   isExtraCheckboxOption,
   normalizedUpper,
 } from "@/lib/booking/pricing/rules";
-import { computeLineKey } from "@/lib/booking/pricing/lineKey";
+import {
+  computeOrderItemLineKey,
+  CUSTOM_SECTION_SOURCE,
+  DELIVERY_TYPE_PRICE_SOURCE,
+} from "@/lib/booking/pricing/lineKey";
 import { shouldZeroBaseDeliveryPrice } from "@/lib/booking/pricing/fromProductCards";
 import { resolveSizeBracketCharge, splitSizeBracketOptionIds } from "@/lib/booking/pricing/sizeBrackets";
 import { otherManufacturerLabel } from "@/lib/booking/otherManufacturer";
@@ -361,7 +365,7 @@ export function buildOrderItemsFromCards(
           quantity: 1,
           customerPriceCents,
           subcontractorPriceCents,
-          rawData: { source: "delivery_type_price" },
+          rawData: { source: DELIVERY_TYPE_PRICE_SOURCE },
         });
       }
     }
@@ -573,6 +577,7 @@ export function buildOrderItemsFromCards(
             code: option.code || section.title || null,
             label: option.label,
             description: `${section.title}: ${option.label}`,
+            source: CUSTOM_SECTION_SOURCE,
           },
         });
       }
@@ -781,10 +786,7 @@ export function applyNulledLineKeys(items: BuiltOrderItem[], productCards: Saved
     const nulledKeys = nulledLineKeysByCardId.get(item.cardId);
     if (!nulledKeys) return item;
 
-    const lineKey = computeLineKey({
-      optionId: item.optionId,
-      code: item.optionCode,
-    });
+    const lineKey = computeOrderItemLineKey(item);
     if (lineKey === null) return item;
 
     const nulledForCustomer = nulledKeys.customer.includes(lineKey);
@@ -810,6 +812,6 @@ export function hasDeliveryPriceLines(items: BuiltOrderItem[]): boolean {
     (item) =>
       typeof item.rawData === "object" &&
       item.rawData !== null &&
-      (item.rawData as Record<string, unknown>).source === "delivery_type_price",
+      (item.rawData as Record<string, unknown>).source === DELIVERY_TYPE_PRICE_SOURCE,
   );
 }

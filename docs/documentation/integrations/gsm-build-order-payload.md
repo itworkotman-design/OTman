@@ -29,7 +29,7 @@ The orderer uses the customer/store label and the main custom pickup address pho
 | `isWordpressOrderPriceItem` | Detects imported global WordPress order-price rows. |
 | `isWordpressKmPriceItem` | Detects imported global WordPress `KM pris` rows that should stay out of GSM descriptions. |
 | `getNulledLineKeysByCardId` | Reads each card's `nulledLineKeysForCustomer` (lines checked off as "Set to 0" in the calculator) from the order's `productCardsSnapshot`. |
-| `getGsmSummaryItems` | Canonicalizes return option labels so `RETURNSTORE` sends `❗Retur til butikk❗` and `RETURNREC` sends `Retur til gjenvinningsstasjon` in GSM descriptions, suffixes lines checked off in the calculator with ` (DISCOUNTED)` (matched by `computeLineKey`), and filters imported WordPress `KM pris` rows out before grouping. |
+| `getGsmSummaryItems` | Canonicalizes return option labels so `RETURNSTORE` sends `❗Retur til butikk❗` and `RETURNREC` sends `Retur til gjenvinningsstasjon` in GSM descriptions, suffixes lines checked off in the calculator with ` (DISCOUNTED)` (matched by `computeOrderItemLineKey`, so the XTRA delivery line and custom-section lines match the calculator's code-based keys), and filters imported WordPress `KM pris` rows out before grouping. |
 | `hasReturnToRecycling` | Detects a selected `RETURNREC` order item, used to skip the GSM return task. |
 | `hasReturnOnlyCard` | Detects a return-only (`Kun retur`) product card; makes the delivery-address task a `pick_up` and keeps the return task even with `RETURNREC`. |
 | `hasReturnToStore` | Detects a selected `RETURNSTORE` order item. |
