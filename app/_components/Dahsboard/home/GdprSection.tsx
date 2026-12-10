@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DateRangePicker } from "@otman/ui";
 import { GDPR_EVENT_LABELS, formatGdprEventDetail } from "@/lib/gdpr/auditEvents";
 
 type InvoicedOrder = {
@@ -543,24 +544,21 @@ export default function GdprSection() {
           <div className="p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div className="flex flex-wrap items-end gap-3">
-                <label className="text-xs text-slate-500">
-                  From
-                  <input
-                    type="date"
-                    value={fromDate}
-                    onChange={(event) => setFromDate(event.target.value)}
-                    className="mt-1 block rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </label>
-                <label className="text-xs text-slate-500">
-                  To
-                  <input
-                    type="date"
-                    value={toDate}
-                    onChange={(event) => setToDate(event.target.value)}
-                    className="mt-1 block rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </label>
+                <div className="text-xs text-slate-500">
+                  Dates
+                  <div className="mt-1">
+                    <DateRangePicker
+                      value={{ from: fromDate, to: toDate }}
+                      onChange={(range) => {
+                        setFromDate(range.from);
+                        setToDate(range.to);
+                      }}
+                      openStart
+                      openEnd
+                      clearable
+                    />
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => void loadAuditLog()}

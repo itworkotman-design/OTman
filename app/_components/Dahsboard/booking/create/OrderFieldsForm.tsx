@@ -17,7 +17,7 @@ import {
 import type { AddressSelectionMeta } from "@/lib/orders/addressPrecision";
 import { ORDER_STATUS_OPTIONS } from "@/lib/orders/statusPresentation";
 import { PRESET_TIME_WINDOWS } from "@/lib/booking/timeWindows";
-import DatePicker from "@/app/_components/utils/DatePicker";
+import { DatePicker } from "@otman/ui";
 import CopyButton from "@/app/_components/utils/CopyButton";
 import { toIsoDate } from "@/lib/dates/isoDate";
 
@@ -460,6 +460,8 @@ export default function OrderFieldsForm({
           </h1>
           <DatePicker
             id="order-delivery-date"
+            wide
+            className="customInput"
             locale={locale}
             value={deliveryDate}
             min={allowPastDeliveryDates ? undefined : toIsoDate(new Date())}

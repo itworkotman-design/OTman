@@ -3,6 +3,7 @@
 import { calculatorDraftBody } from "@/lib/orders/websiteOrderCalculator";
 import type { PriceChangeRow } from "@/lib/booking/pricing/priceChanges";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { DatePicker } from "@otman/ui";
 import type { CatalogProduct, SavedProductCard } from "@/app/_components/Dahsboard/booking/create/_types/productCard";
 import AddressAutocompleteInput from "@/app/_components/Dahsboard/booking/create/AddressAutocompleteInput";
 import { BuildingIcon, HomeIcon, PlusIcon, SearchIcon, StorefrontIcon, TruckIcon } from "@/app/_components/Dahsboard/booking/create/fieldIcons";
@@ -709,7 +710,7 @@ export default function WebsiteOrderEditTab({
             <div className="mt-4 flex flex-col gap-3 border-t border-neutral-200 pt-4">
               <label>
                 <span className={labelClass}>{t("Date", "Dato")}</span>
-                <input type="date" className={fieldClass} value={details.preferredDate} onChange={(e) => updateDetails({ preferredDate: e.target.value })} />
+                <DatePicker wide clearable locale={locale} fieldClassName={fieldClass} value={details.preferredDate} onChange={(value) => updateDetails({ preferredDate: value })} />
               </label>
               <div>
                 <span className={labelClass}>{t("Time window", "Tidsvindu")}</span>

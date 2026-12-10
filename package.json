@@ -44,6 +44,7 @@
     "@fortawesome/fontawesome-free": "^7.1.0",
     "@getbrevo/brevo": "^5.0.1",
     "@headlessui/react": "^2.2.9",
+    "@otman/ui": "github:itworkotman-design/otman-ui#v0.6.1",
     "@prisma/adapter-pg": "^7.9.0",
     "@prisma/client": "^7.7.0",
     "@remixicon/react": "^4.9.0",

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { RecurrenceType } from "@prisma/client";
 import { toIsoDate, getOsloDateKey } from "@/lib/dates/isoDate";
-import DatePicker from "@/app/_components/utils/DatePicker";
+import { DatePicker } from "@otman/ui";
 
 export type ReminderRecurrenceConfigDraft = {
   weekdays: number[];
@@ -187,7 +187,8 @@ export function ReminderRecurrencePicker({
             locale={locale === "nb" ? "nb" : "en"}
             placeholder={locale === "nb" ? "Velg dato" : "Pick a date"}
             // Same look as the editor's other fields (REMINDER_FIELD_CLASS).
-            className="h-10! bg-white px-3! py-0! text-sm outline-none transition-colors hover:border-textColorThird/50 focus-visible:border-logoblue focus-visible:ring-2 focus-visible:ring-logoblue/15"
+            wide
+            className="customInput h-10! bg-white px-3! py-0! text-sm outline-none transition-colors hover:border-textColorThird/50 focus-visible:border-logoblue focus-visible:ring-2 focus-visible:ring-logoblue/15"
           />
         </div>
       )}

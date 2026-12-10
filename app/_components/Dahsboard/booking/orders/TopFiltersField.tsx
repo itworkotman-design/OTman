@@ -3,6 +3,7 @@
 import { Combobox } from "@headlessui/react";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { DateRangePicker } from "@otman/ui";
 
 /* DATA FOR CLIENTS AND CONTRACTORS */
 const CLIENTS = ["Power Rud", "Power Ski", "Power Skullerud"];
@@ -186,25 +187,20 @@ export default function TopFilters({
         </div>
 
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:col-span-2 min-w-0">
-            <Field label="From date" className="min-w-0">
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="customInput block lg:w-full w-[calc(100%-26px)] min-w-0 text-sm"
-              />
-            </Field>
-
-            <Field label="To date" className="min-w-0">
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                className="customInput block lg:w-full w-[calc(100%-26px)] min-w-0 text-sm"
-              />
-            </Field>
-          </div>
+          <Field label="Dates" className="min-w-0 md:col-span-2">
+            <DateRangePicker
+              wide
+              value={{ from: fromDate, to: toDate }}
+              onChange={(range) => {
+                setFromDate(range.from);
+                setToDate(range.to);
+              }}
+              openStart
+              openEnd
+              clearable
+              className="customInput text-sm"
+            />
+          </Field>
 
           <div className="flex items-end gap-2 justify-evenly">
             <button

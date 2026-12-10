@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { BookingArchiveFilters, BookingArchiveOption } from "./types";
 import {
@@ -18,14 +18,7 @@ import {
   bookingText,
   type BookingUiLocale,
 } from "@/lib/booking/bookingUiText";
-import { parseIsoDate, toIsoDate } from "@/lib/dates/isoDate";
-import {
-  WEEKDAY_LABELS,
-  addMonths,
-  buildCalendarDays,
-  getMonthLabel,
-  startOfMonth,
-} from "@/lib/dates/calendarMonth";
+import { DateRangePicker } from "@otman/ui";
 
 const DEFAULT_STATUS_OPTIONS = ["pending", "processing", "confirmed", "active", "cancelled", "failed", "completed", "invoiced", "paid"] as const;
 
@@ -58,42 +51,6 @@ type Props = {
 };
 
 const MAX_ARCHIVE_ROWS_PER_PAGE = 10000;
-
-function formatDisplayDate(value: string): string {
-  const date = parseIsoDate(value);
-  if (!date) return value;
-
-  return date.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
-
-function formatRangeLabel(
-  fromDate: string,
-  toDate: string,
-  locale: BookingUiLocale,
-): string {
-  if (fromDate && toDate) {
-    return `${formatDisplayDate(fromDate)} - ${formatDisplayDate(toDate)}`;
-  }
-
-  if (fromDate) {
-    return `${formatDisplayDate(fromDate)} - ${bookingText(locale, "Select")}`;
-  }
-
-  return locale === "nb" ? "Velg datoperiode" : "Select date range";
-}
-
-function isIsoWithinRange(value: string, fromDate: string, toDate: string): boolean {
-  if (!fromDate || !toDate) return false;
-  return value >= fromDate && value <= toDate;
-}
-
-function isRangeBoundary(value: string, fromDate: string, toDate: string): boolean {
-  return value === fromDate || value === toDate;
-}
 
 export default function BookingFilters({
   initialApplied,
@@ -141,25 +98,7 @@ export default function BookingFilters({
   const [rowsPerPage, setRowsPerPage] = useState<number>(
     initialApplied.rowsPerPage,
   );
-  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const skipAutoApplyRef = useRef(true);
-  const [visibleMonth, setVisibleMonth] = useState(() => {
-    const initialMonth =
-      parseIsoDate(initialApplied.fromDate) ??
-      parseIsoDate(initialApplied.toDate) ??
-      new Date();
-    return startOfMonth(initialMonth);
-  });
-
-  const rangeLabel = useMemo(
-    () => formatRangeLabel(fromDate, toDate, locale),
-    [fromDate, locale, toDate],
-  );
-
-  const calendars = useMemo(
-    () => [visibleMonth, addMonths(visibleMonth, 1)],
-    [visibleMonth],
-  );
   const showDisplayedCountPlaceholder =
     rowsPerPage === MAX_ARCHIVE_ROWS_PER_PAGE &&
     Boolean(fromDate || toDate) &&
@@ -226,8 +165,6 @@ export default function BookingFilters({
     setToDate(DEFAULT_BOOKING_ARCHIVE_FILTERS.toDate);
     setSearch(DEFAULT_BOOKING_ARCHIVE_FILTERS.search);
     setRowsPerPage(DEFAULT_BOOKING_ARCHIVE_FILTERS.rowsPerPage);
-    setVisibleMonth(startOfMonth(new Date()));
-    setDatePickerOpen(false);
 
     onReset();
   };
@@ -235,9 +172,6 @@ export default function BookingFilters({
   const applyRange = (nextFromDate: string, nextToDate: string) => {
     setFromDate(nextFromDate);
     setToDate(nextToDate);
-
-    const anchorDate = parseIsoDate(nextFromDate) ?? new Date();
-    setVisibleMonth(startOfMonth(anchorDate));
   };
 
   const setToday = () => {
@@ -274,30 +208,6 @@ export default function BookingFilters({
     const range = getLastMonthRange();
     setRowsPerPage(MAX_ARCHIVE_ROWS_PER_PAGE);
     applyRange(range.fromDate, range.toDate);
-  };
-
-  const clearDateRange = () => {
-    setFromDate("");
-    setToDate("");
-  };
-
-  const handleDaySelect = (selectedDate: string) => {
-    if (!fromDate || toDate) {
-      setFromDate(selectedDate);
-      setToDate("");
-      return;
-    }
-
-    if (selectedDate < fromDate) {
-      setRowsPerPage(MAX_ARCHIVE_ROWS_PER_PAGE);
-      setFromDate(selectedDate);
-      setToDate(fromDate);
-    } else {
-      setRowsPerPage(MAX_ARCHIVE_ROWS_PER_PAGE);
-      setToDate(selectedDate);
-    }
-
-    setDatePickerOpen(false);
   };
 
   const showStore = access.canFilterCreatedBy;
@@ -498,85 +408,19 @@ export default function BookingFilters({
 
           {/* Row 2: dates / date quick-select buttons */}
           <Field label={t("Dates")} className="min-w-0">
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setDatePickerOpen((current) => !current)}
-                className="customInput padding-weird-landscape text-weird-landscape flex w-full items-center justify-between text-left"
-              >
-                <span className={fromDate ? "text-black" : "text-neutral-500"}>{rangeLabel}</span>
-                <span className="text-xs text-neutral-500 text-weird-landscape">{datePickerOpen ? t("Close") : t("Select")}</span>
-              </button>
-
-              {datePickerOpen ? (
-                <div className="absolute left-0 top-[calc(100%+8px)] z-20 w-full rounded-xl border border-black/10 bg-white p-3 shadow-xl padding-weird-landscape">
-                  <div className="mb-3 flex items-center justify-between gap-2 margin-weird-landscape text-weird-landscape">
-                    <button
-                      type="button"
-                      onClick={() => setVisibleMonth((current) => addMonths(current, -1))}
-                      className="customButtonDefault h-9 px-3 padding-weird-landscape height-weird-landscape"
-                    >
-                      {t("Previous")}
-                    </button>
-                    <button type="button" onClick={clearDateRange} className="customButtonDefault h-9 px-3 padding-weird-landscape height-weird-landscape">
-                      {t("Clear dates")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setVisibleMonth((current) => addMonths(current, 1))}
-                      className="customButtonDefault h-9 px-3 padding-weird-landscape height-weird-landscape"
-                    >
-                      {t("Next")}
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                    {calendars.map((month) => (
-                      <div key={toIsoDate(month)} className="rounded-lg border border-black/5 p-2">
-                        <div className="mb-2 text-center text-sm font-semibold capitalize text-logoblue text-weird-landscape">
-                          {getMonthLabel(month, locale)}
-                        </div>
-
-                        <div className="grid grid-cols-7 gap-1 text-center text-xs text-neutral-500 text-weird-landscape">
-                          {WEEKDAY_LABELS[locale].map((label) => (
-                            <div key={label} className="py-1">
-                              {label}
-                            </div>
-                          ))}
-                        </div>
-
-                        <div className="grid grid-cols-7 gap-1">
-                          {buildCalendarDays(month).map((day) => {
-                            const inRange = isIsoWithinRange(day.iso, fromDate, toDate);
-                            const isBoundary = isRangeBoundary(day.iso, fromDate, toDate);
-                            const isPendingStart = fromDate === day.iso && !toDate;
-
-                            return (
-                              <button
-                                key={day.iso}
-                                type="button"
-                                onClick={() => handleDaySelect(day.iso)}
-                                className={`h-10  rounded-md text-sm transition height-weird-landscape text-weird-landscape ${
-                                  isBoundary || isPendingStart
-                                    ? "bg-logoblue! text-white font-bold "
-                                    : inRange
-                                      ? "bg-logoblue/10 text-logoblue"
-                                      : day.inCurrentMonth
-                                        ? "hover:bg-black/5"
-                                        : "text-neutral-300 hover:bg-black/5"
-                                }`}
-                              >
-                                {day.dayOfMonth}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
+            <DateRangePicker
+              wide
+              locale={locale}
+              value={{ from: fromDate, to: toDate }}
+              onChange={(range) => {
+                if (range.from || range.to) setRowsPerPage(MAX_ARCHIVE_ROWS_PER_PAGE);
+                setFromDate(range.from);
+                setToDate(range.to);
+              }}
+              openEnd
+              clearable
+              className="customInput padding-weird-landscape text-weird-landscape"
+            />
           </Field>
 
           <div>

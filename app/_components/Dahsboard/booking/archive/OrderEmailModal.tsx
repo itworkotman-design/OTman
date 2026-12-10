@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { DatePicker } from "@otman/ui";
 import { createPortal } from "react-dom";
 import type { OrderRow } from "@/app/_components/Dahsboard/booking/archive/types";
 import OrderSmsPanel from "@/app/_components/Dahsboard/booking/archive/OrderSmsPanel";
@@ -1368,11 +1369,11 @@ export default function OrderEmailModal({ open, order, onClose, onAlertsChanged,
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="block">
                           <div className="mb-1 text-sm font-medium text-textColorThird">Date to appear</div>
-                          <input
-                            type="date"
+                          <DatePicker
+                            wide
                             value={newNotificationDate}
-                            onChange={(event) => setNewNotificationDate(event.target.value)}
-                            className="w-full rounded-xl border border-black/10 px-3 py-2 text-sm text-logoblue outline-none transition focus:border-logoblue"
+                            onChange={setNewNotificationDate}
+                            fieldClassName="w-full rounded-xl border border-black/10 px-3 py-2 text-sm text-logoblue outline-none transition focus:border-logoblue"
                           />
                         </label>
 
@@ -1446,11 +1447,11 @@ export default function OrderEmailModal({ open, order, onClose, onAlertsChanged,
                               <div className="grid gap-3 sm:grid-cols-2">
                                 <label className="block">
                                   <div className="mb-1 text-xs font-medium text-textColorThird">Date to appear</div>
-                                  <input
-                                    type="date"
+                                  <DatePicker
+                                    wide
                                     value={editNotificationDate}
-                                    onChange={(event) => setEditNotificationDate(event.target.value)}
-                                    className="w-full rounded-xl border border-black/10 px-3 py-2 text-sm text-logoblue outline-none transition focus:border-logoblue"
+                                    onChange={setEditNotificationDate}
+                                    fieldClassName="w-full rounded-xl border border-black/10 px-3 py-2 text-sm text-logoblue outline-none transition focus:border-logoblue"
                                   />
                                 </label>
 

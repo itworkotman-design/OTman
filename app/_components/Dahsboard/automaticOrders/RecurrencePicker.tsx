@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from "react";
 import type { RecurrenceType } from "@prisma/client";
+import { DateRangePicker } from "@otman/ui";
 import { parseIsoDate, toIsoDate } from "@/lib/dates/isoDate";
-import { bookingText, type BookingUiLocale } from "@/lib/booking/bookingUiText";
+import type { BookingUiLocale } from "@/lib/booking/bookingUiText";
 
 export type RecurrenceConfigDraft = {
   weekdays: number[];
@@ -69,7 +70,6 @@ export default function RecurrencePicker({
   onEndDateChange,
   locale = "en",
 }: Props) {
-  const t = (text: string) => bookingText(locale, text);
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const parsed = parseIsoDate(startDate);
     return startOfMonth(parsed ?? new Date());
@@ -222,32 +222,19 @@ export default function RecurrencePicker({
 
       <div className="flex flex-wrap gap-4">
         <div>
-          <label className="mb-1 block text-sm font-medium">{t("Delivery date")}: {locale === "nb" ? "start" : "start"}</label>
-          <input
-            type="date"
+          {/* One field: the start is required, the end may be left open (No end). */}
+          <span className="mb-1 block text-sm font-medium">{locale === "nb" ? "Leveringsperiode" : "Delivery period"}</span>
+          <DateRangePicker
+            locale={locale}
+            value={{ from: startDate, to: endDate ?? "" }}
+            onChange={(range) => {
+              onStartDateChange(range.from);
+              onEndDateChange(range.to || null);
+            }}
+            openEnd
             className="customInput"
-            value={startDate}
-            onChange={(e) => onStartDateChange(e.target.value)}
+            aria-label={locale === "nb" ? "Leveringsperiode" : "Delivery period"}
           />
-        </div>
-
-        <div>
-          <label className="mb-1 flex items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={endDate !== null}
-              onChange={(e) => onEndDateChange(e.target.checked ? startDate : null)}
-            />
-            {locale === "nb" ? "Sluttdato" : "End date"}
-          </label>
-          {endDate !== null && (
-            <input
-              type="date"
-              className="customInput"
-              value={endDate}
-              onChange={(e) => onEndDateChange(e.target.value)}
-            />
-          )}
         </div>
 
         <div>

@@ -1,6 +1,6 @@
 "use client";
 
-import WebsiteDatePicker from "@/app/_components/utils/WebsiteDatePicker";
+import { DatePicker } from "@otman/ui";
 import type { Locale } from "@/lib/content/ServiceWindowContent";
 import { addDaysIso, getOsloDateKey } from "@/lib/dates/isoDate";
 import { isNorwegianPublicHoliday } from "@/lib/dates/norwayHolidays";
@@ -38,18 +38,16 @@ export function DateTimeWindowFields({
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <label className="block">
         <FieldLabel icon={<CalendarIcon className="h-4 w-4" />}>{t("Requested date", "Ønsket dato")}</FieldLabel>
-        <WebsiteDatePicker
+        {/* Opens upward by itself when there's no room below (the last field of a long modal). */}
+        <DatePicker
+          wide
           value={preferredDate}
           onChange={setPreferredDate}
-          locale={locale}
-          placeholder={t("Select a date", "Velg en dato")}
-          className={fieldClass(dateError)}
-          minDate={addDaysIso(getOsloDateKey(), 1)}
-          blockedWeekdays={[0]}
-          isDateBlocked={isNorwegianPublicHoliday}
-          // The last field of a long modal: opening upward keeps the
-          // calendar on screen instead of below the fold.
-          openUpward
+          locale={locale === "no" ? "nb" : "en"}
+          fieldClassName={fieldClass(dateError)}
+          min={addDaysIso(getOsloDateKey(), 1)}
+          disabledWeekdays={[0]}
+          isHoliday={isNorwegianPublicHoliday}
         />
       </label>
       <label className="block">

@@ -19,7 +19,7 @@ This is the Reminders tab of the item and folder settings pages. It shows any nu
 Schedule controls only:
 
 - a segmented Once / Weekly / Monthly / Custom dates switch
-- the shared OTman `DatePicker` (`app/_components/utils/DatePicker.tsx`) for Once, with past dates blocked
+- the shared Otman `DatePicker` (`@otman/ui`) for Once, with past dates blocked
 - weekday chips for Weekly
 - day-of-month inputs for Monthly (up to 6 days)
 - a month/year calendar for Custom dates

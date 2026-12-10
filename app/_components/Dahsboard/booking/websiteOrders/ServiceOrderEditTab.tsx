@@ -2,6 +2,7 @@
 
 import { calculatorDraftBody } from "@/lib/orders/websiteOrderCalculator";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { DatePicker } from "@otman/ui";
 import type { BookingUiLocale } from "@/lib/booking/bookingUiText";
 import type { OrderPaymentComparison } from "@/lib/orders/paidOrderSnapshot";
 import type { ServiceEditItem } from "@/lib/orders/serviceOrderEdit";
@@ -308,7 +309,7 @@ export default function ServiceOrderEditTab({
           <div className="flex flex-col gap-3 rounded-xl border border-neutral-200 p-4">
             <label>
               <span className={labelClass}>{t("Date", "Dato")}</span>
-              <input type="date" className={fieldClass} value={draft.schedule.preferredDate} onChange={(e) => setSchedule({ preferredDate: e.target.value })} />
+              <DatePicker wide clearable locale={locale} fieldClassName={fieldClass} value={draft.schedule.preferredDate} onChange={(value) => setSchedule({ preferredDate: value })} />
             </label>
             <TimeWindowChoice
               value={draft.schedule.timeWindow}

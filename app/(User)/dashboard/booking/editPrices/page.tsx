@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { DatePicker } from "@otman/ui";
 import { DELIVERY_TYPES, OPTION_CATEGORIES, OPTION_CODES } from "@/lib/booking/constants";
 import {
   normalizeProductCustomSections,
@@ -2009,15 +2010,17 @@ export default function EditPricesPage() {
                           </td>
 
                           <td>
-                            <input
-                              type="date"
-                              className="w-full py-2 px-2 hover:bg-black/2 focus:outline-none"
+                            <DatePicker
+                              wide
+                              clearable
                               value={item.discountEndsAt ?? ""}
-                              onChange={(e) =>
+                              onChange={(value) =>
                                 updateRow(item.id, {
-                                  discountEndsAt: e.target.value || null,
+                                  discountEndsAt: value || null,
                                 })
                               }
+                              aria-label="Discount ends"
+                              fieldClassName="w-full py-2 px-2 text-sm hover:bg-black/2 focus:outline-none"
                             />
                           </td>
 
@@ -2396,15 +2399,17 @@ export default function EditPricesPage() {
                           </td>
 
                           <td>
-                            <input
-                              type="date"
-                              className="w-full py-2 px-2 hover:bg-black/2 focus:outline-none"
+                            <DatePicker
+                              wide
+                              clearable
                               value={item.discountEndsAt ?? ""}
-                              onChange={(e) =>
+                              onChange={(value) =>
                                 updateRow(item.id, {
-                                  discountEndsAt: e.target.value || null,
+                                  discountEndsAt: value || null,
                                 })
                               }
+                              aria-label="Discount ends"
+                              fieldClassName="w-full py-2 px-2 text-sm hover:bg-black/2 focus:outline-none"
                             />
                           </td>
 
@@ -2626,15 +2631,17 @@ export default function EditPricesPage() {
                           </td>
 
                           <td>
-                            <input
-                              type="date"
-                              className="w-full py-2 px-2 hover:bg-black/2 focus:outline-none"
+                            <DatePicker
+                              wide
+                              clearable
                               value={item.discountEndsAt ?? ""}
-                              onChange={(e) =>
+                              onChange={(value) =>
                                 updateRow(item.id, {
-                                  discountEndsAt: e.target.value || null,
+                                  discountEndsAt: value || null,
                                 })
                               }
+                              aria-label="Discount ends"
+                              fieldClassName="w-full py-2 px-2 text-sm hover:bg-black/2 focus:outline-none"
                             />
                           </td>
 
@@ -2868,15 +2875,17 @@ export default function EditPricesPage() {
                           </td>
 
                           <td>
-                            <input
-                              type="date"
-                              className="w-full py-2 px-2 hover:bg-black/2 focus:outline-none"
+                            <DatePicker
+                              wide
+                              clearable
                               value={item.discountEndsAt ?? ""}
-                              onChange={(e) =>
+                              onChange={(value) =>
                                 updateRow(item.id, {
-                                  discountEndsAt: e.target.value || null,
+                                  discountEndsAt: value || null,
                                 })
                               }
+                              aria-label="Discount ends"
+                              fieldClassName="w-full py-2 px-2 text-sm hover:bg-black/2 focus:outline-none"
                             />
                           </td>
 

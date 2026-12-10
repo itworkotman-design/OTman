@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { DatePicker } from "@otman/ui";
 import { SteppedModal, type FinalStep, type StepSection } from "../SteppedModal";
 import AddressAutocompleteInput from "@/app/_components/Dahsboard/booking/create/AddressAutocompleteInput";
 import { transportTimeWindows } from "@/lib/content/TransportRequestConfig";
@@ -351,12 +352,13 @@ export function SpecialGoodsQuoteFlow({ locale, onClose }: Props) {
         <div className="flex flex-col gap-3">
           <AddressAutocompleteInput value={pickupAddress} onChange={(v) => setPickupAddress(sanitizeTextInput(v))} placeholder={t("Pickup address", "Henteadresse")} />
           <AddressAutocompleteInput value={deliveryAddress} onChange={(v) => setDeliveryAddress(sanitizeTextInput(v))} placeholder={t("Delivery address", "Leveringsadresse")} />
-          <input
-            type="date"
+          <DatePicker
+            wide
             value={preferredDate}
             min={new Date().toISOString().slice(0, 10)}
-            onChange={(e) => setPreferredDate(e.target.value)}
-            className="h-11 rounded-lg border border-black/15 px-2 text-sm"
+            onChange={setPreferredDate}
+            locale={locale === "no" ? "nb" : "en"}
+            fieldClassName="h-11 rounded-lg border border-black/15 px-2 text-sm"
           />
           <div className="grid gap-3 sm:grid-cols-2">
             {transportTimeWindows.map((window) => {

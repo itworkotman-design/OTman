@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { DatePicker } from "@otman/ui";
 import { bookingText, type BookingUiLocale } from "@/lib/booking/bookingUiText";
 import { shouldPromptForPartner } from "@/lib/orders/partnerRequirement";
 import { WEBSITE_ORDER_STATUS_OPTIONS, normalizeOrderStatus } from "@/lib/orders/statusPresentation";
@@ -14,7 +15,6 @@ import {
 import type { OrderPaymentComparison } from "@/lib/orders/paidOrderSnapshot";
 import { websiteItemsSaveBody, type WebsiteOrderPricingDraft } from "@/lib/orders/websiteOrderCalculator";
 import { CUSTOM_DEVIATION_CODE, DEVIATION_FEE_OPTIONS } from "@/lib/booking/pricing/deviationFees";
-import WebsiteDatePicker from "@/app/_components/utils/WebsiteDatePicker";
 import { TimeWindowField } from "@/app/_components/site/BookingModal/whiteGoods/timeWindowField";
 import {
   EMPTY_ATTACHMENT_DRAFT,
@@ -386,12 +386,12 @@ export default function WebsiteOrderAdminActions({
           <div className="flex flex-col gap-3">
             <label className="flex flex-col gap-1">
               <span className={labelClass}>{t("Delivery date", "Leveringsdato")}</span>
-              <WebsiteDatePicker
+              <DatePicker
+                wide
                 value={handling.deliveryDate}
                 onChange={(value) => setField("deliveryDate", value)}
-                locale={siteLocale}
-                placeholder={t("Select a date", "Velg en dato")}
-                className={fieldClass}
+                locale={locale}
+                fieldClassName={fieldClass}
               />
             </label>
             <div className="flex flex-col gap-1">

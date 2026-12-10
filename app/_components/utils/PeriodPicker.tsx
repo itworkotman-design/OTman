@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { parseIsoDate } from "@/lib/dates/isoDate";
 import { addMonths, buildYearMonths, getMonthLabel, startOfMonth } from "@/lib/dates/calendarMonth";
 import { bookingText, type BookingUiLocale } from "@/lib/booking/bookingUiText";
-import CalendarDayGrid from "./CalendarDayGrid";
+import { CalendarDayGrid } from "@otman/ui";
 
 // Picks a whole month or a single day, in the same style as DatePicker. Opens
 // on the month view (a year's twelve months); "Day" switches to the day

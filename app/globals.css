@@ -1,6 +1,8 @@
 /* eslint-disable no-use-before-define */
 
 @import "tailwindcss";
+/* Shared Otman components (@otman/ui): Tailwind generates their classes too. */
+@source "../node_modules/@otman/ui/src"; /* @otman/ui v0.6.1: update with each version, or the dev server keeps the old classes */
 
 .scrollbar-always {
   scrollbar-width: thin;
@@ -319,7 +321,7 @@ button {
   background-color: rgba(0, 0, 0, 0.03);
   transition-duration: 200ms;
 }
-button {
+button:not(:disabled) {
   cursor: pointer;
 }
 

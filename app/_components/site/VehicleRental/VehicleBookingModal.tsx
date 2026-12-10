@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { DateRangeInput } from "@otman/ui";
 import Image from "next/image";
 import { CarRentalContent } from "@/lib/content/CarRentalContent";
 
@@ -89,15 +90,6 @@ export default function VehicleBookingModal({ vehicleName, vehicleImage, locale,
 
   const set = <K extends keyof FormData>(key: K, value: FormData[K]) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
-
-  const handleFromDateChange = (val: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      fromDate: val,
-      toDate: prev.toDate && prev.toDate < val ? "" : prev.toDate,
-      toTime: prev.toDate && prev.toDate < val ? "" : prev.toTime,
-    }));
-  };
 
   const priceEstimate = useMemo(() => {
     if (!pricePerDay || !formData.fromDate || !formData.fromTime || !formData.toDate || !formData.toTime) return null;
@@ -215,15 +207,18 @@ export default function VehicleBookingModal({ vehicleName, vehicleImage, locale,
                 {/* Date + time — rent only */}
                 {isRent && (
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="flex flex-col gap-1">
-                      <label className="text-xs font-medium text-textcolor/70">{c.modalFromDate[locale]}</label>
-                      <input
-                        type="date"
-                        required
+                    <div className="col-span-2 flex flex-col gap-1">
+                      <span className="text-xs font-medium text-textcolor/70">{locale === "no" ? "Datoer" : "Dates"}</span>
+                      <DateRangeInput
+                        wide
+                        fromName="fromDate"
+                        toName="toDate"
+                        requireStart
+                        requireEnd
                         min={today}
-                        value={formData.fromDate}
-                        onChange={(e) => handleFromDateChange(e.target.value)}
-                        className="rounded-xl bg-white px-3 py-2.5 ring-1 ring-slate-200 text-sm text-black/70 w-full"
+                        locale={locale === "no" ? "nb" : "en"}
+                        onChange={(range) => setFormData((prev) => ({ ...prev, fromDate: range.from, toDate: range.to }))}
+                        fieldClassName="rounded-xl bg-white px-3 py-2.5 ring-1 ring-slate-200 text-sm text-black/70 w-full"
                       />
                     </div>
                     <div className="flex flex-col gap-1">
@@ -237,17 +232,6 @@ export default function VehicleBookingModal({ vehicleName, vehicleImage, locale,
                         <option value="" disabled>--:--</option>
                         {TIME_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
                       </select>
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <label className="text-xs font-medium text-textcolor/70">{c.modalToDate[locale]}</label>
-                      <input
-                        type="date"
-                        required
-                        min={formData.fromDate || today}
-                        value={formData.toDate}
-                        onChange={(e) => set("toDate", e.target.value)}
-                        className="rounded-xl bg-white px-3 py-2.5 ring-1 ring-slate-200 text-sm text-black/70 w-full"
-                      />
                     </div>
                     <div className="flex flex-col gap-1">
                       <label className="text-xs font-medium text-textcolor/70">{c.modalToTime[locale]}</label>

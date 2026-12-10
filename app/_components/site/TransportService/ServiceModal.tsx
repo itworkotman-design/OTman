@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { DatePicker } from "@otman/ui";
 import AddressAutocompleteInput from "@/app/_components/Dahsboard/booking/create/AddressAutocompleteInput";
 import { transportTimeWindows, TRANSPORT_PACKAGE_PRICELIST_ID } from "@/lib/content/TransportRequestConfig";
 import type { Locale, ServiceGroup } from "@/lib/content/ServiceWindowContent";
@@ -857,14 +858,15 @@ function ServiceModalBody({ service, locale, onClose }: Props) {
                   : "Pick a preferred date and delivery window, then add any optional notes."
               }
             />
-            <input
-              type="date"
-              className={collectionErrors.preferredDate ? inputErrCls : inputCls}
+            <DatePicker
+              wide
+              locale={locale === "no" ? "nb" : "en"}
+              fieldClassName={collectionErrors.preferredDate ? inputErrCls : inputCls}
               value={collection.preferredDate}
               min={new Date().toISOString().slice(0, 10)}
-              onChange={(e) => {
-                setCollection((p) => ({ ...p, preferredDate: e.target.value }));
-                if (e.target.value) setCollectionErrors((p) => ({ ...p, preferredDate: undefined }));
+              onChange={(value) => {
+                setCollection((p) => ({ ...p, preferredDate: value }));
+                if (value) setCollectionErrors((p) => ({ ...p, preferredDate: undefined }));
               }}
             />
             <FieldError message={collectionErrors.preferredDate} />
@@ -1056,12 +1058,13 @@ function ServiceModalBody({ service, locale, onClose }: Props) {
                     <p className="mb-4 text-center text-xs font-semibold uppercase tracking-widest text-black/40">
                       {locale === "no" ? "Leveringsdato" : "Delivery Date"}
                     </p>
-                    <input
-                      className={inputCls}
-                      type="date"
+                    <DatePicker
+                      wide
+                      locale={locale === "no" ? "nb" : "en"}
+                      fieldClassName={inputCls}
                       value={transport.preferredDate}
                       min={new Date().toISOString().slice(0, 10)}
-                      onChange={(e) => setTransport((p) => ({ ...p, preferredDate: e.target.value }))}
+                      onChange={(value) => setTransport((p) => ({ ...p, preferredDate: value }))}
                     />
                     {transportTimeWindows.map((window) => {
                       const active = transport.timeWindow === window;
@@ -1132,7 +1135,13 @@ function ServiceModalBody({ service, locale, onClose }: Props) {
               value={car.pickupLocation}
               onChange={(e) => setCar((p) => ({ ...p, pickupLocation: sanitizeText(e.target.value) }))}
             />
-            <input className={inputCls} type="date" value={car.rentalStart} onChange={(e) => setCar((p) => ({ ...p, rentalStart: e.target.value }))} />
+            <DatePicker
+              wide
+              locale={locale === "no" ? "nb" : "en"}
+              fieldClassName={inputCls}
+              value={car.rentalStart}
+              onChange={(value) => setCar((p) => ({ ...p, rentalStart: value }))}
+            />
           </div>
           <button
             type="submit"
