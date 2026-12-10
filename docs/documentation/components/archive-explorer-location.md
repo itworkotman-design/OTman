@@ -18,7 +18,7 @@ Pure logic behind the archive explorer chrome. Tested in `location.test.ts` and 
 - `buildSharedLocation(...)`: "Shared with me › name". Up goes to `/dashboard/archive/shared`.
 - `buildShortcutLocation(...)`: places the shortcut in its target folder.
 - `fallbackLocation(pathname, locale, nameForCode)`: a URL-only location.
-  - Static pages (`recoverable`, `search`, `shared`, `ui-lab`, `shortcut`) get one crumb.
+  - Static pages (`people`, `recoverable`, `search`, `shared`, `ui-lab`, `shortcut`) get one crumb.
   - Code paths get one crumb per code level.
   - `/settings` adds a Settings crumb, and Up returns to the entity.
 - `parseAddressInput(text)`: turns typed input into an in-app archive href, or null. Only ever returns `/dashboard/archive/...`.

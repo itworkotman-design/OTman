@@ -1728,6 +1728,9 @@ model ArchiveItemContentSection {
   title        ArchiveItemTitle?
   youtubeEmbed ArchiveItemYoutubeEmbed?
   text         ArchiveItemText?
+  // A person's contracts / documents section (ArchivePersonLink).
+  personContracts ArchivePersonLink? @relation("PersonContracts")
+  personDocuments ArchivePersonLink? @relation("PersonDocuments")
 
   @@unique([itemId, position])
   @@index([companyId, tenantId, itemId])
@@ -1934,6 +1937,45 @@ model ArchiveSharedRecentOpen {
 
   @@unique([userId, entityKind, entityId])
   @@index([companyId, tenantId, userId, openedAt])
+}
+
+// A person in OtmanAccounting linked to their one Archive item: the item shows
+// their details (name, fødselsnummer, email, phone — kept in Accounting, read
+// and edited through lib/integrations/accounting/peopleClient.ts) above their
+// files. One item per person and one person per item. itemId is an opaque
+// archive-package id (cross-database, like ArchiveItemCode.itemId) and
+// accountingPersonId an id in the accounting app's own database.
+// The two Files sections are where Accounting's uploads go: contracts, and
+// other documents (ID copies…). Null until the first upload makes one. A
+// section deleted in Archive is only soft-deleted (deletedAt), so check that
+// before using one, and make a new one when it's gone.
+model ArchivePersonLink {
+  id                 String                     @id @default(cuid())
+  companyId          String
+  tenantId           String
+  itemId             String                     @unique
+  accountingPersonId String                     @unique
+  contractsSectionId String?                    @unique
+  contractsSection   ArchiveItemContentSection? @relation("PersonContracts", fields: [contractsSectionId], references: [id], onDelete: SetNull)
+  documentsSectionId String?                    @unique
+  documentsSection   ArchiveItemContentSection? @relation("PersonDocuments", fields: [documentsSectionId], references: [id], onDelete: SetNull)
+  createdByUserId    String
+  createdAt          DateTime                   @default(now())
+
+  @@index([companyId, tenantId])
+}
+
+// Where people's Archive items go, one row per company: a new employee's and
+// a new partner's item, and the folder an item moves to when the person stops
+// working. Opaque archive-package folder ids; null = not picked yet.
+model ArchivePeopleFolders {
+  id               String   @id @default(cuid())
+  companyId        String   @unique
+  tenantId         String
+  employeeFolderId String?
+  partnerFolderId  String?
+  inactiveFolderId String?
+  updatedAt        DateTime @updatedAt
 }
 
 // A customer's "My order" change that makes a paid order dearer: it's paid

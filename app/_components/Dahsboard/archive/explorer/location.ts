@@ -189,6 +189,7 @@ export function buildShortcutLocation({
 }
 
 const STATIC_PAGES: Record<string, { nb: string; en: string }> = {
+  people: { nb: "Personer", en: "People" },
   recoverable: { nb: "Gjenopprettbare", en: "Recoverable" },
   search: { nb: "Søk", en: "Search" },
   shared: { nb: "Delt med meg", en: "Shared with me" },

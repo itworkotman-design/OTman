@@ -330,6 +330,15 @@ export function ArchiveTreePane({
           <>
             <div className="my-1.5" />
             <TreeRow
+              treeKey="people"
+              depth={0}
+              label={t("Personer", "People")}
+              href={`${ARCHIVE_BASE}/people`}
+              icon={<PeopleIcon />}
+              activeHref={activeHref}
+              bold
+            />
+            <TreeRow
               treeKey="recoverable"
               depth={0}
               label={t("Gjenopprettbare", "Recoverable")}
@@ -768,6 +777,24 @@ function SharedIcon() {
     >
       <circle cx="9" cy="8" r="3.2" />
       <path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.2a3.2 3.2 0 0 1 0 5.6M17.5 14.2A5.5 5.5 0 0 1 20.5 19" />
+    </svg>
+  );
+}
+
+// Two heads: the People page (people in the accounting app linked to their items).
+function PeopleIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="h-4 w-4 text-textColorThird"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 6.5M21 20a6 6 0 0 0-3.5-5.5" />
     </svg>
   );
 }
