@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getAuthenticatedSession } from "@/lib/auth/session";
+import { logActivityEvent } from "@/lib/auth/activityLog";
 import { canEditOrders } from "@/lib/users/orderAccess";
 import { optionalBoolean, optionalCoordinate, optionalPriceNumber, optionalString, optionalStringArray, safeInteger, safeNumber } from "@/lib/orders/normalizeOrderInput";
 import { getOptionalEmailError, getOptionalPhoneError, normalizeOptionalEmail, normalizeOptionalPhone } from "@/lib/orders/contactValidation";
@@ -406,6 +407,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ orderId:
   if (!order) {
     return NextResponse.json({ ok: false, reason: "NOT_FOUND" }, { status: 404 });
   }
+
+  // Only the order editor and the read-only order view fetch this (once, when the order is opened; nothing polls it),
+  // so each call is one "opened the order" in the service log's [activity] trail.
+  logActivityEvent(
+    { email: session.email, activeCompanySlug: session.activeCompanySlug ?? null },
+    `OPEN order ${order.displayId ? `#${order.displayId}` : order.id}`,
+  );
 
   const wordpressRawMeta = toWordpressMetaRecord(order.legacyWordpressRawMeta);
   const fallbackExtraPickupAddresses =

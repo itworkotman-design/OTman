@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { getAuthenticatedSession } from "@/lib/auth/session";
 import { getActiveMembership } from "@/lib/auth/membership";
 import SessionHeartbeat from "@/app/_components/Users/SessionHeartbeat";
+import AppActivityLogger from "@/app/_components/Users/AppActivityLogger";
 
 export default async function UserLayout({
   children,
@@ -44,6 +45,7 @@ export default async function UserLayout({
   return (
     <>
       <SessionHeartbeat />
+      <AppActivityLogger />
       {children}
     </>
   );

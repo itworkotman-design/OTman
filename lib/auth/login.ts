@@ -1,5 +1,6 @@
 import { AuthEventType } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { logActivityEvent } from "@/lib/auth/activityLog";
 import { logAuthEvent } from "@/lib/auth/authEvent";
 import { createSession } from "@/lib/auth/createSession";
 import {
@@ -213,6 +214,7 @@ export async function loginWithIdentifierPassword(params: {
     },
     select: {
       companyId: true,
+      company: { select: { slug: true } },
     },
     orderBy: {
       createdAt: "asc",
@@ -221,6 +223,8 @@ export async function loginWithIdentifierPassword(params: {
 
   const activeCompanyId =
     memberships.length === 1 ? memberships[0].companyId : null;
+  const activeCompanySlug =
+    memberships.length === 1 ? (memberships[0].company?.slug ?? null) : null;
 
   const { sessionToken, sessionExpiresAt } = await createSession({
     userId: user.id,
@@ -239,6 +243,8 @@ export async function loginWithIdentifierPassword(params: {
   });
 
   await clearRateLimit(identifierKey);
+
+  logActivityEvent({ email: user.email, activeCompanySlug }, "LOGIN");
 
   return {
     ok: true,

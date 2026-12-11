@@ -473,6 +473,50 @@ describe("routes in /api/orders/[orderId]", () => {
     });
   });
 
+  it("GET logs who opened the order in the service log's [activity] trail", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({
+      userId: "user-1",
+      email: "ola@otman.no",
+      activeCompanyId: "company-1",
+      activeCompanySlug: "otman",
+    });
+    mocks.orderFindFirstMock.mockResolvedValue({
+      id: "order-1",
+      displayId: 20001,
+      legacyWordpressOrderId: null,
+      priceListId: "price-list-1",
+      customerMembershipId: "membership-2",
+      productCardsSnapshot: [],
+      extraPickupAddress: [],
+      extraPickupContacts: null,
+      legacyWordpressRawMeta: null,
+      status: "processing",
+      createdByMembership: null,
+      lastEditedByMembership: null,
+      createdAt: new Date("2026-09-01T10:00:00.000Z"),
+    });
+
+    const res = await GET(new Request("http://localhost/api/orders/order-1"), {
+      params: Promise.resolve({ orderId: "order-1" }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(log).toHaveBeenCalledWith("[activity] user=ola@otman.no company=otman OPEN order #20001");
+    log.mockRestore();
+  });
+
+  it("GET logs nothing when the order isn't there", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    mocks.getAuthenticatedSessionMock.mockResolvedValue({ userId: "user-1", email: "ola@otman.no", activeCompanyId: "company-1" });
+    mocks.orderFindFirstMock.mockResolvedValue(null);
+
+    await GET(new Request("http://localhost/api/orders/order-1"), { params: Promise.resolve({ orderId: "order-1" }) });
+
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
   it("GET returns createdAt so the editor can pick the km pricing rule for the order", async () => {
     mocks.getAuthenticatedSessionMock.mockResolvedValue({
       userId: "user-1",

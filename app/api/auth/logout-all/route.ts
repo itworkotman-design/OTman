@@ -5,6 +5,7 @@ import {
   revokeAllUserSessions,
 } from "@/lib/auth/session";
 import { logAuthEvent } from "@/lib/auth/authEvent";
+import { logActivityEvent } from "@/lib/auth/activityLog";
 import { AuthEventType } from "@prisma/client";
 
 export async function POST(req: Request) {
@@ -23,6 +24,11 @@ export async function POST(req: Request) {
     type: AuthEventType.LOGOUT,
     userId: session.userId,
   });
+
+  logActivityEvent(
+    { email: session.email, activeCompanySlug: session.activeCompanySlug ?? null },
+    "LOGOUT all devices",
+  );
 
   return res;
 }

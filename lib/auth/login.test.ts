@@ -183,7 +183,8 @@ describe("loginWithIdentifierPassword", () => {
       valid: true,
       needsRehash: false,
     });
-    mocks.findManyMock.mockResolvedValue([{ companyId: "company-1" }]);
+    mocks.findManyMock.mockResolvedValue([{ companyId: "company-1", company: { slug: "otman" } }]);
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
 
     const result = await loginWithIdentifierPassword({
       identifier: "test@example.com",
@@ -191,6 +192,10 @@ describe("loginWithIdentifierPassword", () => {
       ip: "127.0.0.1",
       userAgent: "vitest",
     });
+
+    // The service log's [activity] trail (lib/auth/activityLog.ts) shows the login.
+    expect(log).toHaveBeenCalledWith("[activity] user=test@example.com company=otman LOGIN");
+    log.mockRestore();
 
     expect(result).toEqual({
       ok: true,
@@ -210,6 +215,7 @@ describe("loginWithIdentifierPassword", () => {
       },
       select: {
         companyId: true,
+        company: { select: { slug: true } },
       },
       orderBy: {
         createdAt: "asc",
@@ -252,6 +258,7 @@ describe("loginWithIdentifierPassword", () => {
       { companyId: "company-1" },
       { companyId: "company-2" },
     ]);
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
 
     const result = await loginWithIdentifierPassword({
       identifier: "test@example.com",
@@ -259,6 +266,10 @@ describe("loginWithIdentifierPassword", () => {
       ip: "127.0.0.1",
       userAgent: "vitest",
     });
+
+    // No company yet: they pick one next (that pick is logged as POST /api/auth/tenant).
+    expect(log).toHaveBeenCalledWith("[activity] user=test@example.com company=- LOGIN");
+    log.mockRestore();
 
     expect(result).toEqual({
       ok: true,

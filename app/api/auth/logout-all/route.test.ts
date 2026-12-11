@@ -79,4 +79,28 @@ describe("POST /api/auth/logout-all", () => {
       userId: "user-1",
     });
   });
+
+  it("writes LOGOUT all devices to the service log's [activity] trail", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    mocks.getAuthenticatedSessionMock.mockResolvedValueOnce({
+      sessionId: "session-1",
+      userId: "user-1",
+      email: "user@example.com",
+      activeCompanySlug: null,
+    });
+
+    await POST(new Request("http://localhost/api/auth/logout-all", { method: "POST" }));
+
+    expect(log).toHaveBeenCalledWith("[activity] user=user@example.com company=- LOGOUT all devices");
+    log.mockRestore();
+  });
+
+  it("writes nothing to the [activity] trail when nobody was logged in", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    await POST(new Request("http://localhost/api/auth/logout-all", { method: "POST" }));
+
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
 });

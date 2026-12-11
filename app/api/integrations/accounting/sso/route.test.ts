@@ -70,6 +70,28 @@ describe("GET /api/integrations/accounting/sso", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("logs the switch to the accounting app in the service log's [activity] trail", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    mocks.getSessionMock.mockResolvedValue(session({ activeCompanySlug: "otman" }));
+    mocks.membershipFindUniqueMock.mockResolvedValue(membership(true));
+
+    await get();
+
+    expect(log).toHaveBeenCalledWith("[activity] user=ola@otman.no company=otman OPEN app accounting");
+    log.mockRestore();
+  });
+
+  it("logs no switch when the person has no Accounting access", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    mocks.getSessionMock.mockResolvedValue(session({ activeCompanySlug: "otman" }));
+    mocks.membershipFindUniqueMock.mockResolvedValue(membership(false));
+
+    await get();
+
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
   it("uses the email as the name when there is no username", async () => {
     mocks.getSessionMock.mockResolvedValue(session({ username: null }));
     mocks.membershipFindUniqueMock.mockResolvedValue(membership(true));

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { logActivityEvent } from "@/lib/auth/activityLog";
 import { getAuthenticatedSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { createAccountingSsoTicket } from "@/lib/integrations/accounting/ssoTicket";
@@ -45,5 +46,6 @@ export async function GET(request: Request) {
   target.searchParams.set("ticket", ticket);
   const response = NextResponse.redirect(target, 303);
   response.headers.set("cache-control", "no-store");
+  logActivityEvent({ email: session.email, activeCompanySlug: session.activeCompanySlug ?? null }, "OPEN app accounting");
   return response;
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { activityLine, logActivity } from "./activityLog";
+import { activityEventLine, activityLine, logActivity, logActivityEvent } from "./activityLog";
 
 const who = { email: "ola@otman.no", activeCompanySlug: "otman" };
 
@@ -27,6 +27,34 @@ describe("activityLine", () => {
 
   it("skips the session heartbeat: it is a POST but changes nothing", () => {
     expect(activityLine("POST", "https://otman.no/api/auth/heartbeat", who)).toBeNull();
+  });
+
+  it("skips the app-switch report: that route writes its own, clearer line", () => {
+    expect(activityLine("POST", "https://otman.no/api/auth/activity", who)).toBeNull();
+  });
+
+  it.each(["/api/auth/logout", "/api/auth/logout-all"])("skips %s: the route writes its own LOGOUT line", (path) => {
+    expect(activityLine("POST", `https://otman.no${path}`, who)).toBeNull();
+  });
+});
+
+describe("activityEventLine", () => {
+  it("names who did what, in which company", () => {
+    expect(activityEventLine(who, "OPEN order #20001")).toBe("[activity] user=ola@otman.no company=otman OPEN order #20001");
+  });
+
+  it("marks a person without a chosen company", () => {
+    expect(activityEventLine({ ...who, activeCompanySlug: null }, "LOGIN")).toBe("[activity] user=ola@otman.no company=- LOGIN");
+  });
+});
+
+describe("logActivityEvent", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("writes the line to the service log", () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    logActivityEvent(who, "LOGIN");
+    expect(log).toHaveBeenCalledWith("[activity] user=ola@otman.no company=otman LOGIN");
   });
 });
 

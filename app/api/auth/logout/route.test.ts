@@ -93,4 +93,28 @@ describe("POST /api/auth/logout", () => {
       userId: "user-1",
     });
   });
+
+  it("writes LOGOUT to the service log's [activity] trail", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    mocks.getAuthenticatedSessionMock.mockResolvedValueOnce({
+      sessionId: "session-1",
+      userId: "user-1",
+      email: "user@example.com",
+      activeCompanySlug: "otman",
+    });
+
+    await POST(new Request("http://localhost/api/auth/logout", { method: "POST" }));
+
+    expect(log).toHaveBeenCalledWith("[activity] user=user@example.com company=otman LOGOUT");
+    log.mockRestore();
+  });
+
+  it("writes nothing to the [activity] trail when nobody was logged in", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    await POST(new Request("http://localhost/api/auth/logout", { method: "POST" }));
+
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
 });
