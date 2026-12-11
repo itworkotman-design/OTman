@@ -34,6 +34,7 @@ const MODULE_BADGE_LABELS: Record<AppModule, string> = {
   USER_MANAGEMENT: "UM",
   DASHBOARD: "DA",
   ACCOUNTING: "AC",
+  ONBOARDING: "ON",
 };
 
 const APP_ICON_STACK_LIMIT = 3;

@@ -22,6 +22,7 @@ export const MODULE_LABELS: Record<AppModule, string> = {
   USER_MANAGEMENT: "User management",
   DASHBOARD: "Dashboard",
   ACCOUNTING: "Accounting",
+  ONBOARDING: "Onboarding",
 };
 
 // Purely a visual accent (used by the Edit User modal's per-app cards) so
@@ -36,6 +37,7 @@ export const MODULE_COLORS: Record<AppModule, string> = {
   USER_MANAGEMENT: "#3a8fb7",
   DASHBOARD: "#c9982a",
   ACCOUNTING: "#4f6b2f",
+  ONBOARDING: "#2f7f8a",
 };
 
 // Modules with no granular permission today — access is strictly whatever
