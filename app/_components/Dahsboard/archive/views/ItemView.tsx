@@ -12,6 +12,7 @@ import { ItemContentSections } from "@/app/_components/Dahsboard/archive/ItemCon
 import type { ArchiveContentSectionRow, ArchiveFileRow } from "@/app/_components/Dahsboard/archive/ItemContentSections";
 import type { ArchiveItemSummary } from "@/app/_components/Dahsboard/archive/types";
 import { ContentSectionList } from "@/app/_components/Dahsboard/archive/ContentSectionList";
+import { PersonCard } from "@/app/_components/Dahsboard/archive/PersonCard";
 
 type ArchiveItemDetail = ArchiveItemSummary;
 
@@ -187,6 +188,9 @@ export function ItemView({
           {error}
         </div>
       )}
+
+      {/* A person's item (linked on Archive → People): their details from Accounting, above the files. */}
+      {!loading && !error && <PersonCard itemId={itemId} folderId={folderId} locale={locale} onItemChanged={() => void loadItem(true)} />}
 
       {!loading && !error && canEditContent ? (
         <ContentSectionList

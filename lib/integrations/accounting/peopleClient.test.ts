@@ -20,6 +20,11 @@ const person = {
   employeeNumber: 12,
   active: true,
   lastWorkingDay: null,
+  invoiceEmail: null,
+  paidThroughName: null,
+  availability: null,
+  unavailableFrom: null,
+  unavailableTo: null,
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -31,6 +36,16 @@ describe("peopleClient", () => {
     expect(String(url)).toBe("https://accounting.example.no/api/integrations/otman/people/p1");
     expect(init?.headers).toMatchObject({ Authorization: `Bearer ${config.key}`, "X-Otman-User-Id": "user-1" });
     expect(init?.redirect).toBe("manual");
+  });
+
+  it("reads the rest of the personal details, and fills them in as empty from an older accounting app", async () => {
+    const more = { invoiceEmail: "faktura@firma.no", paidThroughName: "Arnosan", availability: "NOT_AVAILABLE", unavailableFrom: "2026-12-01", unavailableTo: null };
+    const full = vi.fn<typeof globalThis.fetch>().mockResolvedValue(json({ ok: true, person: { ...person, ...more } }));
+    await expect(getAccountingPerson("p1", "user-1", { config, fetch: full })).resolves.toEqual({ ...person, ...more });
+    const { invoiceEmail, paidThroughName, availability, unavailableFrom, unavailableTo, ...before } = person;
+    void [invoiceEmail, paidThroughName, availability, unavailableFrom, unavailableTo];
+    const older = vi.fn<typeof globalThis.fetch>().mockResolvedValue(json({ ok: true, person: before }));
+    await expect(getAccountingPerson("p1", "user-1", { config, fetch: older })).resolves.toEqual(person);
   });
 
   it("lists by ids, search and type, and skips the call for no ids", async () => {

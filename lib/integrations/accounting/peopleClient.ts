@@ -32,6 +32,13 @@ const personSchema = z.object({
   employeeNumber: z.number().nullable(),
   active: z.boolean(),
   lastWorkingDay: z.string().nullable(),
+  // The rest of Accounting's "Personal details", shown on the Person card. Defaulted so an accounting app deployed
+  // before these were added still answers in a shape Otman reads. Only invoiceEmail can be changed from Archive.
+  invoiceEmail: z.string().nullish().transform((v) => v ?? null),
+  paidThroughName: z.string().nullish().transform((v) => v ?? null),
+  availability: z.enum(["AVAILABLE", "NOT_AVAILABLE"]).nullish().transform((v) => v ?? null),
+  unavailableFrom: z.string().nullish().transform((v) => v ?? null),
+  unavailableTo: z.string().nullish().transform((v) => v ?? null),
 });
 export type AccountingPerson = z.infer<typeof personSchema>;
 const oneAnswer = z.object({ ok: z.literal(true), person: personSchema });
@@ -45,6 +52,8 @@ export type AccountingPersonInput = {
   phone?: string | null;
   nationalId?: string | null;
   orgNumber?: string | null;
+  /** Partner companies only. */
+  invoiceEmail?: string | null;
 };
 
 /** From ACCOUNTING_APP_URL and ACCOUNTING_PEOPLE_API_KEY (Accounting's PEOPLE_API_KEY); null when either is missing. */
